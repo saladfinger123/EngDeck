@@ -1,0 +1,141 @@
+import "server-only";
+import { and, count, desc, eq, inArray, isNull, lt } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import type { Actor } from "../auth";
+import { userSummaryColumns, type DbOrTx } from "./common";
+
+const N = schema.notifications;
+
+export const NOTIFICATION_TYPES = [
+  "task_assigned",
+  "task_review",
+  "task_commented",
+  "handoff_received",
+  "handoff_accepted",
+  "handoff_rejected",
+  "doc_updated",
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** Notifies each user except the actor. Inactive users are skipped. */
+export async function notify(
+  tx: DbOrTx,
+  actor: Actor,
+  entry: {
+    userIds: (number | null | undefined)[];
+    type: NotificationType;
+    entityType: (typeof schema.entityType.enumValues)[number];
+    entityId: number;
+    data: Record<string, unknown>;
+  },
+) {
+  const ids = [...new Set(entry.userIds.filter((v): v is number => typeof v === "number" && v !== actor.user.id))];
+  if (!ids.length) return;
+  const active = await tx
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(and(inArray(schema.users.id, ids), eq(schema.users.isActive, true)));
+  if (!active.length) return;
+  await tx.insert(N).values(
+    active.map((u) => ({
+      userId: u.id,
+      actorId: actor.user.id,
+      type: entry.type,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      data: { ...entry.data, viaAgent: actor.viaApiKey },
+    })),
+  );
+}
+
+async function taskRef(tx: DbOrTx, taskId: number) {
+  const [t] = await tx
+    .select({ number: schema.tasks.number, title: schema.tasks.title, key: schema.projects.key })
+    .from(schema.tasks)
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
+    .where(eq(schema.tasks.id, taskId));
+  return t ? { taskKey: `${t.key}-${t.number}`, title: t.title } : null;
+}
+
+/** Tells new assignees / reviewers that a task landed on their plate. */
+export async function notifyTaskPeople(tx: DbOrTx, actor: Actor, taskId: number, people: { assigneeId?: number | null; reviewerId?: number | null }) {
+  if (!people.assigneeId && !people.reviewerId) return;
+  const data = await taskRef(tx, taskId);
+  if (!data) return;
+  if (people.assigneeId) await notify(tx, actor, { userIds: [people.assigneeId], type: "task_assigned", entityType: "task", entityId: taskId, data });
+  if (people.reviewerId) await notify(tx, actor, { userIds: [people.reviewerId], type: "task_review", entityType: "task", entityId: taskId, data });
+}
+
+/** Tells the assignee, reviewer and creator about a new comment. */
+export async function notifyTaskComment(tx: DbOrTx, actor: Actor, taskId: number, body: string) {
+  const [t] = await tx
+    .select({ a: schema.tasks.assigneeId, r: schema.tasks.reviewerId, c: schema.tasks.creatorId })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.id, taskId));
+  const data = await taskRef(tx, taskId);
+  if (!t || !data) return;
+  await notify(tx, actor, {
+    userIds: [t.a, t.r, t.c],
+    type: "task_commented",
+    entityType: "task",
+    entityId: taskId,
+    data: { ...data, excerpt: body.replace(/\s+/g, " ").slice(0, 140) },
+  });
+}
+
+export const listNotificationsQuery = z.object({
+  unread: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export async function listNotifications(actor: Actor, query: z.infer<typeof listNotificationsQuery>) {
+  const where = [eq(N.userId, actor.user.id)];
+  if (query.unread) where.push(isNull(N.readAt));
+  if (query.before) where.push(lt(N.id, query.before));
+  const rows = await db
+    .select({ n: N, actor: userSummaryColumns })
+    .from(N)
+    .leftJoin(schema.users, eq(schema.users.id, N.actorId))
+    .where(and(...where))
+    .orderBy(desc(N.id))
+    .limit(query.limit);
+  return rows.map((r) => ({
+    id: r.n.id,
+    type: r.n.type as NotificationType,
+    entityType: r.n.entityType,
+    entityId: r.n.entityId,
+    data: (r.n.data ?? {}) as Record<string, string | number | boolean | null>,
+    readAt: r.n.readAt,
+    createdAt: r.n.createdAt,
+    actor: r.actor,
+  }));
+}
+
+export type NotificationDTO = Awaited<ReturnType<typeof listNotifications>>[number];
+
+export const markReadInput = z.object({ ids: z.array(z.number().int().positive()).max(500).optional(), all: z.boolean().optional() });
+
+export async function markNotificationsRead(actor: Actor, input: z.infer<typeof markReadInput>) {
+  const where = [eq(N.userId, actor.user.id), isNull(N.readAt)];
+  if (!input.all) {
+    if (!input.ids?.length) return;
+    where.push(inArray(N.id, input.ids));
+  }
+  await db.update(N).set({ readAt: new Date() }).where(and(...where));
+}
+
+export async function unreadCounts(actor: Actor) {
+  const [[n], [m]] = await Promise.all([
+    db.select({ n: count() }).from(N).where(and(eq(N.userId, actor.user.id), isNull(N.readAt))),
+    db
+      .select({ n: count() })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.toUserId, actor.user.id), isNull(schema.messages.readAt))),
+  ]);
+  return { notifications: Number(n.n), messages: Number(m.n), total: Number(n.n) + Number(m.n) };
+}
