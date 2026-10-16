@@ -1,0 +1,227 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useFormatter, useTranslations } from "next-intl";
+import { CalendarDays, CheckCheck, ChevronLeft, ChevronRight, Loader2, NotebookPen, Pencil, Sparkles } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { RelativeTime } from "@/components/date-label";
+import { EmptyState } from "@/components/empty-state";
+import { RichTextEditor, RichTextView, type RichValue } from "@/components/rich-text/editor";
+import { UserAvatar } from "@/components/user-avatar";
+import type { WeeklyReportDraft, WeeklyReportsDTO } from "@/server/services/weekly-reports";
+import { api } from "@/lib/api-client";
+import { useApiError } from "@/lib/use-api-error";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function shiftWeek(week: string, weeks: number) {
+  const [y, m, d] = week.split("-").map(Number);
+  const v = new Date(y, m - 1, d + weeks * 7);
+  return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
+}
+
+/** 周报: one report per member per week, with a draft built from the member's own tasks. */
+export function WeeklyReports({
+  projectKey,
+  data,
+  currentWeek,
+  canWrite,
+}: {
+  projectKey: string;
+  data: WeeklyReportsDTO;
+  currentWeek: string;
+  canWrite: boolean;
+}) {
+  const t = useTranslations("reports");
+  const format = useFormatter();
+  const mine = data.reports.find((r) => r.isMine);
+  const others = data.reports.filter((r) => !r.isMine);
+  const day = (s: string) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  };
+  const range = `${format.dateTime(day(data.weekStart), { month: "short", day: "numeric" })} – ${format.dateTime(day(data.weekEnd), { month: "short", day: "numeric", year: "numeric" })}`;
+  const href = (week: string) => `/projects/${projectKey}?tab=reports${week === currentWeek ? "" : `&week=${week}`}`;
+  const isCurrent = data.weekStart === currentWeek;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center rounded-lg border bg-card">
+          <Button variant="ghost" size="icon-sm" asChild aria-label={t("prev")} title={t("prev")}>
+            <Link href={href(shiftWeek(data.weekStart, -1))} scroll={false}>
+              <ChevronLeft />
+            </Link>
+          </Button>
+          <span className="flex items-center gap-2 px-2 text-sm font-medium tabular">
+            <CalendarDays className="size-4 text-muted-foreground" />
+            {range}
+          </span>
+          <Button variant="ghost" size="icon-sm" asChild aria-label={t("next")} title={t("next")}>
+            <Link href={href(shiftWeek(data.weekStart, 1))} scroll={false}>
+              <ChevronRight />
+            </Link>
+          </Button>
+        </div>
+        {!isCurrent && (
+          <Button variant="outline" size="sm" asChild>
+            <Link href={href(currentWeek)} scroll={false}>
+              {t("thisWeek")}
+            </Link>
+          </Button>
+        )}
+        <span className="ml-auto text-sm text-muted-foreground">{t("submitted", { count: data.reports.length })}</span>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <div className="min-w-0 space-y-4">
+          {canWrite ? (
+            <MyReport key={`${data.weekStart}-${mine?.updatedAt?.toString() ?? "new"}`} projectKey={projectKey} week={data.weekStart} report={mine} />
+          ) : (
+            <p className="rounded-lg border border-dashed bg-muted/40 px-3 py-2 text-sm text-muted-foreground">{t("readOnly")}</p>
+          )}
+          {others.map((r) => (
+            <article key={r.id} className="rounded-xl border bg-card">
+              <header className="flex items-center gap-2.5 border-b px-4 py-2.5">
+                <UserAvatar user={r.user} size="md" />
+                <span className="text-sm font-medium">{r.user.displayName}</span>
+                <RelativeTime date={r.updatedAt} className="ml-auto text-xs text-muted-foreground" />
+              </header>
+              <div className="px-4 py-3">
+                <RichTextView content={r.content} />
+              </div>
+            </article>
+          ))}
+          {!data.reports.length && !canWrite && <EmptyState icon={NotebookPen} description={t("empty")} />}
+        </div>
+        <aside className="space-y-2 lg:sticky lg:top-20 lg:self-start">
+          <h3 className="text-sm font-medium">{t("missing")}</h3>
+          {data.missing.length ? (
+            <ul className="space-y-1.5 rounded-xl border bg-card p-3">
+              {data.missing.map((u) => (
+                <li key={u.id} className="flex items-center gap-2 text-sm">
+                  <UserAvatar user={u} size="sm" />
+                  <span className="truncate">{u.displayName}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="flex items-center gap-2 rounded-xl border bg-card p-3 text-sm text-muted-foreground">
+              <CheckCheck className="size-4 text-emerald-500" />
+              {t("allSubmitted")}
+            </p>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function MyReport({ projectKey, week, report }: { projectKey: string; week: string; report?: WeeklyReportsDTO["reports"][number] }) {
+  const t = useTranslations("reports");
+  const tc = useTranslations("common");
+  const te = useTranslations("editor");
+  const router = useRouter();
+  const apiError = useApiError();
+  const [editing, setEditing] = useState(false);
+  const [seed, setSeed] = useState<{ html: string | null; nonce: number }>({ html: report?.content ?? null, nonce: 0 });
+  const [value, setValue] = useState<RichValue | null>(null);
+  const [busy, setBusy] = useState<"save" | "draft" | null>(null);
+
+  async function fill() {
+    setBusy("draft");
+    try {
+      const d = await api<WeeklyReportDraft>(`/projects/${projectKey}/weekly-reports/draft?week=${week}`);
+      const list = (items: WeeklyReportDraft["done"]) =>
+        items.length
+          ? `<ul>${items.map((i) => `<li><p><a href="/tasks/${esc(i.key)}">${esc(i.key)}</a> ${esc(i.title)}</p></li>`).join("")}</ul>`
+          : "<p></p>";
+      const html = [
+        `<h3>${esc(t("draft.done"))}</h3>${list(d.done)}`,
+        `<h3>${esc(t("draft.inProgress"))}</h3>${list(d.inProgress)}`,
+        `<h3>${esc(t("draft.upcoming"))}</h3>${list(d.upcoming)}`,
+        `<h3>${esc(t("draft.risks"))}</h3><p></p>`,
+      ].join("");
+      setSeed((s) => ({ html, nonce: s.nonce + 1 }));
+      setValue(null);
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save(v: RichValue | null = value) {
+    const html = v ? (v.empty ? "" : v.html) : (seed.html ?? "");
+    if (!html && !report) return setEditing(false);
+    setBusy("save");
+    try {
+      await api(`/projects/${projectKey}/weekly-reports`, { method: "PUT", body: { weekStart: week, content: html } });
+      toast.success(html ? t("saved") : t("removed"));
+      setEditing(false);
+      router.refresh();
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (editing) {
+    return (
+      <section className="space-y-2 rounded-xl border border-primary/30 bg-card p-3 ring-3 ring-primary/10">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">{t("mine")}</h3>
+          <Button variant="outline" size="sm" onClick={fill} disabled={!!busy}>
+            {busy === "draft" ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {t("fillFromTasks")}
+          </Button>
+        </div>
+        <RichTextEditor key={seed.nonce} content={seed.html} autoFocus placeholder={t("placeholder")} onChange={setValue} onSubmit={(v) => save(v)} />
+        <div className="flex items-center justify-end gap-2">
+          <span className="mr-auto text-xs text-muted-foreground">{te("saveHint")}</span>
+          <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
+            {tc("cancel")}
+          </Button>
+          <Button size="sm" onClick={() => save()} disabled={!!busy}>
+            {busy === "save" && <Loader2 className="animate-spin" />}
+            {tc("save")}
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!report) {
+    return (
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        className="flex w-full items-center gap-3 rounded-xl border border-dashed px-4 py-5 text-left text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+      >
+        <NotebookPen className="size-5 text-primary" />
+        {t("write")}
+      </button>
+    );
+  }
+
+  return (
+    <article className="rounded-xl border bg-card">
+      <header className="flex items-center gap-2.5 border-b px-4 py-2.5">
+        <UserAvatar user={report.user} size="md" />
+        <span className="text-sm font-medium">{t("mine")}</span>
+        <RelativeTime date={report.updatedAt} className="text-xs text-muted-foreground" />
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setEditing(true)}>
+          <Pencil />
+          {t("edit")}
+        </Button>
+      </header>
+      <div className="px-4 py-3">
+        <RichTextView content={report.content} />
+      </div>
+    </article>
+  );
+}
