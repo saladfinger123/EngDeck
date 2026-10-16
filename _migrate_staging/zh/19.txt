@@ -1,0 +1,52 @@
+e": "重新选择文件",
+    "defaultPassword": "默认密码",
+    "defaultPasswordHint": "用于未填写密码的行，至少 6 位。",
+    "validate": "检查文件",
+    "validating": "检查中…",
+    "summary": "共 {total} 行 · {valid} 行可导入 · {invalid} 行有问题",
+    "importN": "导入 {count} 个用户",
+    "importing": "导入中…",
+    "done": "已导入 {count} 个用户",
+    "nothingValid": "没有可导入的行，请修改文件后重新检查。",
+    "invalidRowsSkipped": "有问题的行会被跳过。",
+    "columns": {
+      "row": "行号",
+      "user": "用户",
+      "department": "部门",
+      "role": "角色",
+      "result": "结果"
+    },
+    "ok": "可导入",
+    "errors": {
+      "username_required": "缺少用户名",
+      "username_invalid": "用户名只能包含字母、数字、_ . -",
+      "username_taken": "用户名已存在",
+      "username_duplicate": "文件中用户名重复",
+      "display_name_required": "缺少姓名",
+      "password_missing": "未填写密码且没有默认密码",
+      "password_short": "密码少于 6 位",
+      "email_invalid": "邮箱格式不正确",
+      "department_unknown": "部门不存在",
+      "role_unknown": "角色无法识别"
+    },
+    "fileErrors": {
+      "invalid_file": "无法读取该文件，请上传 .xlsx 工作簿（可以从模板开始）。",
+      "missing_columns": "表格缺少必填列（用户名和姓名），请使用模板的表头。",
+      "too_many_rows": "行数过多，单次最多导入 2000 个用户。",
+      "too_large": "文件过大（最大 10 MB）。"
+    }
+  },
+  "attachments": {
+    "title": "附件",
+    "upload": "上传",
+    "uploading": "上传中…",
+    "empty": "暂无附件",
+    "dropHint": "松开即可上传",
+    "uploaded": "已上传 {count} 个文件",
+    "deleteConfirm": "删除“{name}”？",
+    "deleted": "附件已删除",
+    "tooLarge": "“{name}”超出大小限制",
+    "download": "下载",
+    "loadFailed": "附件加载失败"
+  }
+}
