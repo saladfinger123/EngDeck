@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "world": "Mineral Specimen Cabinet",
+  "mode": "operate",
+  "seedKey": "dd18adc3",
+  "fonts": {
+    "sans": "Sora",
+    "mono": "Source Code Pro"
+  },
+  "colorStrategy": "restrained-shell",
+  "signature": "ribbon-course",
+  "themes": ["light", "dark"],
+  "motions": ["vx-enter", "vx-stagger", "vx-card-lift", "theme-crossfade"]
+}
