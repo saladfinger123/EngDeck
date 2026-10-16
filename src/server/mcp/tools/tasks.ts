@@ -1,0 +1,242 @@
+import "server-only";
+import { z } from "zod";
+import { taskActivity } from "../../services/activity";
+import { getTaskMeta } from "../../services/meta";
+import { moveTask } from "../../services/project-views";
+import { ApiError } from "../../errors";
+import { createTask, createTaskInput, deleteTask, getTask, listTasks, listTasksQuery, updateTask, updateTaskInput } from "../../services/tasks";
+import { date, defineTool, ref } from "../define";
+import { compactTask, fullTask, metaId, projectId, userId } from "../resolve";
+
+const nullableRef = ref.nullable();
+
+export const taskTools = [
+  defineTool({
+    name: "list_task_options",
+    title: "List task statuses, types and priorities",
+    description:
+      "Returns the configured task statuses (with category todo/in_progress/review/done/cancelled), types and priorities. Tools accept their `key` (e.g. status \"in_progress\") wherever a status, type or priority is expected.",
+    input: {},
+    readOnly: true,
+    run: async () => {
+      const meta = await getTaskMeta();
+      return {
+        statuses: meta.statuses.map(({ id, key, name, category }) => ({ id, key, name, category })),
+        types: meta.types.map(({ id, key, name }) => ({ id, key, name })),
+        priorities: meta.priorities.map(({ id, key, name, level }) => ({ id, key, name, level })),
+      };
+    },
+  }),
+
+  defineTool({
+    name: "search_tasks",
+    title: "Search tasks",
+    description:
+      "Lists tasks visible to you. Filter by scope (assigned to me / created by me / I review / all), free text or task key, project key, status keys, assignee (username, `me` or `none`), open/closed state and due window. Returns compact rows plus paging info; use get_task for full details.",
+    input: {
+      scope: z.enum(["assigned", "created", "reviewing", "all"]).default("all").describe("Relative to you"),
+      query: z.string().optional().describe("Matches title/description, or an exact task key like PJ-12"),
+      project: ref.optional().describe("Project key or id; archived projects are only searched when given explicitly"),
+      status: z.array(ref).optional().describe("Status keys or ids; overrides `state`"),
+      priority: z.array(ref).optional().describe("Priority keys or ids"),
+      type: z.array(ref).optional().describe("Type keys or ids"),
+      assignee: ref.optional().describe("Username, user id, `me`, or `none` for unassigned"),
+      state: z.enum(["open", "closed", "all"]).default("open"),
+      due: z.enum(["overdue", "week", "none"]).optional().describe("overdue, due within 7 days, or without due date"),
+      sort: z.enum(["updated", "created", "due", "priority", "key"]).default("updated"),
+      order: z.enum(["asc", "desc"]).optional(),
+      page: z.number().int().min(1).default(1),
+      pageSize: z.number().int().min(1).max(100).default(25),
+    },
+    readOnly: true,
+    run: async (actor, a) => {
+      const ids = async (kind: "statuses" | "types" | "priorities", refs?: (string | number)[]) =>
+        refs?.length ? (await Promise.all(refs.map((r) => metaId(kind, r)))).join(",") : undefined;
+      const assignee = a.assignee === undefined ? undefined : await userId(actor, a.assignee);
+      const query = listTasksQuery.parse({
+        scope: a.scope,
+        q: a.query,
+        project: a.project === undefined ? undefined : String(a.project),
+        status: await ids("statuses", a.status),
+        type: await ids("types", a.type),
+        priority: await ids("priorities", a.priority),
+        assignee: assignee === null ? "none" : assignee,
+        state: a.state,
+        due: a.due,
+        sort: a.sort,
+        order: a.order,
+        page: a.page,
+        pageSize: a.pageSize,
+      });
+      const res = await listTasks(actor, query);
+      return { total: res.total, page: res.page, pageSize: res.pageSize, tasks: res.items.map(compactTask) };
+    },
+  }),
+
+  defineTool({
+    name: "get_task",
+    title: "Get task",
+    description: "Returns full details of a task, including its description, by key (PJ-12) or id.",
+    input: { task: ref.describe("Task key like PJ-12, or id") },
+    readOnly: true,
+    run: async (actor, a) => {
+      const t = await getTask(actor, a.task);
+      return { ...fullTask(t), canEdit: t.canEdit };
+    },
+  }),
+
+  defineTool({
+    name: "create_task",
+    title: "Create task",
+    description:
+      "Creates a task in a project. People are given as usernames (or `me`), statuses/types/priorities as keys from list_task_options. Assignee and reviewer must be project members. Returns the created task with its key.",
+    input: {
+      project: ref.describe("Project key or id"),
+      title: z.string().min(1).max(500),
+      description: z.string().max(100_000).optional().describe("Plain text or Markdown"),
+      status: ref.optional().describe("Defaults to the first to-do status"),
+      type: ref.optional(),
+      priority: ref.optional(),
+      assignee: ref.optional(),
+      reviewer: ref.optional(),
+      parent: ref.optional().describe("Parent task key or id to create a subtask"),
+      startDate: date.optional(),
+      dueDate: date.optional(),
+      estimateHours: z.number().min(0).max(100_000).optional(),
+    },
+    run: async (actor, a) => {
+      const parentId = a.parent === undefined ? undefined : (await getTask(actor, a.parent)).id;
+      const input = createTaskInput.parse({
+        projectId: await projectId(actor, a.project),
+        title: a.title,
+        description: a.description,
+        statusId: (await metaId("statuses", a.status)) ?? undefined,
+        typeId: await metaId("types", a.type),
+        priorityId: await metaId("priorities", a.priority),
+        assigneeId: await userId(actor, a.assignee),
+        reviewerId: await userId(actor, a.reviewer),
+        parentId,
+        startDate: a.startDate,
+        dueDate: a.dueDate,
+        estimateHours: a.estimateHours,
+      });
+      return fullTask(await createTask(actor, input));
+    },
+  }),
+
+  defineTool({
+    name: "update_task",
+    title: "Update task",
+    description:
+      "Updates any subset of a task's fields. Pass null to clear an optional field (e.g. assignee: null, dueDate: null). Changes are recorded in the task history as made via agent. Returns the updated task.",
+    input: {
+      task: ref.describe("Task key like PJ-12, or id"),
+      title: z.string().min(1).max(500).optional(),
+      description: z.string().max(100_000).nullable().optional(),
+      status: ref.optional().describe("Status key, e.g. in_progress, review, done"),
+      type: nullableRef.optional(),
+      priority: nullableRef.optional(),
+      assignee: nullableRef.optional().describe("Username, `me`, or null"),
+      reviewer: nullableRef.optional(),
+      startDate: date.nullable().optional(),
+      dueDate: date.nullable().optional(),
+      estimateHours: z.number().min(0).max(100_000).nullable().optional(),
+    },
+    run: async (actor, a) => {
+      const input = updateTaskInput.parse({
+        title: a.title,
+        description: a.description,
+        statusId: a.status === undefined ? undefined : await metaId("statuses", a.status),
+        typeId: await metaId("types", a.type),
+        priorityId: await metaId("priorities", a.priority),
+        assigneeId: await userId(actor, a.assignee),
+        reviewerId: await userId(actor, a.reviewer),
+        startDate: a.startDate,
+        dueDate: a.dueDate,
+        estimateHours: a.estimateHours,
+      });
+      return fullTask(await updateTask(actor, a.task, input));
+    },
+  }),
+
+  defineTool({
+    name: "move_task",
+    title: "Move task on board",
+    description:
+      "Moves a task to a board column (status) and optionally reorders it within that column. Uses the same path as the kanban UI. Prefer this over update_task when changing status as a board move. `before` places the task before another task already in the destination column; omit to append. Recorded as via agent.",
+    input: {
+      task: ref.describe("Task key like PJ-12, or id"),
+      status: ref.describe("Destination status key or id (from list_task_options)"),
+      before: ref.optional().describe("Task key/id to insert before in the destination column"),
+      orderedIds: z
+        .array(z.number().int().positive())
+        .max(1000)
+        .optional()
+        .describe("Full ordered list of task ids in the destination column after the move (overrides `before`)"),
+    },
+    run: async (actor, a) => {
+      const statusId = await metaId("statuses", a.status);
+      if (!statusId) throw new ApiError("bad_request", "Unknown status");
+      const moving = await getTask(actor, a.task);
+      let orderedIds = a.orderedIds;
+      if (!orderedIds) {
+        const siblings = (
+          await listTasks(
+            actor,
+            listTasksQuery.parse({
+              project: String(moving.project.key),
+              status: String(statusId),
+              state: "all",
+              pageSize: 100,
+              sort: "key",
+              order: "asc",
+            }),
+          )
+        ).items
+          .map((t) => t.id)
+          .filter((id) => id !== moving.id);
+        if (a.before !== undefined) {
+          const beforeId = (await getTask(actor, a.before)).id;
+          const idx = siblings.indexOf(beforeId);
+          if (idx >= 0) siblings.splice(idx, 0, moving.id);
+          else siblings.push(moving.id);
+        } else {
+          siblings.push(moving.id);
+        }
+        orderedIds = siblings;
+      } else if (!orderedIds.includes(moving.id)) {
+        orderedIds = [...orderedIds, moving.id];
+      }
+      return fullTask(await moveTask(actor, a.task, { statusId, orderedIds }));
+    },
+  }),
+
+  defineTool({
+    name: "delete_task",
+    title: "Delete task",
+    description: "Deletes a task (soft delete). Only the creator or project owners/admins may do this.",
+    input: { task: ref.describe("Task key like PJ-12, or id") },
+    destructive: true,
+    run: async (actor, a) => {
+      await deleteTask(actor, a.task);
+      return { deleted: true, task: String(a.task) };
+    },
+  }),
+
+  defineTool({
+    name: "get_task_history",
+    title: "Get task change log",
+    description: "Returns the task's change log (newest first): who changed which field from what to what, and whether it was done via agent.",
+    input: { task: ref, limit: z.number().int().min(1).max(200).default(50) },
+    readOnly: true,
+    run: async (actor, a) =>
+      (await taskActivity(actor, a.task, a.limit)).map((e) => ({
+        at: e.createdAt,
+        actor: e.actor ? `${e.actor.displayName} (@${e.actor.username})` : null,
+        action: e.action,
+        changes: e.changes,
+        meta: e.meta,
+        viaAgent: e.viaAgent,
+      })),
+  }),
+];
