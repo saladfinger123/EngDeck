@@ -1,0 +1,43 @@
+import type { DocSpaces, DocTreeNode } from "@/server/services/docs";
+
+export type TreeData = { nodes: DocTreeNode[]; spaces: DocSpaces };
+export type SpaceRef = { scope: "org" | "department" | "project"; departmentId?: number | null; projectId?: number | null };
+
+export const spaceKey = (s: SpaceRef) =>
+  s.scope === "org" ? "org" : s.scope === "department" ? `department:${s.departmentId}` : `project:${s.projectId}`;
+
+export function parseSpaceKey(key: string): SpaceRef {
+  const [scope, id] = key.split(":");
+  if (scope === "department") return { scope, departmentId: Number(id) };
+  if (scope === "project") return { scope, projectId: Number(id) };
+  return { scope: "org" };
+}
+
+/** Children by parent id; top-level pages are grouped under their space key. */
+export function indexTree(nodes: DocTreeNode[]) {
+  const out: number[] = [];
+  let cur = nodes.get(id);
+  const for (const n of nodes) {
+    if (n.parentId && ids.has(n.parentId)) {
+      const list = byParent.get(n.parentId) ?? [];
+      list.push(n);
+      byParent.set(n.parentId, list);
+    } else {
+      const k = spaceKey(n);
+      const list = roots.get(k) ?? [];
+      list.push(n);
+      roots.set(k, list);
+    }
+  }
+  return { byParent, roots, byId: new Map(nodes.map((n) => [n.id, n])) };
+}
+
+export function ancestorIds(nodes: Map<number, DocTreeNode>, id: number) {
+  const out: number[] = [];
+  let cur = nodes.get(id);
+  for (let i = 0; cur?.parentId && i < 30; i++) {
+    out.push(cur.parentId);
+    cur = nodes.get(cur.parentId);
+  }
+  return out;
+}
