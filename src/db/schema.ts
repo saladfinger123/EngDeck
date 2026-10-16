@@ -542,7 +542,8 @@ export const webhooks = pgTable("webhooks", {
   url: text("url").notNull(),
   secret: varchar("secret", { length: 128 }).notNull(),
   events: text("events").array().notNull().default(sql`'{}'::text[]`),
-  projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+  projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
+  isActive: boolean("is_active").notNull().default(true),
   createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
   ...timestamps,
 });
