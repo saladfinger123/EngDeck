@@ -1,0 +1,75 @@
+import "server-only";
+import { NextResponse, type NextRequest } from "next/server";
+import { ZodError, type ZodType } from "zod";
+import { ApiError } from "./errors";
+
+export function ok<T>(data: T, init?: ResponseInit & { meta?: Record<string, unknown> }) {
+  const { meta, ...rest } = init ?? {};
+  return NextResponse.json(meta ? { data, meta } : { data }, rest);
+}
+
+export function created<T>(data: T) {
+  return ok(data, { status: 201 });
+}
+
+export function noContent() {
+  return new NextResponse(null, { status: 204 });
+}
+
+function errorResponse(err: unknown) {
+  if (err instanceof ApiError) {
+    return NextResponse.json(
+      { error: { code: err.code, message: err.message, details: err.details } },
+      { status: err.status },
+    );
+  }
+  if (err instanceof ZodError) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "validation_failed",
+          message: "Request validation failed",
+          details: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+        },
+      },
+      { status: 422 },
+    );
+  }
+  console.error("[api] unhandled error", err);
+  return NextResponse.json({ error: { code: "internal", message: "Internal server error" } }, { status: 500 });
+}
+
+type Ctx<P> = { params: Promise<P> };
+
+/** Wraps a route handler with uniform JSON error handling. */
+export function route<P = Record<string, string>>(
+  fn: (req: NextRequest, params: P) => Promise<Response>,
+) {
+  return async (req: NextRequest, ctx: Ctx<P>) => {
+    try {
+      return await fn(req, (await ctx.params) as P);
+    } catch (err) {
+      return errorResponse(err);
+    }
+  };
+}
+
+export async function parseBody<T>(req: NextRequest, schema: ZodType<T>): Promise<T> {
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    throw new ApiError("bad_request", "Request body must be valid JSON");
+  }
+  return schema.parse(json);
+}
+
+export function parseQuery<T>(req: NextRequest, schema: ZodType<T>): T {
+  return schema.parse(Object.fromEntries(req.nextUrl.searchParams));
+}
+
+export function intParam(value: string, name = "id") {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) throw new ApiError("bad_request", `Invalid ${name}`);
+  return n;
+}
