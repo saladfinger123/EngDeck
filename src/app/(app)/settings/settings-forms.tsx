@@ -1,0 +1,235 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { useTheme } from "next-themes";
+import { Loader2, Monitor, Moon, Sun } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { LOCALE_NAMES, persistLocale } from "@/components/locale-switcher";
+import { UserAvatar } from "@/components/user-avatar";
+import type { UserDTO } from "@/server/services/users";
+import type { Locale } from "@/i18n/config";
+import { ApiClientError, api } from "@/lib/api-client";
+import { useApiError } from "@/lib/use-api-error";
+import { cn } from "@/lib/utils";
+
+function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-[13rem_1fr] md:gap-8">
+      <div>
+        <h2 className="font-medium">{title}</h2>
+        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  value: T;
+  options: { value: T; label: string; icon?: typeof Sun }[];
+  onChange: (v: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange(o.value)}
+          aria-pressed={value === o.value}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors disabled:opacity-60",
+            value === o.value ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {o.icon && <o.icon className="size-4" />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SettingsForms({ user }: { user: UserDTO }) {
+  const t = useTranslations("settings");
+  const tt = useTranslations("topbar");
+  const tu = useTranslations("users");
+  const tc = useTranslations("common");
+  const router = useRouter();
+  const locale = useLocale();
+  const { theme, setTheme } = useTheme();
+  const apiError = useApiError();
+  const [localePending, startLocale] = useTransition();
+  const [profile, setProfile] = useState({
+    displayName: user.displayName,
+    email: user.email ?? "",
+    title: user.title ?? "",
+    phone: user.phone ?? "",
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirm: "" });
+  const [pwErrors, setPwErrors] = useState<Record<string, string | null>>({});
+  const [savingPw, setSavingPw] = useState(false);
+
+  return (
+    <div className="space-y-6">
+      <Section title={t("profile")} description={t("profileBody")}>
+        <form
+          className="grid gap-4 sm:grid-cols-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!profile.displayName.trim()) return;
+            setSavingProfile(true);
+            try {
+              await api("/me", {
+                method: "PATCH",
+                body: {
+                  displayName: profile.displayName.trim(),
+                  email: profile.email.trim() || null,
+                  title: profile.title.trim() || null,
+                  phone: profile.phone.trim() || null,
+                },
+              });
+              toast.success(tc("saved"));
+              router.refresh();
+            } catch (err) {
+              apiError.show(err);
+            } finally {
+              setSavingProfile(false);
+            }
+          }}
+        >
+          <div className="flex items-center gap-3 sm:col-span-2">
+            <UserAvatar user={{ displayName: profile.displayName || user.displayName, avatarColor: user.avatarColor }} size="lg" />
+            <div className="text-sm">
+              <p className="font-medium">@{user.username}</p>
+              <p className="text-muted-foreground">
+                {tu(`roles.${user.role}`)}
+                {user.departmentName && ` · ${user.departmentName}`}
+              </p>
+            </div>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="s-name">{tu("form.displayName")}</Label>
+            <Input id="s-name" value={profile.displayName} aria-invalid={!profile.displayName.trim()} onChange={(e) => setProfile({ ...profile, displayName: e.target.value })} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="s-title">{tu("form.title")}</Label>
+            <Input id="s-title" value={profile.title} onChange={(e) => setProfile({ ...profile, title: e.target.value })} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="s-email">{tu("form.email")}</Label>
+            <Input id="s-email" type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="s-phone">{tu("form.phone")}</Label>
+            <Input id="s-phone" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
+          </div>
+          <div className="flex justify-end sm:col-span-2">
+            <Button type="submit" disabled={savingProfile}>
+              {savingProfile && <Loader2 className="animate-spin" />}
+              {tc("save")}
+            </Button>
+          </div>
+        </form>
+      </Section>
+
+      <Section title={t("preferences")} description={t("preferencesBody")}>
+        <div className="space-y-5">
+          <div className="space-y-2">
+            <Label>{t("language")}</Label>
+            <div className="flex items-center gap-2">
+              <Segmented
+                value={locale as Locale}
+                disabled={localePending}
+                options={(Object.keys(LOCALE_NAMES) as Locale[]).map((l) => ({ value: l, label: LOCALE_NAMES[l] }))}
+                onChange={(l) =>
+                  startLocale(async () => {
+                    await persistLocale(l, true);
+                    router.refresh();
+                  })
+                }
+              />
+              {localePending && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>{t("theme")}</Label>
+            <Segmented
+              value={(theme ?? "system") as "light" | "dark" | "system"}
+              options={[
+                { value: "light", label: tt("light"), icon: Sun },
+                { value: "dark", label: tt("dark"), icon: Moon },
+                { value: "system", label: tt("system"), icon: Monitor },
+              ]}
+              onChange={(v) => {
+                setTheme(v);
+                void api("/me", { method: "PATCH", body: { theme: v } }).catch(() => undefined);
+              }}
+            />
+          </div>
+        </div>
+      </Section>
+
+      <Section title={t("security")} description={t("securityBody")}>
+        <form
+          className="grid gap-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const errs: Record<string, string | null> = {
+              newPassword: pw.newPassword.length < 6 ? t("securityBody") : null,
+              confirm: pw.newPassword !== pw.confirm ? t("mismatch") : null,
+            };
+            setPwErrors(errs);
+            if (Object.values(errs).some(Boolean) || !pw.currentPassword) return;
+            setSavingPw(true);
+            try {
+              await api("/me/password", { body: { currentPassword: pw.currentPassword, newPassword: pw.newPassword } });
+              toast.success(t("passwordChanged"));
+              setPw({ currentPassword: "", newPassword: "", confirm: "" });
+            } catch (err) {
+              if (err instanceof ApiClientError && err.status === 400) setPwErrors({ currentPassword: "invalid" });
+              apiError.show(err);
+            } finally {
+              setSavingPw(false);
+            }
+          }}
+        >
+          <div className="grid gap-2">
+            <Label htmlFor="pw-current">{t("currentPassword")}</Label>
+            <Input id="pw-current" type="password" autoComplete="current-password" value={pw.currentPassword} aria-invalid={!!pwErrors.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor="pw-new">{t("newPassword")}</Label>
+              <Input id="pw-new" type="password" autoComplete="new-password" value={pw.newPassword} aria-invalid={!!pwErrors.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="pw-confirm">{t("confirmPassword")}</Label>
+              <Input id="pw-confirm" type="password" autoComplete="new-password" value={pw.confirm} aria-invalid={!!pwErrors.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+              {pwErrors.confirm && <p className="text-xs text-destructive">{pwErrors.confirm}</p>}
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={savingPw || !pw.currentPassword || !pw.newPassword}>
+              {savingPw && <Loader2 className="animate-spin" />}
+              {t("changePassword")}
+            </Button>
+          </div>
+        </form>
+      </Section>
+    </div>
+  );
+}
