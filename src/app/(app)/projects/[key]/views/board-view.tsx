@@ -1,0 +1,252 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import {
+  closestCorners,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { Plus } from "lucide-react";
+import { toast } from "sonner";
+import { useAppData } from "@/components/app-data";
+import { useNewTask } from "@/components/new-task-dialog";
+import { StatusIcon } from "@/components/task-badges";
+import type { ViewTask } from "@/server/services/project-views";
+import { api } from "@/lib/api-client";
+import { metaLabel } from "@/lib/labels";
+import { useApiError } from "@/lib/use-api-error";
+import { cn } from "@/lib/utils";
+import { TaskCardBody } from "./task-card";
+
+type Columns = Record<string, ViewTask[]>;
+const colId = (statusId: number) => `col-${statusId}`;
+
+function group(tasks: ViewTask[], statusIds: number[]): Columns {
+  const out: Columns = Object.fromEntries(statusIds.map((id) => [colId(id), [] as ViewTask[]]));
+  for (const task of tasks) (out[colId(task.status.id)] ??= []).push(task);
+  return out;
+}
+
+export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; canEdit: boolean; projectId: number }) {
+  const t = useTranslations();
+  const { meta } = useAppData();
+  const router = useRouter();
+  const apiError = useApiError();
+  const statusIds = useMemo(() => meta.statuses.map((s) => s.id), [meta.statuses]);
+  const [columns, setColumns] = useState(() => group(tasks, statusIds));
+  const [source, setSource] = useState(tasks);
+  if (source !== tasks) {
+    setSource(tasks);
+    setColumns(group(tasks, statusIds));
+  }
+  const [active, setActive] = useState<ViewTask | null>(null);
+  const [origin, setOrigin] = useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const findColumn = (id: string | number) => {
+    const key = String(id);
+    if (key in columns) return key;
+    return Object.keys(columns).find((c) => columns[c].some((task) => String(task.id) === key)) ?? null;
+  };
+
+  function onDragStart(e: DragStartEvent) {
+    const col = findColumn(e.active.id);
+    setOrigin(col);
+    setActive(col ? (columns[col].find((x) => String(x.id) === String(e.active.id)) ?? null) : null);
+  }
+
+  function onDragOver(e: DragOverEvent) {
+    const { active: a, over } = e;
+    if (!over) return;
+    const from = findColumn(a.id);
+    const to = findColumn(over.id);
+    if (!from || !to || from === to) return;
+    setColumns((cols) => {
+      const moving = cols[from].find((x) => String(x.id) === String(a.id));
+      if (!moving) return cols;
+      const target = cols[to];
+      const overIndex = target.findIndex((x) => String(x.id) === String(over.id));
+      const index = overIndex >= 0 ? overIndex : target.length;
+      return {
+        ...cols,
+        [from]: cols[from].filter((x) => x.id !== moving.id),
+        [to]: [...target.slice(0, index), moving, ...target.slice(index)],
+      };
+    });
+  }
+
+  async function onDragEnd(e: DragEndEvent) {
+    const task = active;
+    setActive(null);
+    const { over } = e;
+    const col = findColumn(e.active.id);
+    if (!task || !over || !col) {
+      setColumns(group(tasks, statusIds));
+      return;
+    }
+    let list = columns[col];
+    const oldIndex = list.findIndex((x) => x.id === task.id);
+    const overIndex = list.findIndex((x) => String(x.id) === String(over.id));
+    if (overIndex >= 0 && overIndex !== oldIndex) list = arrayMove(list, oldIndex, overIndex);
+    const unchanged = col === origin && list.every((x, i) => x.id === columns[col][i]?.id) && overIndex === oldIndex;
+    setColumns((c) => ({ ...c, [col]: list }));
+    if (unchanged) return;
+    const statusId = Number(col.replace("col-", ""));
+    try {
+      await api(`/tasks/${task.key}/move`, { body: { statusId, orderedIds: list.map((x) => x.id) } });
+      if (statusId !== task.status.id) {
+        const status = meta.statuses.find((s) => s.id === statusId);
+        toast.success(t("board.moved", { key: task.key, status: metaLabel(t, "status", status) }));
+      }
+      router.refresh();
+    } catch (err) {
+      apiError.show(err);
+      setColumns(group(tasks, statusIds));
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <DndContext
+        id="project-board"
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => {
+          setActive(null);
+          setColumns(group(tasks, statusIds));
+        }}
+      >
+        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+          {meta.statuses.map((status) => (
+            <Column
+              key={status.id}
+              id={colId(status.id)}
+              status={status}
+              tasks={columns[colId(status.id)] ?? []}
+              canEdit={canEdit}
+              projectId={projectId}
+            />
+          ))}
+        </div>
+        <DragOverlay>
+          {active && (
+            <div className="vx-card-lift w-72 rotate-1 cursor-grabbing rounded-lg border border-primary/30 bg-card p-3 shadow-xl">
+              <TaskCardBody task={active} />
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
+      <p className="text-xs text-muted-foreground">{t("board.closedHint")}</p>
+    </div>
+  );
+}
+
+function Column({
+  id,
+  status,
+  tasks,
+  canEdit,
+  projectId,
+}: {
+  id: string;
+  status: { id: number; key: string; name: string; color: string; category: string; isSystem: boolean };
+  tasks: ViewTask[];
+  canEdit: boolean;
+  projectId: number;
+}) {
+  const t = useTranslations();
+  const openNewTask = useNewTask();
+  const { setNodeRef, isOver } = useDroppable({ id, disabled: !canEdit });
+  return (
+    <section
+      className={cn(
+        "relative flex w-72 shrink-0 snap-start flex-col rounded-xl border border-border/80 bg-muted/30",
+        isOver && "border-course/40",
+      )}
+    >
+      {isOver && <span aria-hidden className="vx-ribbon absolute inset-y-3 left-0 w-0.5 rounded-full" />}
+      <header className="flex items-center gap-2 px-3 pt-3 pb-2">
+        <StatusIcon status={status} />
+        <h3 className="truncate text-sm font-medium">{metaLabel(t, "status", status)}</h3>
+        <span className="specimen-plate text-muted-foreground tabular">{tasks.length}</span>
+        <span
+          className="ml-auto size-2.5 rounded-[3px] ring-1 ring-black/10 dark:ring-white/15"
+          style={{ backgroundColor: status.color }}
+          aria-hidden
+        />
+      </header>
+      <SortableContext id={id} items={tasks.map((x) => String(x.id))} strategy={verticalListSortingStrategy}>
+        <div
+          ref={setNodeRef}
+          className={cn("flex min-h-24 flex-1 flex-col gap-2 rounded-b-xl px-2 pb-2 transition-colors", isOver && "bg-course/5")}
+        >
+          {tasks.map((task) => (
+            <Card key={task.id} task={task} canEdit={canEdit} />
+          ))}
+          {tasks.length === 0 && (
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed py-6 text-xs text-muted-foreground/70">
+              {t("board.emptyColumn")}
+            </div>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => openNewTask({ projectId, statusId: status.id })}
+              className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+            >
+              <Plus className="size-3.5" />
+              {t("board.addTask")}
+            </button>
+          )}
+        </div>
+      </SortableContext>
+    </section>
+  );
+}
+
+function Card({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: String(task.id), disabled: !canEdit });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      {...attributes}
+      {...listeners}
+      className={cn("touch-manipulation", isDragging && "opacity-40")}
+    >
+      <Link
+        href={`/tasks/${task.key}`}
+        draggable={false}
+        className={cn(
+          "vx-card-lift block rounded-lg border border-border/80 bg-card p-3 shadow-xs hover:border-primary/35",
+          canEdit && "cursor-grab active:cursor-grabbing",
+          task.openBlockers > 0 && "ring-1 ring-destructive/35",
+        )}
+      >
+        <TaskCardBody task={task} />
+      </Link>
+    </div>
+  );
+}
