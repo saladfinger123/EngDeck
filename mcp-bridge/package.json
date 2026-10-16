@@ -1,0 +1,16 @@
+{
+  "name": "vertex-mcp",
+  "version": "1.0.0",
+  "description": "stdio bridge to a Vertex server's MCP endpoint (/api/mcp) for MCP clients that only support local servers",
+  "type": "module",
+  "bin": {
+    "vertex-mcp": "vertex-mcp.mjs"
+  },
+  "files": [
+    "vertex-mcp.mjs"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
