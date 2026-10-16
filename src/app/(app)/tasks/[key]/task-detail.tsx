@@ -1,0 +1,456 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useFormatter, useTranslations } from "next-intl";
+import { Archive, ChevronRight, Link2, Loader2, Lock, MoreHorizontal, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { ActivityFeed } from "@/components/activity-feed";
+import { EmptyState } from "@/components/empty-state";
+import { MetaSelect } from "@/components/meta-select";
+import { UserAvatar } from "@/components/user-avatar";
+import { UserPicker } from "@/components/user-picker";
+import type { ActivityDTO } from "@/server/services/activity";
+import type { CommentDTO } from "@/server/services/comments";
+import type { TaskDTO } from "@/server/services/tasks";
+import { api } from "@/lib/api-client";
+import { daysFromToday } from "@/lib/labels";
+import { useApiError } from "@/lib/use-api-error";
+import { cn } from "@/lib/utils";
+import type { HandoffDTO } from "@/server/services/handoffs";
+import type { LinkedDoc } from "@/server/services/task-docs";
+import type { CustomFieldDef } from "@/server/services/custom-fields";
+import type { LabelDTO } from "@/server/services/labels";
+import type { MilestoneDTO } from "@/server/services/milestones";
+import type { DependenciesDTO } from "@/server/services/task-relations";
+import type { WorkLogDTO } from "@/server/services/work-logs";
+import { Comments } from "./comments";
+import { Dependencies } from "./dependencies";
+import { DescriptionEditor } from "./description-editor";
+import { Handoffs } from "./handoffs";
+import { LinkedDocs } from "./linked-docs";
+import { Subtasks } from "./subtasks";
+import { CustomFieldsCard, LabelsField, MilestoneField, ParentLink, TimeSummary, WorkLogList } from "./task-extras";
+import { TaskAttachments } from "./task-attachments";
+
+type Member = { id: number; username: string; displayName: string; avatarColor: string | null };
+type Props = {
+  task: TaskDTO & { canEdit: boolean };
+  comments: CommentDTO[];
+  activity: ActivityDTO[];
+  members: Member[];
+  handoffs: HandoffDTO[];
+  linkedDocs: LinkedDoc[];
+  extras: {
+    subtasks: TaskDTO[];
+    dependencies: DependenciesDTO;
+    labels: LabelDTO[];
+    projectLabels: LabelDTO[];
+    workLogs: { items: WorkLogDTO[]; totalHours: number };
+    customFields: CustomFieldDef[];
+    milestones: MilestoneDTO[];
+    canManage: boolean;
+    parent: { key: string; title: string } | null;
+  };
+};
+
+export function TaskDetail({ task, comments, activity, members, handoffs, linkedDocs, extras }: Props) {
+  const t = useTranslations("tasks");
+  const tc = useTranslations("common");
+  const tw = useTranslations("workLogs");
+  const tl = useTranslations("labels");
+  const th = useTranslations("handoffs");
+  const router = useRouter();
+  const initialTab = useSearchParams().get("tab") === "handoffs" ? "handoffs" : "comments";
+  const apiError = useApiError();
+  const archived = task.project.status === "archived";
+  const editable = task.canEdit && !archived;
+  const [saving, setSaving] = useState<string | null>(null);
+
+  async function patch(field: string, body: Record<string, unknown>) {
+    setSaving(field);
+    try {
+      await api(`/tasks/${task.key}`, { method: "PATCH", body });
+      router.refresh();
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  const closed = task.status.category === "done" || task.status.category === "cancelled";
+
+  return (
+    <div className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
+      <nav className="mb-5 flex items-center gap-1.5 text-sm text-muted-foreground">
+        <Link href="/tasks" className="hover:text-foreground">
+          {t("title")}
+        </Link>
+        <ChevronRight className="size-3.5 opacity-50" />
+        <Link href={`/projects/${task.project.key}`} className="flex items-center gap-1.5 hover:text-foreground">
+          <span
+            className="size-2 rounded-[3px] ring-1 ring-black/10 dark:ring-white/15"
+            style={{ backgroundColor: task.project.color ?? "var(--primary)" }}
+          />
+          {task.project.name}
+        </Link>
+        <ChevronRight className="size-3.5 opacity-50" />
+        <span className="font-mono text-xs text-foreground">{task.key}</span>
+      </nav>
+
+      {(archived || !task.canEdit) && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-dashed bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          {archived ? <Archive className="size-4" /> : <Lock className="size-4" />}
+          {archived ? (
+            <ArchivedNotice />
+          ) : (
+            t("detail.readOnly")
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-6">
+          <ParentLink parent={extras.parent} />
+          <div className="flex items-start gap-3">
+            <TitleEditor key={task.title} task={task} editable={editable} onSave={(title) => patch("title", { title })} />
+            <TaskMenu task={task} />
+          </div>
+          {task.isOverdue && (
+            <p className="-mt-3 text-sm font-medium text-destructive">
+              {t("detail.overdueBy", { days: -daysFromToday(task.dueDate!) })}
+            </p>
+          )}
+          {!closed && !task.isOverdue && task.dueDate && daysFromToday(task.dueDate) <= 7 && (
+            <p className="-mt-3 text-sm text-muted-foreground">{t("detail.dueIn", { days: daysFromToday(task.dueDate) })}</p>
+          )}
+          <DescriptionEditor
+            key={task.description ?? ""}
+            taskKey={task.key}
+            description={task.description}
+            editable={editable}
+            onSave={(description) => patch("description", { description })}
+          />
+          <Subtasks taskKey={task.key} subtasks={extras.subtasks} editable={editable} />
+          <Dependencies task={task} deps={extras.dependencies} editable={editable} />
+
+          <Tabs defaultValue={initialTab}>
+            <TabsList>
+              <TabsTrigger value="comments">
+                {t("detail.comments")}
+                {comments.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{comments.length}</span>}
+              </TabsTrigger>
+              <TabsTrigger value="worklog">
+                {tw("title")}
+                {extras.workLogs.items.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{extras.workLogs.items.length}</span>}
+              </TabsTrigger>
+              <TabsTrigger value="handoffs">
+                {th("title")}
+                {handoffs.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{handoffs.length}</span>}
+              </TabsTrigger>
+              <TabsTrigger value="history">{t("detail.history")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="comments" className="pt-4">
+              <Comments taskKey={task.key} comments={comments} canComment={editable} />
+            </TabsContent>
+            <TabsContent value="worklog" className="pt-4">
+              <WorkLogList items={extras.workLogs.items} canManage={extras.canManage && editable} />
+            </TabsContent>
+            <TabsContent value="handoffs" className="pt-4">
+              <Handoffs taskKey={task.key} handoffs={handoffs} members={members} canCreate={editable} />
+            </TabsContent>
+            <TabsContent value="history" className="pt-4">
+              {activity.length ? (
+                <ActivityFeed items={activity} />
+              ) : (
+                <EmptyState compact description={tc("none")} />
+              )}
+            </TabsContent>
+          </Tabs>
+        </div>
+
+        <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+          <div className="rounded-xl border bg-card">
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <h2 className="text-sm font-medium">{t("detail.details")}</h2>
+              {saving && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+            </div>
+            <dl className="divide-y text-sm">
+              <Field label={t("fields.status")}>
+                <MetaSelect kind="status" value={task.status.id} disabled={!editable} onChange={(v) => v && patch("status", { statusId: v })} size="sm" className="border-transparent shadow-none hover:bg-muted" />
+              </Field>
+              <Field label={t("fields.priority")}>
+                <MetaSelect kind="priority" allowNone value={task.priority?.id} disabled={!editable} onChange={(v) => patch("priority", { priorityId: v })} size="sm" className="border-transparent shadow-none hover:bg-muted" />
+              </Field>
+              <Field label={t("fields.type")}>
+                <MetaSelect kind="type" allowNone value={task.type?.id} disabled={!editable} onChange={(v) => patch("type", { typeId: v })} size="sm" className="border-transparent shadow-none hover:bg-muted" />
+              </Field>
+              <Field label={t("fields.assignee")}>
+                <UserPicker users={members} value={task.assignee?.id} disabled={!editable} onChange={(v) => patch("assignee", { assigneeId: v })} variant="ghost" className="h-7" />
+              </Field>
+              <Field label={t("fields.reviewer")}>
+                <UserPicker users={members} value={task.reviewer?.id} disabled={!editable} onChange={(v) => patch("reviewer", { reviewerId: v })} placeholder={tc("none")} variant="ghost" className="h-7" />
+              </Field>
+              <Field label={t("fields.startDate")}>
+                <DateField value={task.startDate} max={task.dueDate} disabled={!editable} onChange={(v) => patch("startDate", { startDate: v })} />
+              </Field>
+              <Field label={t("fields.dueDate")}>
+                <DateField value={task.dueDate} min={task.startDate} disabled={!editable} danger={task.isOverdue} onChange={(v) => patch("dueDate", { dueDate: v })} />
+              </Field>
+              <Field label={t("fields.estimate")}>
+                <EstimateField value={task.estimateHours} disabled={!editable} onChange={(v) => patch("estimate", { estimateHours: v })} />
+              </Field>
+              <Field label={t("fields.milestone")}>
+                <MilestoneField value={task.milestone?.id ?? null} milestones={extras.milestones} disabled={!editable} onChange={(v) => patch("milestone", { milestoneId: v })} />
+              </Field>
+              <Field label={tl("title")}>
+                <LabelsField taskKey={task.key} projectKey={task.project.key} value={extras.labels} available={extras.projectLabels} editable={editable} />
+              </Field>
+            </dl>
+          </div>
+          <TimeSummary taskKey={task.key} logged={extras.workLogs.totalHours} estimate={task.estimateHours} editable={editable} />
+          <CustomFieldsCard taskKey={task.key} defs={extras.customFields} values={task.customFields} members={members} editable={editable} />
+          <LinkedDocs taskKey={task.key} projectId={task.project.id} docs={linkedDocs} editable={editable} />
+          <TaskAttachments taskKey={task.key} editable={editable} />
+          <MetaFooter task={task} />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function ArchivedNotice() {
+  const t = useTranslations("projects");
+  return <>{t("archivedNotice")}</>;
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 px-2 py-1.5">
+      <dt className="pl-2 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
+  );
+}
+
+function DateField({
+  value,
+  onChange,
+  disabled,
+  min,
+  max,
+  danger,
+}: {
+  value: string | null;
+  onChange: (v: string | null) => void;
+  disabled?: boolean;
+  min?: string | null;
+  max?: string | null;
+  danger?: boolean;
+}) {
+  return (
+    <Input
+      type="date"
+      defaultValue={value ?? ""}
+      key={value ?? ""}
+      min={min ?? undefined}
+      max={max ?? undefined}
+      disabled={disabled}
+      onBlur={(e) => {
+        const v = e.target.value || null;
+        if (v !== value) onChange(v);
+      }}
+      className={cn("h-7 border-transparent shadow-none hover:bg-muted dark:bg-transparent", danger && "font-medium text-destructive")}
+    />
+  );
+}
+
+function EstimateField({ value, onChange, disabled }: { value: number | null; onChange: (v: number | null) => void; disabled?: boolean }) {
+  return (
+    <Input
+      type="number"
+      min={0}
+      step={0.5}
+      inputMode="decimal"
+      defaultValue={value ?? ""}
+      key={String(value)}
+      disabled={disabled}
+      placeholder="—"
+      onBlur={(e) => {
+        const raw = e.target.value.trim();
+        const v = raw === "" ? null : Number(raw);
+        if (v !== null && (Number.isNaN(v) || v < 0)) return;
+        if (v !== value) onChange(v);
+      }}
+      className="h-7 border-transparent shadow-none hover:bg-muted dark:bg-transparent"
+    />
+  );
+}
+
+function MetaFooter({ task }: { task: TaskDTO }) {
+  const t = useTranslations("tasks.fields");
+  const format = useFormatter();
+  const fmt = (d: Date | string) => format.dateTime(new Date(d), { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <dl className="space-y-2 px-1 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-2">
+        <dt>{t("creator")}</dt>
+        <dd className="flex items-center gap-1.5 text-foreground/80">
+          <UserAvatar user={task.creator} size="xs" />
+          {task.creator?.displayName ?? "—"}
+        </dd>
+      </div>
+      <div className="flex justify-between gap-2">
+        <dt>{t("created")}</dt>
+        <dd className="tabular">{fmt(task.createdAt)}</dd>
+      </div>
+      <div className="flex justify-between gap-2">
+        <dt>{t("updated")}</dt>
+        <dd className="tabular">{fmt(task.updatedAt)}</dd>
+      </div>
+      {task.completedAt && (
+        <div className="flex justify-between gap-2">
+          <dt>{t("completed")}</dt>
+          <dd className="tabular">{fmt(task.completedAt)}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+function TitleEditor({ task, editable, onSave }: { task: TaskDTO; editable: boolean; onSave: (v: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(task.title);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (editing) ref.current?.select();
+  }, [editing]);
+
+  function commit() {
+    setEditing(false);
+    const v = value.trim();
+    if (v && v !== task.title) onSave(v);
+    else setValue(task.title);
+  }
+
+  if (editing) {
+    return (
+      <Textarea
+        ref={ref}
+        value={value}
+        rows={1}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+          if (e.key === "Escape") {
+            setValue(task.title);
+            setEditing(false);
+          }
+        }}
+        className="min-h-0 flex-1 resize-none px-2 py-1 text-xl font-semibold tracking-tight sm:text-2xl md:text-2xl"
+      />
+    );
+  }
+  return (
+    <h1
+      className={cn(
+        "flex-1 rounded-md px-2 py-1 text-xl font-semibold tracking-tight break-words sm:text-2xl",
+        editable && "-mx-0 cursor-text hover:bg-muted/60",
+      )}
+      onClick={() => editable && setEditing(true)}
+    >
+      {task.title}
+    </h1>
+  );
+}
+
+function TaskMenu({ task }: { task: TaskDTO & { canEdit: boolean } }) {
+  const t = useTranslations("tasks.detail");
+  const tc = useTranslations("common");
+  const router = useRouter();
+  const apiError = useApiError();
+  const [confirm, setConfirm] = useState(false);
+  const [pending, setPending] = useState(false);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={tc("actions")}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onSelect={() => {
+              void navigator.clipboard?.writeText(window.location.href);
+              toast.success(tc("copied"));
+            }}
+          >
+            <Link2 />
+            {t("copyLink")}
+          </DropdownMenuItem>
+          {task.canEdit && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
+                <Trash2 />
+                {tc("delete")}
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deleteTitle", { key: task.key })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={pending}
+              onClick={async (e) => {
+                e.preventDefault();
+                setPending(true);
+                try {
+                  await api(`/tasks/${task.key}`, { method: "DELETE" });
+                  toast.success(t("deleted"));
+                  router.replace("/tasks");
+                  router.refresh();
+                } catch (err) {
+                  apiError.show(err);
+                  setPending(false);
+                }
+              }}
+            >
+              {pending ? tc("deleting") : tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
