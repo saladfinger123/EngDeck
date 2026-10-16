@@ -1,0 +1,62 @@
+},
+  "relations": {
+    "subtasks": "子任务",
+    "addSubtask": "添加子任务",
+    "subtaskPlaceholder": "输入子任务标题，回车创建",
+    "noSubtasks": "暂无子任务。可以把任务拆成更小的步骤。",
+    "progress": "已完成 {done}/{total}",
+    "parent": "父任务",
+    "dependencies": "依赖关系",
+    "blockedBy": "被阻塞于",
+    "blocks": "阻塞",
+    "related": "相关",
+    "add": "关联任务",
+    "searchTask": "按标题或编号搜索任务",
+    "noDependencies": "尚未关联其他任务。",
+    "remove": "取消关联",
+    "blockedNotice": "等待 {count} 个未完成任务"
+  },
+  "customFields": {
+    "title": "自定义字段",
+    "required": "必填",
+    "requiredMissing": "「{name}」为必填项",
+    "types": {
+      "text": "文本",
+      "number": "数字",
+      "date": "日期",
+      "select": "单选",
+      "multi_select": "多选",
+      "user": "人员"
+    }
+  },
+  "taskConfig": {
+    "title": "任务配置",
+    "subtitle": "所有项目共用的状态、类型、优先级、自定义字段和全局标签。",
+    "tabs": {
+      "statuses": "状态",
+      "types": "类型",
+      "priorities": "优先级",
+      "customFields": "自定义字段",
+      "labels": "全局标签"
+    },
+    "add": "添加",
+    "name": "名称",
+    "key": "标识",
+    "keyHint": "供 API 使用。留空则根据名称生成，创建后不可修改。",
+    "color": "颜色",
+    "category": "分类",
+    "categoryHint": "分类决定任务属于未完成、审核中还是已关闭。",
+    "categories": {
+      "todo": "待处理",
+      "in_progress": "进行中",
+      "review": "审核",
+      "done": "已完成",
+      "cancelled": "已取消"
+    },
+    "usage": "{count, plural, =0 {未使用} other {# 个任务}}",
+    "builtIn": "内置",
+    "builtInHint": "内置项的名称会随界面语言自动翻译。",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "createTitle": "添加{kind}",
+    "editTitle": "编辑{kind}",
