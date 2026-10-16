@@ -1,0 +1,609 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import {
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Eye,
+  EyeOff,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ScrollText,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Webhook,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { CodeBlock, CopyButton } from "@/components/code-block";
+import { RelativeTime } from "@/components/date-label";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import type { DeliveryDTO, WebhookDTO } from "@/server/services/webhooks";
+import { api } from "@/lib/api-client";
+import { useApiError } from "@/lib/use-api-error";
+import { cn } from "@/lib/utils";
+import { ALL_EVENTS, WEBHOOK_EVENT_GROUPS } from "@/lib/webhook-events";
+
+type ProjectOption = { id: number; key: string; name: string; color: string | null };
+
+const MAX_ATTEMPTS = 6;
+const ALL = "__all__";
+
+const VERIFY_SNIPPET = `import crypto from "node:crypto";
+
+function verify(req, rawBody, secret) {
+  const ts = req.headers["x-vertex-timestamp"];
+  const expected = "sha256=" + crypto
+    .createHmac("sha256", secret)
+    .update(\`\${ts}.\${rawBody}\`)
+    .digest("hex");
+  const given = req.headers["x-vertex-signature"] ?? "";
+  const fresh = Math.abs(Date.now() / 1000 - Number(ts)) < 300;
+  return fresh && given.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+}`;
+
+function useEventLabel() {
+  const t = useTranslations("webhooks");
+  return (event: string) => (event === ALL_EVENTS ? t("allEvents") : t.has(`events.${event}` as never) ? t(`events.${event}` as never) : event);
+}
+
+export function WebhooksManager({ hooks, projects }: { hooks: WebhookDTO[]; projects: ProjectOption[] }) {
+  const t = useTranslations("webhooks");
+  const [editing, setEditing] = useState<WebhookDTO | "new" | null>(null);
+  const [deleting, setDeleting] = useState<WebhookDTO | null>(null);
+  const [logFor, setLogFor] = useState<WebhookDTO | null>(null);
+
+  return (
+    <>
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <Button onClick={() => setEditing("new")}>
+            <Plus />
+            {t("new")}
+          </Button>
+        }
+      />
+      {hooks.length === 0 ? (
+        <EmptyState
+          icon={Webhook}
+          description={t("empty")}
+          action={
+            <Button variant="outline" onClick={() => setEditing("new")}>
+              <Plus />
+              {t("new")}
+            </Button>
+          }
+        />
+      ) : (
+        <div className="space-y-3">
+          {hooks.map((h) => (
+            <WebhookCard key={h.id} hook={h} onEdit={() => setEditing(h)} onDelete={() => setDeleting(h)} onLog={() => setLogFor(h)} />
+          ))}
+        </div>
+      )}
+
+      <details className="group rounded-xl border bg-card p-5">
+        <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
+          <ShieldCheck className="size-4 text-primary" />
+          {t("verify.title")}
+          <ChevronRight className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="mt-3 space-y-3">
+          <p className="text-sm text-muted-foreground">{t("verify.body")}</p>
+          <CodeBlock code={VERIFY_SNIPPET} />
+        </div>
+      </details>
+
+      {editing && <WebhookDialog hook={editing === "new" ? null : editing} projects={projects} onClose={() => setEditing(null)} />}
+      {deleting && <DeleteDialog hook={deleting} onClose={() => setDeleting(null)} />}
+      <DeliveriesSheet hook={logFor} onClose={() => setLogFor(null)} />
+    </>
+  );
+}
+
+function WebhookCard({ hook, onEdit, onDelete, onLog }: { hook: WebhookDTO; onEdit: () => void; onDelete: () => void; onLog: () => void }) {
+  const t = useTranslations("webhooks");
+  const tc = useTranslations("common");
+  const router = useRouter();
+  const apiError = useApiError();
+  const eventLabel = useEventLabel();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [showSecret, setShowSecret] = useState(false);
+  const allEvents = hook.events.includes(ALL_EVENTS);
+
+  async function run(kind: string, fn: () => Promise<void>) {
+    setBusy(kind);
+    try {
+      await fn();
+      router.refresh();
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const toggle = (isActive: boolean) =>
+    run("toggle", async () => {
+      await api(`/webhooks/${hook.id}`, { method: "PATCH", body: { isActive } });
+      toast.success(isActive ? t("activated") : t("deactivated"));
+    });
+  const test = () =>
+    run("test", async () => {
+      const d = await api<DeliveryDTO>(`/webhooks/${hook.id}/test`, { method: "POST" });
+      if (d.status === "delivered") toast.success(t("testOk", { status: d.responseStatus ?? 200 }));
+      else toast.error(t("testFailed", { reason: d.responseStatus ? `HTTP ${d.responseStatus}` : (d.responseBody ?? "—") }));
+    });
+  const rotate = () => {
+    if (!window.confirm(t("rotateConfirm"))) return;
+    run("rotate", async () => {
+      await api(`/webhooks/${hook.id}`, { method: "PATCH", body: { rotateSecret: true } });
+      setShowSecret(true);
+      toast.success(t("rotated"));
+    });
+  };
+
+  return (
+    <article className={cn("rounded-xl border bg-card p-4 transition-opacity sm:p-5", !hook.isActive && "opacity-70")}>
+      <div className="flex items-start gap-3">
+        <div className={cn("mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg", hook.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+          <Webhook className="size-4" />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="font-medium">{hook.name}</h3>
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              {hook.project ? `${hook.project.key} · ${hook.project.name}` : t("allProjects")}
+            </span>
+          </div>
+          <p className="truncate font-mono text-xs text-muted-foreground">{hook.url}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Switch checked={hook.isActive} disabled={busy === "toggle"} onCheckedChange={toggle} aria-label={hook.isActive ? t("active") : t("paused")} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={tc("actions")}>
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onEdit}>
+                <Pencil />
+                {tc("edit")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={rotate}>
+                <RotateCcw />
+                {t("rotate")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 />
+                {tc("delete")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-1.5 sm:pl-12">
+        {(allEvents ? [ALL_EVENTS] : hook.events.slice(0, 6)).map((e) => (
+          <span key={e} className="rounded-md border px-1.5 py-0.5 text-xs">
+            {eventLabel(e)}
+          </span>
+        ))}
+        {!allEvents && hook.events.length > 6 && <span className="px-1 py-0.5 text-xs text-muted-foreground">+{hook.events.length - 6}</span>}
+      </div>
+
+      <div className="mt-3 flex items-center gap-2 sm:pl-12">
+        <span className="shrink-0 text-xs text-muted-foreground">{t("secret")}</span>
+        <code className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{showSecret ? hook.secret : "whsec_" + "•".repeat(16)}</code>
+        <Button variant="ghost" size="icon-sm" onClick={() => setShowSecret((s) => !s)} aria-label={showSecret ? t("hide") : t("reveal")}>
+          {showSecret ? <EyeOff /> : <Eye />}
+        </Button>
+        <CopyButton value={hook.secret} />
+      </div>
+
+      <div className="mt-3 flex flex-col gap-3 border-t pt-3 sm:flex-row sm:items-center sm:pl-12">
+        <p className="flex-1 text-xs text-muted-foreground">
+          {hook.stats.total ? (
+            <>
+              {t("stats", { total: hook.stats.total })}
+              {hook.stats.failed > 0 && <span className="text-destructive"> · {t("statsFailed", { failed: hook.stats.failed })}</span>}
+              {hook.stats.lastAt && (
+                <>
+                  {" · "}
+                  {t("lastDelivery")} <RelativeTime date={hook.stats.lastAt} />
+                </>
+              )}
+            </>
+          ) : (
+            t("noDeliveries")
+          )}
+        </p>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={test} disabled={busy === "test"}>
+            {busy === "test" ? <Loader2 className="animate-spin" /> : <Send />}
+            {t("test")}
+          </Button>
+          <Button variant="outline" size="sm" onClick={onLog}>
+            <ScrollText />
+            {t("deliveries")}
+          </Button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function WebhookDialog({ hook, projects, onClose }: { hook: WebhookDTO | null; projects: ProjectOption[]; onClose: () => void }) {
+  const t = useTranslations("webhooks");
+  const tc = useTranslations("common");
+  const router = useRouter();
+  const apiError = useApiError();
+  const eventLabel = useEventLabel();
+  const [name, setName] = useState(hook?.name ?? "");
+  const [url, setUrl] = useState(hook?.url ?? "");
+  const [projectId, setProjectId] = useState<number | null>(hook?.project?.id ?? null);
+  const [events, setEvents] = useState<Set<string>>(new Set(hook?.events ?? [ALL_EVENTS]));
+  const [isActive, setIsActive] = useState(hook?.isActive ?? true);
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
+  const [pending, setPending] = useState(false);
+  const all = events.has(ALL_EVENTS);
+
+  function toggleEvent(e: string, on: boolean) {
+    setEvents((prev) => {
+      const next = new Set(prev);
+      next.delete(ALL_EVENTS);
+      if (on) next.add(e);
+      else next.delete(e);
+      return next;
+    });
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const errs = {
+      name: name.trim() ? null : "",
+      url: /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(url.trim()) ? null : t("form.urlInvalid"),
+      events: events.size ? null : t("form.eventsRequired"),
+    };
+    setErrors(errs);
+    if (Object.values(errs).some((v) => v !== null)) return;
+    setPending(true);
+    const body = { name: name.trim(), url: url.trim(), projectId, events: [...events], isActive };
+    try {
+      if (hook) await api(`/webhooks/${hook.id}`, { method: "PATCH", body });
+      else await api("/webhooks", { body });
+      toast.success(hook ? t("form.updated") : t("form.created"));
+      onClose();
+      router.refresh();
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{hook ? t("form.editTitle") : t("form.createTitle")}</DialogTitle>
+        </DialogHeader>
+        <form id="webhook-form" onSubmit={submit} className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor="wh-name">{t("form.name")}</Label>
+              <Input id="wh-name" autoFocus value={name} maxLength={120} placeholder={t("form.namePlaceholder")} aria-invalid={errors.name != null} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="grid gap-2">
+              <Label>{t("form.project")}</Label>
+              <Select value={projectId ? String(projectId) : ALL} onValueChange={(v) => setProjectId(v === ALL ? null : Number(v))}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>{t("allProjects")}</SelectItem>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      <span className="size-2 rounded-full" style={{ backgroundColor: p.color ?? "#6366f1" }} />
+                      {p.key} · {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="wh-url">{t("form.url")}</Label>
+            <Input id="wh-url" type="url" inputMode="url" value={url} placeholder="https://example.com/hooks/vertex" aria-invalid={errors.url != null} onChange={(e) => setUrl(e.target.value)} className="font-mono text-sm" />
+            {errors.url && <p className="text-xs text-destructive">{errors.url}</p>}
+          </div>
+          <p className="-mt-2 text-xs text-muted-foreground">{t("form.projectHint")}</p>
+          <fieldset className="grid gap-3">
+            <legend className="mb-2 text-sm font-medium">{t("form.events")}</legend>
+            <label className="flex items-start gap-2.5 rounded-lg border p-3">
+              <Checkbox checked={all} onCheckedChange={(v) => setEvents(new Set(v ? [ALL_EVENTS] : []))} className="mt-0.5" />
+              <span>
+                <span className="block text-sm font-medium">{t("allEvents")}</span>
+                <span className="block text-xs text-muted-foreground">{t("form.allEventsHint")}</span>
+              </span>
+            </label>
+            <div className={cn("grid gap-4 sm:grid-cols-2", all && "pointer-events-none opacity-50")}>
+              {WEBHOOK_EVENT_GROUPS.map((g) => (
+                <div key={g.group} className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase">{t(`groups.${g.group}` as never)}</p>
+                  {g.events.map((e) => (
+                    <label key={e} className="flex items-center gap-2 text-sm">
+                      <Checkbox checked={all || events.has(e)} onCheckedChange={(v) => toggleEvent(e, !!v)} disabled={all} />
+                      {eventLabel(e)}
+                      <code className="ml-auto hidden font-mono text-[10px] text-muted-foreground sm:inline">{e}</code>
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </div>
+            {errors.events && <p className="text-xs text-destructive">{errors.events}</p>}
+          </fieldset>
+          <label className="flex items-center justify-between rounded-lg border p-3">
+            <span className="text-sm font-medium">{t("form.activeLabel")}</span>
+            <Switch checked={isActive} onCheckedChange={setIsActive} />
+          </label>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {tc("cancel")}
+          </Button>
+          <Button type="submit" form="webhook-form" disabled={pending}>
+            {pending && <Loader2 className="animate-spin" />}
+            {hook ? tc("save") : tc("create")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DeleteDialog({ hook, onClose }: { hook: WebhookDTO; onClose: () => void }) {
+  const t = useTranslations("webhooks");
+  const tc = useTranslations("common");
+  const router = useRouter();
+  const apiError = useApiError();
+  const [pending, setPending] = useState(false);
+  async function remove(e: React.MouseEvent) {
+    e.preventDefault();
+    setPending(true);
+    try {
+      await api(`/webhooks/${hook.id}`, { method: "DELETE" });
+      toast.success(t("deleted"));
+      onClose();
+      router.refresh();
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <AlertDialog open onOpenChange={(o) => !o && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("deleteTitle", { name: hook.name })}</AlertDialogTitle>
+          <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+          <AlertDialogAction onClick={remove} disabled={pending} className="bg-destructive text-white hover:bg-destructive/90">
+            {pending && <Loader2 className="animate-spin" />}
+            {tc("delete")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type Filter = "all" | "delivered" | "pending" | "failed";
+
+function DeliveriesSheet({ hook, onClose }: { hook: WebhookDTO | null; onClose: () => void }) {
+  const t = useTranslations("webhooks.log");
+  const tc = useTranslations("common");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [items, setItems] = useState<DeliveryDTO[] | null>(null);
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const [reloadKey, setReloadKey] = useState(0);
+  const load = () => {
+    setLoading(true);
+    setReloadKey((k) => k + 1);
+  };
+
+  useEffect(() => {
+    if (!hook) return;
+    const ctrl = new AbortController();
+    const fetchNow = () =>
+      api<DeliveryDTO[]>(`/webhooks/${hook.id}/deliveries?status=${filter}&limit=100`, { signal: ctrl.signal })
+        .then((list) => {
+          setItems(list);
+          setError(false);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setError(true);
+        })
+        .finally(() => setLoading(false));
+    void fetchNow();
+    const id = setInterval(fetchNow, 10_000);
+    return () => {
+      ctrl.abort();
+      clearInterval(id);
+    };
+  }, [hook, filter, reloadKey]);
+
+  const [lastHook, setLastHook] = useState(hook);
+  if (lastHook !== hook) {
+    setLastHook(hook);
+    setItems(null);
+    setFilter("all");
+  }
+
+  return (
+    <Sheet open={!!hook} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="w-full gap-0 p-0 sm:max-w-xl">
+        <SheetHeader className="border-b p-4">
+          <SheetTitle>
+            {t("title")} · {hook?.name}
+          </SheetTitle>
+          <SheetDescription>{t("description", { max: MAX_ATTEMPTS })}</SheetDescription>
+          <div className="flex items-center gap-2 pt-2">
+            <div className="inline-flex flex-wrap rounded-lg bg-muted p-0.5">
+              {(["all", "delivered", "pending", "failed"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFilter(f)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-xs transition-colors",
+                    filter === f ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {t(`filter${f[0].toUpperCase()}${f.slice(1)}` as "filterAll")}
+                </button>
+              ))}
+            </div>
+            <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={load} disabled={loading} aria-label={tc("retry")}>
+              <RefreshCw className={cn(loading && "animate-spin")} />
+            </Button>
+          </div>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {error ? (
+            <EmptyState
+              compact
+              description={tc("retry")}
+              action={
+                <Button variant="outline" size="sm" onClick={load}>
+                  {tc("retry")}
+                </Button>
+              }
+            />
+          ) : items === null ? (
+            <div className="space-y-2">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-14 w-full" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <EmptyState compact icon={ScrollText} description={t("empty")} />
+          ) : (
+            <ul className="space-y-2">
+              {items.map((d) => (
+                <DeliveryItem key={d.id} d={d} onRedelivered={load} />
+              ))}
+            </ul>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function DeliveryItem({ d, onRedelivered }: { d: DeliveryDTO; onRedelivered: () => void }) {
+  const t = useTranslations("webhooks.log");
+  const eventLabel = useEventLabel();
+  const apiError = useApiError();
+  const [pending, setPending] = useState(false);
+  const Icon = d.status === "delivered" ? CheckCircle2 : d.status === "failed" ? XCircle : Clock;
+  const tone = d.status === "delivered" ? "text-success" : d.status === "failed" ? "text-destructive" : "text-warning";
+
+  async function redeliver() {
+    setPending(true);
+    try {
+      await api(`/webhook-deliveries/${d.id}/redeliver`, { method: "POST" });
+      toast.success(t("redelivered"));
+      onRedelivered();
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <li className="rounded-lg border">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-3 p-3">
+          <Icon className={cn("size-4 shrink-0", tone)} />
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 text-sm">
+              <span className="font-medium">{d.event === "ping" ? "ping" : eventLabel(d.event)}</span>
+              <code className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">{d.event}</code>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              <span className={tone}>{t(`status.${d.status}`)}</span>
+              {d.responseStatus != null && <> · HTTP {d.responseStatus}</>}
+              {d.attempt > 0 && <> · {t("attempts", { count: d.attempt })}</>}
+              {d.status === "pending" && d.nextAttemptAt && (
+                <>
+                  {" · "}
+                  {t("nextAttempt")}{" "}
+                  <RelativeTime date={d.nextAttemptAt} />
+                </>
+              )}
+            </p>
+          </div>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            <RelativeTime date={d.createdAt} />
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="space-y-3 border-t p-3">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">{t("request")}</p>
+            <CodeBlock code={JSON.stringify(d.payload, null, 2)} className="max-h-64 overflow-y-auto" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">{t("response")}</p>
+            <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs whitespace-pre-wrap">{d.responseBody || t("noResponse")}</pre>
+          </div>
+          <Button variant="outline" size="sm" onClick={redeliver} disabled={pending}>
+            {pending ? <Loader2 className="animate-spin" /> : <Send />}
+            {t("redeliver")}
+          </Button>
+        </div>
+      </details>
+    </li>
+  );
+}
