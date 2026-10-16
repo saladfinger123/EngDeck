@@ -48,7 +48,7 @@ export async function enqueueWebhookEvent(tx: typeof db | Tx, entry: ChangeEntry
     .where(
       and(
         eq(W.isActive, true),
-        or(arrayContains(W.events, [event]), arrayContains(W.events, ["*"]))),
+        or(arrayContains(W.events, [event]), arrayContains(W.events, ["*"])),
         entry.projectId == null ? isNull(W.projectId) : or(isNull(W.projectId), eq(W.projectId, entry.projectId)),
       ),
     );
@@ -159,6 +159,7 @@ export async function processDueDeliveries(batch = 20) {
   running = true;
   try {
     for (;;) {
+      // Claim due rows with a short lease so parallel instances never double-send.
       const ids = await db.transaction(async (tx) => {
         const rows = await tx
           .select({ id: D.id })
