@@ -1,0 +1,485 @@
+import "server-only";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import type { FieldChange } from "@/db/schema";
+import { isAdmin, type Actor } from "../auth";
+import { ApiError, notFound } from "../errors";
+import { isoDate, logChange, pageParams } from "./common";
+import { notifyTaskPeople } from "./notifications";
+import { assertCanEditContent, assertCanView, memberRole, visibleProjectIds } from "./projects";
+
+const assignee = alias(schema.users, "assignee");
+const reviewer = alias(schema.users, "reviewer");
+const creator = alias(schema.users, "creator");
+const T = schema.tasks;
+const S = schema.taskStatuses;
+const CLOSED = ["done", "cancelled"] as const;
+
+const taskSelection = {
+  task: T,
+  project: { id: schema.projects.id, key: schema.projects.key, name: schema.projects.name, color: schema.projects.color, status: schema.projects.status },
+  status: { id: S.id, key: S.key, name: S.name, color: S.color, category: S.category, isSystem: S.isSystem },
+  type: {
+    id: schema.taskTypes.id,
+    key: schema.taskTypes.key,
+    name: schema.taskTypes.name,
+    color: schema.taskTypes.color,
+    isSystem: schema.taskTypes.isSystem,
+  },
+  priority: {
+    id: schema.taskPriorities.id,
+    key: schema.taskPriorities.key,
+    name: schema.taskPriorities.name,
+    color: schema.taskPriorities.color,
+    level: schema.taskPriorities.level,
+    isSystem: schema.taskPriorities.isSystem,
+  },
+  milestone: { id: schema.milestones.id, name: schema.milestones.name },
+  assignee: { id: assignee.id, username: assignee.username, displayName: assignee.displayName, avatarColor: assignee.avatarColor },
+  reviewer: { id: reviewer.id, username: reviewer.username, displayName: reviewer.displayName, avatarColor: reviewer.avatarColor },
+  creator: { id: creator.id, username: creator.username, displayName: creator.displayName, avatarColor: creator.avatarColor },
+};
+
+export function baseQuery() {
+  return db
+    .select(taskSelection)
+    .from(T)
+    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+    .innerJoin(S, eq(S.id, T.statusId))
+    .leftJoin(schema.taskTypes, eq(schema.taskTypes.id, T.typeId))
+    .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
+    .leftJoin(schema.milestones, eq(schema.milestones.id, T.milestoneId))
+    .leftJoin(assignee, eq(assignee.id, T.assigneeId))
+    .leftJoin(reviewer, eq(reviewer.id, T.reviewerId))
+    .leftJoin(creator, eq(creator.id, T.creatorId));
+}
+
+type Row = Awaited<ReturnType<typeof baseQuery>>[number];
+
+export function toDTO(r: Row) {
+  const { task } = r;
+  const isClosed = (CLOSED as readonly string[]).includes(r.status.category);
+  return {
+    id: task.id,
+    key: `${r.project.key}-${task.number}`,
+    number: task.number,
+    title: task.title,
+    description: task.description,
+    project: r.project,
+    status: r.status,
+    type: r.type,
+    priority: r.priority,
+    milestone: r.milestone,
+    assignee: r.assignee,
+    reviewer: r.reviewer,
+    creator: r.creator,
+    parentId: task.parentId,
+    startDate: task.startDate,
+    dueDate: task.dueDate,
+    estimateHours: task.estimateHours == null ? null : Number(task.estimateHours),
+    customFields: task.customFields,
+    isOverdue: !isClosed && !!task.dueDate && task.dueDate < isoDate(),
+    completedAt: task.completedAt,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+  };
+}
+
+export type TaskDTO = ReturnType<typeof toDTO>;
+
+const csvInts = z
+  .string()
+  .optional()
+  .transform((v) => (v ? v.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0) : undefined));
+
+export const listTasksQuery = z.object({
+  scope: z.enum(["assigned", "created", "reviewing", "all"]).default("all"),
+  q: z.string().trim().optional(),
+  project: z.string().trim().optional(),
+  status: csvInts,
+  type: csvInts,
+  priority: csvInts,
+  assignee: z.union([z.literal("none"), z.coerce.number().int()]).optional(),
+  state: z.enum(["open", "closed", "all"]).default("open"),
+  due: z.enum(["overdue", "week", "none"]).optional(),
+  sort: z.enum(["updated", "created", "due", "priority", "key"]).default("updated"),
+  order: z.enum(["asc", "desc"]).optional(),
+  page: z.coerce.number().int().optional(),
+  pageSize: z.coerce.number().int().optional(),
+});
+
+export type ListTasksQuery = z.infer<typeof listTasksQuery>;
+
+export async function listTasks(actor: Actor, query: ListTasksQuery) {
+  const { limit, offset, page, pageSize } = pageParams(query.page, query.pageSize);
+  const where: SQL[] = [isNull(T.deletedAt)];
+  const visible = await visibleProjectIds(actor);
+  if (visible) {
+    if (visible.length === 0) return { items: [], total: 0, page, pageSize };
+    where.push(inArray(T.projectId, visible));
+  }
+  const me = actor.user.id;
+  if (query.scope === "assigned") where.push(eq(T.assigneeId, me));
+  if (query.scope === "created") where.push(eq(T.creatorId, me));
+  if (query.scope === "reviewing") where.push(eq(T.reviewerId, me));
+
+  if (query.project) {
+    where.push(
+      /^\d+$/.test(query.project) ? eq(T.projectId, Number(query.project)) : eq(schema.projects.key, query.project.toUpperCase()),
+    );
+  } else {
+    where.push(eq(schema.projects.status, "active"));
+  }
+  if (query.q) {
+    const m = query.q.match(/^([A-Za-z][A-Za-z0-9]*)-(\d+)$/);
+    const like = `%${query.q}%`;
+    where.push(
+      m
+        ? or(and(eq(schema.projects.key, m[1].toUpperCase()), eq(T.number, Number(m[2]))), ilike(T.title, like))!
+        : or(ilike(T.title, like), ilike(T.description, like))!,
+    );
+  }
+  if (query.status?.length) where.push(inArray(T.statusId, query.status));
+  else if (query.state === "open") where.push(notInArray(S.category, [...CLOSED]));
+  else if (query.state === "closed") where.push(inArray(S.category, [...CLOSED]));
+  if (query.type?.length) where.push(inArray(T.typeId, query.type));
+  if (query.priority?.length) where.push(inArray(T.priorityId, query.priority));
+  if (query.assignee === "none") where.push(isNull(T.assigneeId));
+  else if (typeof query.assignee === "number") where.push(eq(T.assigneeId, query.assignee));
+  if (query.due === "overdue") where.push(lt(T.dueDate, isoDate()), notInArray(S.category, [...CLOSED]));
+  if (query.due === "week") where.push(gte(T.dueDate, isoDate()), lte(T.dueDate, isoDate(7)));
+  if (query.due === "none") where.push(isNull(T.dueDate));
+
+  const dir = query.order ?? (query.sort === "due" || query.sort === "key" ? "asc" : "desc");
+  const by = dir === "asc" ? asc : desc;
+  const dueOrder = dir === "asc" ? sql`${T.dueDate} asc nulls last` : sql`${T.dueDate} desc nulls last`;
+  const priorityOrder =
+    dir === "asc"
+      ? sql`${schema.taskPriorities.level} asc nulls last`
+      : sql`${schema.taskPriorities.level} desc nulls last`;
+  const orderBy =
+    query.sort === "due"
+      ? [dueOrder, desc(T.id)]
+      : query.sort === "priority"
+        ? [priorityOrder, desc(T.updatedAt)]
+        : query.sort === "created"
+          ? [by(T.createdAt)]
+          : query.sort === "key"
+            ? [by(schema.projects.key), by(T.number)]
+            : [by(T.updatedAt)];
+
+  const [rows, [{ total }]] = await Promise.all([
+    baseQuery()
+      .where(and(...where))
+      .orderBy(...orderBy)
+      .limit(limit)
+      .offset(offset),
+    db
+      .select({ total: count() })
+      .from(T)
+      .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+      .innerJoin(S, eq(S.id, T.statusId))
+      .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
+      .where(and(...where)),
+  ]);
+  return { items: rows.map(toDTO), total, page, pageSize };
+}
+
+/** Resolves `PJ-12` or a numeric id. */
+async function resolveTaskId(ref: string | number) {
+  if (typeof ref === "number" || /^\d+$/.test(ref)) return Number(ref);
+  const m = String(ref).match(/^([A-Za-z][A-Za-z0-9]*)-(\d+)$/);
+  if (!m) throw notFound("Task");
+  const [row] = await db
+    .select({ id: T.id })
+    .from(T)
+    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+    .where(and(eq(schema.projects.key, m[1].toUpperCase()), eq(T.number, Number(m[2]))));
+  if (!row) throw notFound("Task");
+  return row.id;
+}
+
+export async function getTask(actor: Actor, ref: string | number) {
+  const id = await resolveTaskId(ref);
+  const [row] = await baseQuery().where(and(eq(T.id, id), isNull(T.deletedAt)));
+  if (!row) throw notFound("Task");
+  await assertCanView(actor, row.project.id);
+  const role = isAdmin(actor) ? "admin" : await memberRole(row.project.id, actor.user.id);
+  return { ...toDTO(row), canEdit: role != null && role !== "viewer" };
+}
+
+const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD").nullish();
+const optId = z.number().int().positive().nullish();
+
+const taskFields = {
+  title: z.string().trim().min(1).max(500),
+  description: z.string().max(100_000).nullish(),
+  statusId: z.number().int().positive(),
+  typeId: optId,
+  priorityId: optId,
+  assigneeId: optId,
+  reviewerId: optId,
+  milestoneId: optId,
+  parentId: optId,
+  startDate: dateStr,
+  dueDate: dateStr,
+  estimateHours: z.number().min(0).max(100_000).nullish(),
+};
+
+export const createTaskInput = z
+  .object({ ...taskFields, projectId: z.number().int().positive(), statusId: taskFields.statusId.optional() })
+  .refine((v) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, {
+    message: "Start date must be on or before due date",
+    path: ["dueDate"],
+  });
+
+export const updateTaskInput = z.object(taskFields).partial();
+
+async function assertMembers(projectId: number, userIds: (number | null | undefined)[]) {
+  const ids = [...new Set(userIds.filter((v): v is number => typeof v === "number"))];
+  if (!ids.length) return;
+  const rows = await db
+    .select({ id: schema.projectMembers.userId })
+    .from(schema.projectMembers)
+    .where(and(eq(schema.projectMembers.projectId, projectId), inArray(schema.projectMembers.userId, ids)));
+  if (rows.length !== ids.length) throw new ApiError("bad_request", "Assignee and reviewer must be project members");
+}
+
+/** Parent must be a task in the same project and not create a cycle; milestone must belong to the project. */
+async function assertTaskRefs(projectId: number, taskId: number | null, input: { parentId?: number | null; milestoneId?: number | null }) {
+  if (input.milestoneId) {
+    const [m] = await db.select({ projectId: schema.milestones.projectId }).from(schema.milestones).where(eq(schema.milestones.id, input.milestoneId));
+    if (m?.projectId !== projectId) throw new ApiError("bad_request", "Milestone must belong to the task's project");
+  }
+  if (input.parentId) {
+    if (input.parentId === taskId) throw new ApiError("bad_request", "A task cannot be its own parent");
+    const [p] = await db.select({ projectId: T.projectId }).from(T).where(and(eq(T.id, input.parentId), isNull(T.deletedAt)));
+    if (p?.projectId !== projectId) throw new ApiError("bad_request", "Parent task must be in the same project");
+    if (taskId) {
+      const rows = await db.execute<{ id: number }>(sql`
+        with recursive up(id, parent_id) as (
+          select id, parent_id from tasks where id = ${input.parentId}
+          union select t.id, t.parent_id from tasks t join up on t.id = up.parent_id
+        ) select id from up where id = ${taskId} limit 1`);
+      if (rows.length) throw new ApiError("bad_request", "That would make a task its own ancestor");
+    }
+  }
+}
+
+export async function createTask(actor: Actor, input: z.infer<typeof createTaskInput>) {
+  await assertCanEditContent(actor, input.projectId);
+  const [project] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, input.projectId));
+  if (project?.status === "archived") throw new ApiError("conflict", "Archived projects are read-only");
+  await assertMembers(input.projectId, [input.assigneeId, input.reviewerId]);
+  await assertTaskRefs(input.projectId, null, input);
+  const statusId =
+    input.statusId ??
+    (await db.select({ id: S.id }).from(S).where(eq(S.category, "todo")).orderBy(asc(S.sortOrder)).limit(1))[0]?.id;
+  if (!statusId) throw new ApiError("internal", "No default status configured");
+
+  const id = await db.transaction(async (tx) => {
+    const [{ seq }] = await tx
+      .update(schema.projects)
+      .set({ taskSeq: sql`${schema.projects.taskSeq} + 1` })
+      .where(eq(schema.projects.id, input.projectId))
+      .returning({ seq: schema.projects.taskSeq });
+    const [row] = await tx
+      .insert(T)
+      .values({
+        ...input,
+        statusId,
+        number: seq,
+        sortOrder: seq,
+        estimateHours: input.estimateHours == null ? null : String(input.estimateHours),
+        creatorId: actor.user.id,
+      })
+      .returning({ id: T.id });
+    await logChange(tx, actor, { entityType: "task", entityId: row.id, projectId: input.projectId, action: "created" });
+    await notifyTaskPeople(tx, actor, row.id, input);
+    return row.id;
+  });
+  return getTask(actor, id);
+}
+
+type RefLabel = { id: number; label: string; key?: string } | null;
+
+async function refLabels(field: string, ids: (number | null)[]): Promise<Map<number, RefLabel>> {
+  const list = ids.filter((v): v is number => v != null);
+  const out = new Map<number, RefLabel>();
+  if (!list.length) return out;
+  const table =
+    field === "statusId" ? S : field === "typeId" ? schema.taskTypes : field === "priorityId" ? schema.taskPriorities : null;
+  if (table) {
+    const rows = await db.select({ id: table.id, key: table.key, name: table.name }).from(table).where(inArray(table.id, list));
+    rows.forEach((r) => out.set(r.id, { id: r.id, key: r.key, label: r.name }));
+  } else if (field === "milestoneId") {
+    const rows = await db.select({ id: schema.milestones.id, name: schema.milestones.name }).from(schema.milestones).where(inArray(schema.milestones.id, list));
+    rows.forEach((r) => out.set(r.id, { id: r.id, label: r.name }));
+  } else if (field === "parentId") {
+    const rows = await db
+      .select({ id: T.id, number: T.number, key: schema.projects.key, title: T.title })
+      .from(T)
+      .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+      .where(inArray(T.id, list));
+    rows.forEach((r) => out.set(r.id, { id: r.id, label: `${r.key}-${r.number} ${r.title}` }));
+  } else {
+    const rows = await db.select({ id: schema.users.id, name: schema.users.displayName }).from(schema.users).where(inArray(schema.users.id, list));
+    rows.forEach((r) => out.set(r.id, { id: r.id, label: r.name }));
+  }
+  return out;
+}
+
+const REF_FIELDS = new Set(["statusId", "typeId", "priorityId", "assigneeId", "reviewerId", "milestoneId", "parentId"]);
+
+export async function updateTask(actor: Actor, ref: string | number, input: z.infer<typeof updateTaskInput>) {
+  const id = await resolveTaskId(ref);
+  const [before] = await db.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt)));
+  if (!before) throw notFound("Task");
+  await assertCanEditContent(actor, before.projectId);
+  await assertMembers(before.projectId, [input.assigneeId, input.reviewerId]);
+  await assertTaskRefs(before.projectId, id, input);
+  const start = input.startDate !== undefined ? input.startDate : before.startDate;
+  const due = input.dueDate !== undefined ? input.dueDate : before.dueDate;
+  if (start && due && start > due) {
+    throw new ApiError("validation_failed", "Start date must be on or before due date", [{ path: "dueDate" }]);
+  }
+
+  const patch: Partial<typeof T.$inferInsert> = {};
+  const changes: FieldChange[] = [];
+  for (const [field, raw] of Object.entries(input)) {
+    if (raw === undefined) continue;
+    const value = field === "estimateHours" ? (raw == null ? null : String(raw)) : raw;
+    const prev = (before as Record<string, unknown>)[field] ?? null;
+    const same = field === "estimateHours" ? Number(prev ?? NaN) === Number(value ?? NaN) || prev === value : prev === value;
+    if (same) continue;
+    (patch as Record<string, unknown>)[field] = value;
+    if (REF_FIELDS.has(field)) {
+      const labels = await refLabels(field, [prev as number | null, value as number | null]);
+      changes.push({
+        field: field.replace(/Id$/, ""),
+        from: prev == null ? null : (labels.get(prev as number) ?? { id: prev, label: `#${prev}` }),
+        to: value == null ? null : (labels.get(value as number) ?? { id: value, label: `#${value}` }),
+      });
+    } else {
+      changes.push({
+        field,
+        from: field === "description" ? null : prev,
+        to: field === "description" ? null : value,
+      });
+    }
+  }
+  if (!changes.length) return getTask(actor, id);
+
+  if (patch.statusId) {
+    const [st] = await db.select({ category: S.category }).from(S).where(eq(S.id, patch.statusId));
+    if (!st) throw new ApiError("bad_request", "Unknown status");
+    patch.completedAt = st.category === "done" ? new Date() : null;
+  }
+  await db.transaction(async (tx) => {
+    await tx.update(T).set(patch).where(eq(T.id, id));
+    await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "updated", changes });
+    await notifyTaskPeople(tx, actor, id, { assigneeId: patch.assigneeId, reviewerId: patch.reviewerId });
+  });
+  return getTask(actor, id);
+}
+
+export async function deleteTask(actor: Actor, ref: string | number) {
+  const id = await resolveTaskId(ref);
+  const [before] = await db.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt)));
+  if (!before) throw notFound("Task");
+  await assertCanEditContent(actor, before.projectId);
+  if (!isAdmin(actor) && before.creatorId !== actor.user.id) {
+    const role = await memberRole(before.projectId, actor.user.id);
+    if (role !== "owner" && role !== "admin") throw new ApiError("forbidden", "Only the creator or project admins can delete a task");
+  }
+  await db.transaction(async (tx) => {
+    await tx.update(T).set({ deletedAt: new Date() }).where(eq(T.id, id));
+    await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title } });
+  });
+}
+
+export async function taskIdFor(actor: Actor, ref: string | number, opts: { edit?: boolean } = {}) {
+  const id = await resolveTaskId(ref);
+  const [row] = await db.select({ projectId: T.projectId }).from(T).where(and(eq(T.id, id), isNull(T.deletedAt)));
+  if (!row) throw notFound("Task");
+  if (opts.edit) await assertCanEditContent(actor, row.projectId);
+  else await assertCanView(actor, row.projectId);
+  return { id, projectId: row.projectId };
+}
+
+/** Counts used by the dashboard for the current user. */
+export async function myTaskCounts(actor: Actor) {
+  const me = actor.user.id;
+  const open = notInArray(S.category, [...CLOSED]);
+  const visible = await visibleProjectIds(actor);
+  const scope = and(
+    isNull(T.deletedAt),
+    eq(schema.projects.status, "active"),
+    visible ? (visible.length ? inArray(T.projectId, visible) : sql`false`) : undefined,
+  );
+  const today = isoDate();
+  const [row] = await db
+    .select({
+      assigned: sql<number>`count(*) filter (where ${T.assigneeId} = ${me} and ${open})`,
+      created: sql<number>`count(*) filter (where ${T.creatorId} = ${me} and ${open})`,
+      reviewing: sql<number>`count(*) filter (where ${T.reviewerId} = ${me} and ${open})`,
+      pendingReview: sql<number>`count(*) filter (where ${T.reviewerId} = ${me} and ${S.category} = 'review')`,
+      inProgress: sql<number>`count(*) filter (where ${T.assigneeId} = ${me} and ${S.category} = 'in_progress')`,
+      overdue: sql<number>`count(*) filter (where ${T.assigneeId} = ${me} and ${open} and ${T.dueDate} < ${today})`,
+      dueSoon: sql<number>`count(*) filter (where ${T.assigneeId} = ${me} and ${open} and ${T.dueDate} >= ${today} and ${T.dueDate} <= ${isoDate(7)})`,
+      doneThisWeek: sql<number>`count(*) filter (where ${T.assigneeId} = ${me} and ${S.category} = 'done' and ${T.completedAt} >= now() - interval '7 days')`,
+    })
+    .from(T)
+    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+    .innerJoin(S, eq(S.id, T.statusId))
+    .where(scope);
+  return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)])) as Record<keyof typeof row, number>;
+}
+
+export async function statusBreakdown(actor: Actor, projectId: number) {
+  await assertCanView(actor, projectId);
+  const rows = await db
+    .select({ statusId: S.id, n: count() })
+    .from(T)
+    .innerJoin(S, eq(S.id, T.statusId))
+    .where(and(eq(T.projectId, projectId), isNull(T.deletedAt)))
+    .groupBy(S.id);
+  return new Map(rows.map((r) => [r.statusId, Number(r.n)]));
+}
+
+export async function myUpcomingTasks(actor: Actor, limit = 8) {
+  const visible = await visibleProjectIds(actor);
+  const rows = await baseQuery()
+    .where(
+      and(
+        isNull(T.deletedAt),
+        eq(T.assigneeId, actor.user.id),
+        eq(schema.projects.status, "active"),
+        notInArray(S.category, [...CLOSED]),
+        isNotNull(T.dueDate),
+        visible ? (visible.length ? inArray(T.projectId, visible) : sql`false`) : undefined,
+      ),
+    )
+    .orderBy(asc(T.dueDate), desc(schema.taskPriorities.level))
+    .limit(limit);
+  return rows.map(toDTO);
+}
+
+export async function myReviewQueue(actor: Actor, limit = 5) {
+  const visible = await visibleProjectIds(actor);
+  const rows = await baseQuery()
+    .where(
+      and(
+        isNull(T.deletedAt),
+        eq(T.reviewerId, actor.user.id),
+        eq(S.category, "review"),
+        ne(schema.projects.status, "archived"),
+        visible ? (visible.length ? inArray(T.projectId, visible) : sql`false`) : undefined,
+      ),
+    )
+    .orderBy(desc(T.updatedAt))
+    .limit(limit);
+  return rows.map(toDTO);
+}
