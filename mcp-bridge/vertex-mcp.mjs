@@ -5,7 +5,7 @@
  * Cursor (and other MCP clients) speak MCP over stdio. Vertex exposes the same
  * protocol over HTTP at /api/mcp. This tiny bridge translates between them.
  *
- * Usage (Cursor mcp.json):
+ * Usage (stdio-only MCP clients):
  *   {
  *     "mcpServers": {
  *       "vertex": {
@@ -13,7 +13,7 @@
  *         "args": ["/path/to/mcp-bridge/vertex-mcp.mjs"],
  *         "env": {
  *           "VERTEX_URL": "https://your-app.vercel.app",
- *           "VERTEX_TOKEN": "<mcp_xxx from Settings → MCP>"
+ *           "VERTEX_API_KEY": "<API key from Vertex>"
  *         }
  *       }
  *     }
@@ -22,11 +22,15 @@
 
 import { createInterface } from "node:readline";
 
-const VERTEX_URL = (process.env.VERTEX_URL || "http://localhost:3000").replace(/\/$/, "");
-const VERTEX_TOKEN = process.env.VERTEX_TOKEN || "";
+const arg = (name) => {
+  const index = process.argv.indexOf(name);
+  return index < 0 ? undefined : process.argv[index + 1];
+};
+const VERTEX_URL = (arg("--url") || process.env.VERTEX_URL || process.env.TRAIL_URL || process.env.PROJECTY_URL || "http://localhost:3000").replace(/\/$/, "");
+const VERTEX_API_KEY = arg("--key") || process.env.VERTEX_API_KEY || process.env.TRAIL_API_KEY || process.env.PROJECTY_API_KEY || process.env.VERTEX_TOKEN || "";
 
-if (!VERTEX_TOKEN) {
-  console.error("[vertex-mcp] VERTEX_TOKEN is required");
+if (!VERTEX_API_KEY) {
+  console.error("[vertex-mcp] VERTEX_API_KEY is required");
   process.exit(1);
 }
 
@@ -38,7 +42,8 @@ async function forward(line) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${VERTEX_TOKEN}`,
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${VERTEX_API_KEY}`,
     },
     body: line,
   });
