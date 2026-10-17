@@ -1,6 +1,6 @@
 # Vertex
 
-Self-hostable project management and knowledge base for teams. Plan projects, track tasks with `KEY-N` numbering, reviewers and due dates, write wiki docs, discuss in comments, and keep a field-by-field change history. AI agents can operate the same surface through a built-in [MCP](https://modelcontextprotocol.io) server — there is no built-in assistant; you bring your own.
+Private, self-hosted project management and knowledge base for your team. Plan projects, track tasks with `KEY-N` numbering, reviewers and due dates, write wiki docs, discuss in comments, and keep a field-by-field change history. AI agents can operate the same surface through a built-in [MCP](https://modelcontextprotocol.io) server — there is no built-in assistant; point your own agents at the deployment.
 
 The UI ships in Simplified Chinese and English and can be switched at any time. The product name is always **Vertex** (not translated). The wordmark sits beside the official folded-ribbon **V** mark (violet→cyan) on a squircle — dark-background mark in dark theme, light-squircle variant in light theme.
 
@@ -29,12 +29,11 @@ The UI ships in Simplified Chinese and English and can be switched at any time. 
 - API keys for REST and MCP; webhooks with HMAC-SHA256 signatures, retries and a delivery log
 - Attachments in the `uploads` volume or any S3-compatible bucket
 
-## Self-hosting with Docker
+## Deploy with Docker
 
-Requirements: Docker with Compose v2.
+Requirements: Docker with Compose v2. From a checkout of this repository:
 
 ```bash
-git clone <this repo> vertex && cd vertex
 docker compose up -d --build
 ```
 
@@ -51,7 +50,7 @@ Configuration (environment variables, e.g. in a `.env` file next to `docker-comp
 | `SEED_DEMO` | `true` | Set to `false` to start with only the admin account |
 | `COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
 | `TZ` | `Asia/Shanghai` | Time zone for "today", overdue and due-soon calculations |
-| `APP_URL` | request host | Public base URL, used in the MCP setup snippets (e.g. `https://pm.example.com`) |
+| `APP_URL` | request host | Canonical base URL of this deployment, used in MCP setup snippets (e.g. `https://pm.example.com`) |
 | `ATTACHMENT_MAX_MB` | `50` | Maximum size of one attachment |
 | `S3_BUCKET` | — | Set to store attachments in an S3-compatible bucket instead of the `uploads` volume |
 | `S3_ENDPOINT` | AWS | e.g. `http://minio:9000`, `https://<account>.r2.cloudflarestorage.com` |
@@ -59,7 +58,7 @@ Configuration (environment variables, e.g. in a `.env` file next to `docker-comp
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | — | Credentials |
 | `S3_FORCE_PATH_STYLE` | `true` | `false` for virtual-hosted–style URLs (`bucket.host`) |
 
-To upgrade: `git pull && docker compose up -d --build` — migrations run automatically.
+To upgrade: pull the latest revision on this branch, then `docker compose up -d --build` — migrations run automatically.
 
 ### Backups
 
@@ -204,7 +203,7 @@ curl -b jar -X PATCH -H 'content-type: application/json' \
 
 ## Connect AI agents (MCP)
 
-Vertex ships a [Model Context Protocol](https://modelcontextprotocol.io) server inside the app — nothing extra to deploy. Agents can search, create and update tasks, comment, manage projects and members, work with docs, milestones, labels, work logs, handoffs and weekly reports, read the dashboard, and (for administrators) manage users, departments and custom fields.
+Vertex includes a [Model Context Protocol](https://modelcontextprotocol.io) server in the same process as the app — nothing extra to deploy. Agents can search, create and update tasks, comment, manage projects and members, work with docs, milestones, labels, work logs, handoffs and weekly reports, read the dashboard, and (for administrators) manage users, departments and custom fields.
 
 - **Endpoint:** `https://<your-host>/api/mcp` (Streamable HTTP, stateless)
 - **Auth:** `Authorization: Bearer <API key>`. Create a key under **API keys** in the sidebar; it is shown only once. The page also shows ready-to-paste snippets with your host and new key filled in.
@@ -268,7 +267,7 @@ Tools take human-friendly references: task keys (`PJ-12`), project keys, usernam
 
 Verify a deployment end to end with the official MCP client: `VERTEX_URL=http://localhost:4317 VERTEX_API_KEY=pj_… pnpm mcp:smoke` (lists tools, creates, updates and comments on a task).
 
-**Adding tools** (developers): tools live in `src/server/mcp/tools/`. Create `tools/<module>.ts` exporting an array of `defineTool({ name, title, description, input, run })` that call the module's service functions (which enforce permissions and write the change log), then spread it into `allTools` in `tools/index.ts`. Set `adminOnly`, `readOnly` or `destructive` as appropriate.
+**Extending tools** (maintainers): tools live in `src/server/mcp/tools/`. Add `tools/<module>.ts` exporting an array of `defineTool({ name, title, description, input, run })` that call the module's service functions (which enforce permissions and write the change log), then spread it into `allTools` in `tools/index.ts`. Set `adminOnly`, `readOnly` or `destructive` as appropriate.
 
 ## Webhooks
 
