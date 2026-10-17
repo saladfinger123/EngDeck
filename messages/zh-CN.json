@@ -229,7 +229,7 @@
       "created": "创建时间",
       "updated": "更新时间",
       "completed": "完成时间",
-      "waitingSince": "开始等待时间",
+      "waitingSince": "开始等待日期",
       "nextFollowUpDate": "下次跟进日期"
     },
     "detail": {
