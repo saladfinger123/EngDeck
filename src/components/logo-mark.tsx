@@ -1,6 +1,6 @@
 "use client";
 
-/* Brand mark assets are tiny local PNGs; next/image adds no value here. */
+/* SVG marks need no image optimization. */
 /* eslint-disable @next/next/no-img-element */
 
 import { cn } from "@/lib/utils";
@@ -17,21 +17,21 @@ export function LogoMark({ className, variant = "auto" }: { className?: string; 
   if (variant === "dark") {
     return (
       <span className={cn("relative inline-block size-7 shrink-0", className)} aria-hidden>
-        <img src="/vertex-icon-dark.png" alt="" width={28} height={28} className={imgClass} draggable={false} />
+        <img src="/vertex-icon-dark.svg" alt="" width={28} height={28} className={imgClass} draggable={false} />
       </span>
     );
   }
   if (variant === "light") {
     return (
       <span className={cn("relative inline-block size-7 shrink-0", className)} aria-hidden>
-        <img src="/vertex-icon-light.png" alt="" width={28} height={28} className={imgClass} draggable={false} />
+        <img src="/vertex-icon-light.svg" alt="" width={28} height={28} className={imgClass} draggable={false} />
       </span>
     );
   }
   return (
     <span className={cn("relative inline-block size-7 shrink-0", className)} aria-hidden>
       <img
-        src="/vertex-icon-dark.png"
+        src="/vertex-icon-dark.svg"
         alt=""
         width={28}
         height={28}
@@ -39,7 +39,7 @@ export function LogoMark({ className, variant = "auto" }: { className?: string; 
         draggable={false}
       />
       <img
-        src="/vertex-icon-light.png"
+        src="/vertex-icon-light.svg"
         alt=""
         width={28}
         height={28}
