@@ -245,7 +245,7 @@ curl -b jar -X PATCH -H 'content-type: application/json' \
 Vertex ships a [Model Context Protocol](https://modelcontextprotocol.io) server inside the app — nothing extra to deploy. Agents can search, create and update tasks, comment, attach files, plan milestones, log hours, read and write knowledge-base docs, hand off tasks, write weekly reports, manage projects and members, and (for administrators) manage users, departments and custom fields. There is no built-in AI assistant; you bring your own agent.
 
 - **Endpoint:** `https://<your-host>/api/mcp` (Streamable HTTP, stateless)
-- **Auth:** `Authorization: Bearer <API key>`. Create a key under **API keys** in the sidebar; it is shown only once. The page also shows ready-to-paste snippets with your host and new key filled in.
+- **Auth:** `Authorization: Bearer <API key>`. Create a key under **API keys** in the sidebar; it is shown only once. The page shows ready-to-paste snippets and a one-click prompt for an agent to configure and verify the connection. A newly created key is included in both; older keys cannot be displayed again.
 - **Permissions:** the agent acts as the key's user — it sees only their projects, viewers stay read-only, and admin-only tools are hidden from non-admin keys. Every change is recorded in the change log and badged *via Agent*. Tip: create a dedicated user (e.g. `bot`) and, as an admin, bind a key to it to keep agent work separate.
 
 **Cursor** — `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a repository):

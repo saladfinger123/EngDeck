@@ -114,6 +114,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
           users={users}
           isAdmin={isAdmin}
           me={me}
+          origin={origin}
           onCreated={setNewSecret}
           onClose={() => setCreating(false)}
         />
@@ -174,16 +175,19 @@ function CreateKeyDialog({
   users,
   isAdmin,
   me,
+  origin,
   onCreated,
   onClose,
 }: {
   users: U[];
   isAdmin: boolean;
   me: U;
+  origin: string;
   onCreated: (secret: string) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("apiKeys");
+  const tm = useTranslations("mcp");
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
@@ -231,7 +235,13 @@ function CreateKeyDialog({
             <code className="min-w-0 flex-1 font-mono text-sm break-all select-all">{secret}</code>
             <CopyButton value={secret} label={t("created.copy")} variant="outline" />
           </div>
+          <p className="text-xs text-muted-foreground">{tm("agentPromptWithKey")}</p>
           <DialogFooter>
+            <CopyButton
+              value={tm("agentPrompt", { endpoint: `${origin}/api/mcp`, key: secret })}
+              label={tm("copyAgentPrompt")}
+              variant="outline"
+            />
             <Button onClick={onClose}>{t("created.done")}</Button>
           </DialogFooter>
         </DialogContent>
@@ -341,6 +351,7 @@ function McpSetup({ origin, secret }: { origin: string; secret: string | null })
   const t = useTranslations("mcp");
   const key = secret ?? t("keyPlaceholder");
   const endpoint = `${origin}/api/mcp`;
+  const agentPrompt = t("agentPrompt", { endpoint, key });
   const cursor = JSON.stringify({ mcpServers: { vertex: { url: endpoint, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
   const claudeCode = `claude mcp add --transport http vertex ${endpoint} \\\n  --header "Authorization: Bearer ${key}"`;
   const desktop = JSON.stringify(
@@ -375,6 +386,10 @@ function McpSetup({ origin, secret }: { origin: string; secret: string | null })
           <CopyButton value={endpoint} />
         </div>
         <p className="text-xs text-muted-foreground">{t("transport")}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyButton value={agentPrompt} label={t("copyAgentPrompt")} variant="outline" />
+        <p className="text-xs text-muted-foreground">{t(secret ? "agentPromptWithKey" : "agentPromptWithoutKey")}</p>
       </div>
       {secret && <p className="text-sm font-medium text-success">{t("usingNewKey")}</p>}
       <Tabs defaultValue="cursor">
