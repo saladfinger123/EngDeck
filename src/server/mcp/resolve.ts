@@ -61,6 +61,8 @@ export function compactTask(t: TaskDTO) {
     reviewer: person(t.reviewer),
     startDate: t.startDate,
     dueDate: t.dueDate,
+    waitingSince: t.waitingSince,
+    nextFollowUpDate: t.nextFollowUpDate,
     isOverdue: t.isOverdue,
     updatedAt: t.updatedAt,
   };

@@ -78,6 +78,8 @@ export function toDTO(r: Row) {
     parentId: task.parentId,
     startDate: task.startDate,
     dueDate: task.dueDate,
+    waitingSince: task.waitingSince,
+    nextFollowUpDate: task.nextFollowUpDate,
     estimateHours: task.estimateHours == null ? null : Number(task.estimateHours),
     customFields: task.customFields,
     isOverdue: !isClosed && !!task.dueDate && task.dueDate < isoDate(),
@@ -104,7 +106,8 @@ export const listTasksQuery = z.object({
   assignee: z.union([z.literal("none"), z.coerce.number().int()]).optional(),
   state: z.enum(["open", "closed", "all"]).default("open"),
   due: z.enum(["overdue", "week", "none"]).optional(),
-  sort: z.enum(["updated", "created", "due", "priority", "key"]).default("updated"),
+  followUp: z.enum(["overdue", "today", "week", "none"]).optional(),
+  sort: z.enum(["updated", "created", "due", "followUp", "priority", "key"]).default("updated"),
   order: z.enum(["asc", "desc"]).optional(),
   page: z.coerce.number().int().optional(),
   pageSize: z.coerce.number().int().optional(),
@@ -151,10 +154,17 @@ export async function listTasks(actor: Actor, query: ListTasksQuery) {
   if (query.due === "overdue") where.push(lt(T.dueDate, isoDate()), notInArray(S.category, [...CLOSED]));
   if (query.due === "week") where.push(gte(T.dueDate, isoDate()), lte(T.dueDate, isoDate(7)));
   if (query.due === "none") where.push(isNull(T.dueDate));
+  if (query.followUp === "overdue") where.push(lt(T.nextFollowUpDate, isoDate()), notInArray(S.category, [...CLOSED]));
+  if (query.followUp === "today") where.push(eq(T.nextFollowUpDate, isoDate()), notInArray(S.category, [...CLOSED]));
+  if (query.followUp === "week") where.push(gte(T.nextFollowUpDate, isoDate()), lte(T.nextFollowUpDate, isoDate(7)), notInArray(S.category, [...CLOSED]));
+  if (query.followUp === "none") where.push(isNull(T.nextFollowUpDate));
 
-  const dir = query.order ?? (query.sort === "due" || query.sort === "key" ? "asc" : "desc");
+  const dir = query.order ?? (query.sort === "due" || query.sort === "followUp" || query.sort === "key" ? "asc" : "desc");
   const by = dir === "asc" ? asc : desc;
   const dueOrder = dir === "asc" ? sql`${T.dueDate} asc nulls last` : sql`${T.dueDate} desc nulls last`;
+  const followUpOrder = dir === "asc"
+    ? sql`case when ${S.category} in ('done', 'cancelled') then null else ${T.nextFollowUpDate} end asc nulls last`
+    : sql`case when ${S.category} in ('done', 'cancelled') then null else ${T.nextFollowUpDate} end desc nulls last`;
   const priorityOrder =
     dir === "asc"
       ? sql`${schema.taskPriorities.level} asc nulls last`
@@ -162,6 +172,8 @@ export async function listTasks(actor: Actor, query: ListTasksQuery) {
   const orderBy =
     query.sort === "due"
       ? [dueOrder, desc(T.id)]
+      : query.sort === "followUp"
+        ? [followUpOrder, desc(T.id)]
       : query.sort === "priority"
         ? [priorityOrder, desc(T.updatedAt)]
         : query.sort === "created"
@@ -225,6 +237,8 @@ const taskFields = {
   parentId: optId,
   startDate: dateStr,
   dueDate: dateStr,
+  waitingSince: dateStr,
+  nextFollowUpDate: dateStr,
   estimateHours: z.number().min(0).max(100_000).nullish(),
 };
 

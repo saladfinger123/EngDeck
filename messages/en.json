@@ -84,8 +84,8 @@
     "deactivated": "This account has been deactivated. Contact your administrator.",
     "required": "Enter your username and password",
     "heroTitle": "Your team's work, in one calm place.",
-    "heroBody": "Self-hosted project management and knowledge base — tasks with clear ownership, reviews and a full change history.",
-    "feature1": "Tasks with KEY-N numbering, reviewers and due dates",
+    "heroBody": "Self-hosted project management and knowledge base — tasks with clear ownership, confirmations and a full change history.",
+    "feature1": "Tasks with KEY-N numbering, confirmers and due dates",
     "feature2": "Every change recorded, field by field",
     "feature3": "Runs on your own server with Docker"
   },
@@ -93,19 +93,19 @@
     "greetingMorning": "Good morning, {name}",
     "greetingAfternoon": "Good afternoon, {name}",
     "greetingEvening": "Good evening, {name}",
-    "summary": "You have {open, plural, =0 {no open tasks} one {# open task} other {# open tasks}} and {review, plural, =0 {nothing to review} one {# task to review} other {# tasks to review}}.",
+    "summary": "You have {open, plural, =0 {no open tasks} one {# open task} other {# open tasks}} and {review, plural, =0 {nothing awaiting confirmation} one {# task awaiting confirmation} other {# tasks awaiting confirmation}}.",
     "assigned": "Assigned to me",
-    "reviewing": "I'm reviewing",
+    "reviewing": "Confirming",
     "created": "Created by me",
     "overdue": "Overdue",
     "dueSoon": "Due in 7 days",
-    "pendingReview": "Pending review",
+    "pendingReview": "Awaiting confirmation",
     "inProgress": "In progress",
     "doneThisWeek": "Done this week",
     "upcoming": "My upcoming tasks",
     "upcomingEmpty": "Nothing scheduled. Tasks with a due date assigned to you will appear here.",
-    "reviewQueue": "Waiting for your review",
-    "reviewEmpty": "You're all caught up — no tasks are waiting for your review.",
+    "reviewQueue": "Waiting for your confirmation",
+    "reviewEmpty": "You're all caught up — no tasks are waiting for your confirmation.",
     "recentProjects": "Recent projects",
     "projectsEmpty": "You're not a member of any active project yet.",
     "activity": "Recent activity",
@@ -118,15 +118,18 @@
   "status": {
     "todo": "To do",
     "in_progress": "In progress",
-    "in_review": "In review",
+    "in_review": "Awaiting confirmation",
     "done": "Done",
     "cancelled": "Cancelled"
   },
   "type": {
-    "task": "Task",
-    "feature": "Feature",
-    "bug": "Bug",
-    "improvement": "Improvement"
+    "coordination": "Coordination",
+    "technical_issue": "Technical issue",
+    "site_issue": "Site issue",
+    "procurement_vendor": "Procurement/vendor",
+    "decision": "Decision",
+    "meeting_action": "Meeting action",
+    "other": "Other"
   },
   "priority": {
     "urgent": "Urgent",
@@ -140,7 +143,7 @@
     "scope": {
       "assigned": "Assigned to me",
       "created": "Created by me",
-      "reviewing": "Reviewing",
+      "reviewing": "Confirming",
       "all": "All tasks"
     },
     "searchPlaceholder": "Search by title or key, e.g. PJ-12",
@@ -169,7 +172,13 @@
       "sortCreated": "Newest",
       "sortDue": "Due date",
       "sortPriority": "Priority",
-      "sortKey": "Key"
+      "sortKey": "Key",
+      "followUpOverdue": "Follow-up overdue",
+      "followUpToday": "Follow up today",
+      "followUpWeek": "Follow up within 7 days",
+      "followUpNone": "No follow-up date",
+      "anyFollowUp": "Follow-up date",
+      "sortFollowUp": "Next follow-up"
     },
     "columns": {
       "key": "Key",
@@ -179,13 +188,14 @@
       "assignee": "Assignee",
       "due": "Due",
       "project": "Project",
-      "updated": "Updated"
+      "updated": "Updated",
+      "followUp": "Next follow-up"
     },
     "count": "{count, plural, =0 {No tasks} one {# task} other {# tasks}}",
     "empty": {
       "assigned": "Nothing assigned to you. Enjoy the calm, or pick something up.",
       "created": "You haven't created any tasks yet.",
-      "reviewing": "No tasks are waiting for your review.",
+      "reviewing": "No tasks are waiting for your confirmation.",
       "all": "No tasks yet. Create the first one to get started.",
       "filtered": "No tasks match these filters."
     },
@@ -210,7 +220,7 @@
       "type": "Type",
       "priority": "Priority",
       "assignee": "Assignee",
-      "reviewer": "Reviewer",
+      "reviewer": "Confirmer",
       "creator": "Created by",
       "milestone": "Milestone",
       "startDate": "Start date",
@@ -218,7 +228,9 @@
       "estimate": "Estimate (hours)",
       "created": "Created",
       "updated": "Updated",
-      "completed": "Completed"
+      "completed": "Completed",
+      "waitingSince": "Waiting since",
+      "nextFollowUpDate": "Next follow-up date"
     },
     "detail": {
       "details": "Details",
@@ -243,7 +255,12 @@
       "noLinkedDocs": "No linked docs.",
       "searchDocs": "Search docs…",
       "createDoc": "New page"
-    }
+    },
+    "waitingDays": "Waiting {days} days",
+    "followUpOverdue": "Follow-up overdue",
+    "followUpToday": "Follow up today",
+    "moreFields": "More fields",
+    "timeSection": "Time"
   },
   "comments": {
     "placeholder": "Write a comment…",
@@ -283,7 +300,7 @@
       "type": "type",
       "priority": "priority",
       "assignee": "assignee",
-      "reviewer": "reviewer",
+      "reviewer": "confirmer",
       "milestone": "milestone",
       "parent": "parent task",
       "startDate": "start date",
@@ -571,11 +588,11 @@
     "keyHint": "Used by the API. Generated from the name if left empty; cannot be changed later.",
     "color": "Color",
     "category": "Category",
-    "categoryHint": "Categories decide whether a task counts as open, in review or closed.",
+    "categoryHint": "Categories decide whether a task counts as open, awaiting confirmation or closed.",
     "categories": {
       "todo": "To do",
       "in_progress": "In progress",
-      "review": "Review",
+      "review": "Awaiting confirmation",
       "done": "Done",
       "cancelled": "Cancelled"
     },
@@ -888,7 +905,7 @@
     "loadMore": "Load more",
     "types": {
       "task_assigned": "assigned {key} to you",
-      "task_review": "asked you to review {key}",
+      "task_review": "asked you to confirm {key}",
       "task_commented": "commented on {key}",
       "handoff_received": "handed {key} over to you",
       "handoff_accepted": "accepted your handover of {key}",

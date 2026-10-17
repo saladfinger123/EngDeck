@@ -8,6 +8,13 @@
       "when": 1760360000000,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792259879417,
+      "tag": "0001_lying_radioactive_man",
+      "breakpoints": true
     }
   ]
 }

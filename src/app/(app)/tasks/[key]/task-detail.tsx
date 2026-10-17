@@ -73,7 +73,6 @@ type Props = {
 export function TaskDetail({ task, comments, activity, members, handoffs, linkedDocs, extras }: Props) {
   const t = useTranslations("tasks");
   const tc = useTranslations("common");
-  const tw = useTranslations("workLogs");
   const tl = useTranslations("labels");
   const th = useTranslations("handoffs");
   const router = useRouter();
@@ -157,10 +156,6 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
                 {t("detail.comments")}
                 {comments.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{comments.length}</span>}
               </TabsTrigger>
-              <TabsTrigger value="worklog">
-                {tw("title")}
-                {extras.workLogs.items.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{extras.workLogs.items.length}</span>}
-              </TabsTrigger>
               <TabsTrigger value="handoffs">
                 {th("title")}
                 {handoffs.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{handoffs.length}</span>}
@@ -169,9 +164,6 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
             </TabsList>
             <TabsContent value="comments" className="pt-4">
               <Comments taskKey={task.key} comments={comments} canComment={editable} />
-            </TabsContent>
-            <TabsContent value="worklog" className="pt-4">
-              <WorkLogList items={extras.workLogs.items} canManage={extras.canManage && editable} />
             </TabsContent>
             <TabsContent value="handoffs" className="pt-4">
               <Handoffs taskKey={task.key} handoffs={handoffs} members={members} canCreate={editable} />
@@ -214,8 +206,11 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
               <Field label={t("fields.dueDate")}>
                 <DateField value={task.dueDate} min={task.startDate} disabled={!editable} danger={task.isOverdue} onChange={(v) => patch("dueDate", { dueDate: v })} />
               </Field>
-              <Field label={t("fields.estimate")}>
-                <EstimateField value={task.estimateHours} disabled={!editable} onChange={(v) => patch("estimate", { estimateHours: v })} />
+              <Field label={t("fields.waitingSince")}>
+                <DateField value={task.waitingSince} disabled={!editable} onChange={(v) => patch("waitingSince", { waitingSince: v })} />
+              </Field>
+              <Field label={t("fields.nextFollowUpDate")}>
+                <DateField value={task.nextFollowUpDate} disabled={!editable} onChange={(v) => patch("nextFollowUpDate", { nextFollowUpDate: v })} />
               </Field>
               <Field label={t("fields.milestone")}>
                 <MilestoneField value={task.milestone?.id ?? null} milestones={extras.milestones} disabled={!editable} onChange={(v) => patch("milestone", { milestoneId: v })} />
@@ -224,8 +219,20 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
                 <LabelsField taskKey={task.key} projectKey={task.project.key} value={extras.labels} available={extras.projectLabels} editable={editable} />
               </Field>
             </dl>
+            {task.waitingSince && !closed && <WaitingDays date={task.waitingSince} />}
           </div>
-          <TimeSummary taskKey={task.key} logged={extras.workLogs.totalHours} estimate={task.estimateHours} editable={editable} />
+          <details className="rounded-xl border bg-card">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-medium">{t("timeSection")}</summary>
+            <div className="space-y-4 border-t p-4">
+              <dl className="text-sm">
+                <Field label={t("fields.estimate")}>
+                  <EstimateField value={task.estimateHours} disabled={!editable} onChange={(v) => patch("estimate", { estimateHours: v })} />
+                </Field>
+              </dl>
+              <TimeSummary taskKey={task.key} logged={extras.workLogs.totalHours} estimate={task.estimateHours} editable={editable} />
+              <WorkLogList items={extras.workLogs.items} canManage={extras.canManage && editable} />
+            </div>
+          </details>
           <CustomFieldsCard taskKey={task.key} defs={extras.customFields} values={task.customFields} members={members} editable={editable} />
           <LinkedDocs taskKey={task.key} projectId={task.project.id} docs={linkedDocs} editable={editable} />
           <TaskAttachments taskKey={task.key} editable={editable} />
@@ -248,6 +255,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <dd className="min-w-0">{children}</dd>
     </div>
   );
+}
+
+function WaitingDays({ date }: { date: string }) {
+  const t = useTranslations("tasks");
+  const days = Math.max(0, -daysFromToday(date));
+  return <p className="px-4 py-2 text-xs text-muted-foreground">{t("waitingDays", { days })}</p>;
 }
 
 function DateField({

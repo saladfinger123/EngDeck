@@ -63,7 +63,7 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
   }, [q, params, update]);
 
   const get = (k: string) => params.get(k);
-  const hasFilters = ["q", "project", "status", "type", "priority", "assignee", "due"].some((k) => (lockedProject && k === "project" ? false : get(k))) || (get("state") && get("state") !== "open");
+  const hasFilters = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp"].some((k) => (lockedProject && k === "project" ? false : get(k))) || (get("state") && get("state") !== "open");
 
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
@@ -138,6 +138,12 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
           <SelectItem value="week">{tf("week")}</SelectItem>
           <SelectItem value="none">{tf("noDue")}</SelectItem>
         </FilterSelect>
+        <FilterSelect value={get("followUp")} onChange={(v) => update({ followUp: v })} placeholder={tf("anyFollowUp")}>
+          <SelectItem value="overdue">{tf("followUpOverdue")}</SelectItem>
+          <SelectItem value="today">{tf("followUpToday")}</SelectItem>
+          <SelectItem value="week">{tf("followUpWeek")}</SelectItem>
+          <SelectItem value="none">{tf("followUpNone")}</SelectItem>
+        </FilterSelect>
         <Select value={get("sort") ?? "updated"} onValueChange={(v) => update({ sort: v === "updated" ? null : v, order: null })}>
           <SelectTrigger size="sm" className="h-8">
             <span className="text-muted-foreground">{tf("sort")}:</span>
@@ -147,6 +153,7 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
             <SelectItem value="updated">{tf("sortUpdated")}</SelectItem>
             <SelectItem value="created">{tf("sortCreated")}</SelectItem>
             <SelectItem value="due">{tf("sortDue")}</SelectItem>
+            <SelectItem value="followUp">{tf("sortFollowUp")}</SelectItem>
             <SelectItem value="priority">{tf("sortPriority")}</SelectItem>
             <SelectItem value="key">{tf("sortKey")}</SelectItem>
           </SelectContent>
@@ -158,7 +165,7 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
             className="h-8 text-muted-foreground"
             onClick={() => {
               setQ("");
-              update({ q: null, project: lockedProject ? get("project") : null, status: null, type: null, priority: null, assignee: null, due: null, state: null });
+              update({ q: null, project: lockedProject ? get("project") : null, status: null, type: null, priority: null, assignee: null, due: null, followUp: null, state: null });
             }}
           >
             <X />
