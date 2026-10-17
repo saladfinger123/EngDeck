@@ -126,9 +126,9 @@
     "coordination": "协调事项",
     "technical_issue": "技术问题",
     "site_issue": "现场问题",
-    "procurement_vendor": "采购/供应商",
-    "decision": "决策",
-    "meeting_action": "会议行动",
+    "procurement_vendor": "采购/供应商事项",
+    "decision": "待决策",
+    "meeting_action": "会议行动项",
     "other": "其他"
   },
   "priority": {
