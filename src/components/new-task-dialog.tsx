@@ -52,7 +52,7 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
   const router = useRouter();
   const apiError = useApiError();
   const defaultPriority = meta.priorities.find((p) => p.key === "medium")?.id ?? null;
-  const defaultType = meta.types[0]?.id ?? null;
+  const defaultType = meta.types.find((type) => type.key === "coordination")?.id ?? meta.types[0]?.id ?? null;
   const [form, setForm] = useState({
     projectId: defaults.projectId ?? projects[0]?.id ?? null,
     statusId: defaults.statusId ?? null,
@@ -64,6 +64,8 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
     reviewerId: null as number | null,
     startDate: "",
     dueDate: "",
+    waitingSince: "",
+    nextFollowUpDate: "",
   });
   const [members, setMembers] = useState<PickerUser[]>([]);
   const [labels, setLabels] = useState<LabelOpt[]>([]);
@@ -127,6 +129,8 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
           description: form.description.trim() || null,
           startDate: form.startDate || null,
           dueDate: form.dueDate || null,
+          waitingSince: form.waitingSince || null,
+          nextFollowUpDate: form.nextFollowUpDate || null,
           statusId: form.statusId || undefined,
         },
       });
@@ -149,7 +153,10 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
     }
   }
 
-  const showExtras = labels.length > 0 || fieldDefs.length > 0;
+  const stageDef = fieldDefs.find((def) => def.key === "occurrence_stage");
+  const primaryDefs = fieldDefs.filter((def) => def.key !== "occurrence_stage" && (def.key !== "story_points" || def.required));
+  const advancedDefs = fieldDefs.filter((def) => def.key === "story_points" && !def.required);
+  const showExtras = labels.length > 0 || primaryDefs.length > 0 || advancedDefs.length > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -240,6 +247,22 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
                   />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+                <div className="grid gap-2">
+                  <Label htmlFor="nt-waiting">{t("fields.waitingSince")}</Label>
+                  <Input id="nt-waiting" type="date" value={form.waitingSince} onChange={(e) => set("waitingSince", e.target.value)} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="nt-follow-up">{t("fields.nextFollowUpDate")}</Label>
+                  <Input id="nt-follow-up" type="date" value={form.nextFollowUpDate} onChange={(e) => set("nextFollowUpDate", e.target.value)} />
+                </div>
+              </div>
+              {stageDef && (
+                <div className="grid gap-2 sm:col-span-2">
+                  <Label>{stageDef.name}</Label>
+                  <NewCustomFieldInput def={stageDef} value={customValues[stageDef.key] ?? null} members={members} onChange={(v) => setCustomValues((c) => ({ ...c, [stageDef.key]: v }))} />
+                </div>
+              )}
             </div>
 
             {showExtras && (
@@ -256,10 +279,10 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
                     />
                   </div>
                 )}
-                {fieldDefs.length > 0 && (
+                {primaryDefs.length > 0 && (
                   <div className="grid gap-3">
                     <Label>{t("new.customFields")}</Label>
-                    {fieldDefs.map((def) => (
+                    {primaryDefs.map((def) => (
                       <div key={def.id} className="grid gap-1.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
                         <span className="truncate text-sm text-muted-foreground" title={def.name}>
                           {def.name}
@@ -274,6 +297,19 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
                       </div>
                     ))}
                   </div>
+                )}
+                {advancedDefs.length > 0 && (
+                  <details className="rounded-md border px-3 py-2">
+                    <summary className="cursor-pointer text-sm font-medium">{t("moreFields")}</summary>
+                    <div className="mt-3 grid gap-3">
+                      {advancedDefs.map((def) => (
+                        <div key={def.id} className="grid gap-1.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                          <span className="truncate text-sm text-muted-foreground" title={def.name}>{def.name}</span>
+                          <NewCustomFieldInput def={def} value={customValues[def.key] ?? null} members={members} onChange={(v) => setCustomValues((c) => ({ ...c, [def.key]: v }))} />
+                        </div>
+                      ))}
+                    </div>
+                  </details>
                 )}
               </div>
             )}

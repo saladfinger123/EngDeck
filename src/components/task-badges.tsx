@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Bug, CheckSquare, Sparkles, TrendingUp, Circle, CircleDashed, CircleDot, CircleCheck, CircleSlash, Eye } from "lucide-react";
+import { CheckSquare, Circle, CircleDashed, CircleDot, CircleCheck, CircleSlash, Eye, MessageSquare, Wrench, HardHat, Package, CircleHelp, ClipboardCheck, Ellipsis } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { metaLabel } from "@/lib/labels";
 
@@ -35,10 +35,13 @@ export function StatusBadge({ status, className }: { status: StatusMeta; classNa
 }
 
 const typeIcons: Record<string, typeof Circle> = {
-  task: CheckSquare,
-  feature: Sparkles,
-  bug: Bug,
-  improvement: TrendingUp,
+  coordination: MessageSquare,
+  technical_issue: Wrench,
+  site_issue: HardHat,
+  procurement_vendor: Package,
+  decision: CircleHelp,
+  meeting_action: ClipboardCheck,
+  other: Ellipsis,
 };
 
 export function TypeIcon({ type, className }: { type: Meta | null; className?: string }) {

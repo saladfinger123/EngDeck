@@ -273,9 +273,12 @@ export function CustomFieldsCard({
   editable: boolean;
 }) {
   const t = useTranslations("customFields");
+  const tt = useTranslations("tasks");
   const router = useRouter();
   const apiError = useApiError();
   if (!defs.length) return null;
+  const primaryDefs = defs.filter((def) => def.key !== "story_points" || def.required);
+  const advancedDefs = defs.filter((def) => def.key === "story_points" && !def.required);
 
   async function set(key: string, value: unknown) {
     try {
@@ -286,26 +289,28 @@ export function CustomFieldsCard({
     }
   }
 
+  const renderField = (def: CustomFieldDef) => (
+    <div key={def.id} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 px-2 py-1.5">
+      <dt className="truncate pl-2 text-muted-foreground" title={def.name}>
+        {def.name}
+        {def.required && <span className="ml-0.5 text-destructive" title={t("required")}>*</span>}
+      </dt>
+      <dd className="min-w-0">
+        <CustomFieldInput key={JSON.stringify(values[def.key] ?? null)} def={def} value={values[def.key] ?? null} members={members} disabled={!editable} onChange={(v) => set(def.key, v)} />
+      </dd>
+    </div>
+  );
+
   return (
     <div className="rounded-xl border bg-card">
       <h2 className="border-b px-4 py-3 text-sm font-medium">{t("title")}</h2>
-      <dl className="divide-y text-sm">
-        {defs.map((def) => (
-          <div key={def.id} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 px-2 py-1.5">
-            <dt className="truncate pl-2 text-muted-foreground" title={def.name}>
-              {def.name}
-              {def.required && (
-                <span className="ml-0.5 text-destructive" title={t("required")}>
-                  *
-                </span>
-              )}
-            </dt>
-            <dd className="min-w-0">
-              <CustomFieldInput key={JSON.stringify(values[def.key] ?? null)} def={def} value={values[def.key] ?? null} members={members} disabled={!editable} onChange={(v) => set(def.key, v)} />
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {primaryDefs.length > 0 && <dl className="divide-y text-sm">{primaryDefs.map(renderField)}</dl>}
+      {advancedDefs.length > 0 && (
+        <details className="border-t">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">{tt("moreFields")}</summary>
+          <dl className="divide-y border-t text-sm">{advancedDefs.map(renderField)}</dl>
+        </details>
+      )}
     </div>
   );
 }

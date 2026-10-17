@@ -6,12 +6,12 @@ import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, Inbox, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DueDate, RelativeTime } from "@/components/date-label";
+import { DueDate } from "@/components/date-label";
 import { EmptyState } from "@/components/empty-state";
 import { PriorityIcon, StatusBadge, TypeIcon } from "@/components/task-badges";
 import { UserAvatar } from "@/components/user-avatar";
 import type { TaskDTO } from "@/server/services/tasks";
-import { metaLabel } from "@/lib/labels";
+import { daysFromToday, metaLabel } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { useUrlState } from "./use-url-state";
 
@@ -55,7 +55,7 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
               <TableHead className="hidden w-28 lg:table-cell">{t("tasks.columns.priority")}</TableHead>
               <TableHead className="hidden w-36 sm:table-cell">{t("tasks.columns.assignee")}</TableHead>
               <TableHead className="w-24">{t("tasks.columns.due")}</TableHead>
-              <TableHead className="hidden w-28 pr-4 xl:table-cell">{t("tasks.columns.updated")}</TableHead>
+              <TableHead className="hidden w-32 pr-4 lg:table-cell">{t("tasks.columns.followUp")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -90,6 +90,13 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
                         {task.project.name}
                       </p>
                     )}
+                    {!closed && task.waitingSince && <WaitingAge date={task.waitingSince} />}
+                    {!closed && task.nextFollowUpDate && (
+                      <p className="mt-0.5 text-xs lg:hidden">
+                        <span className="mr-1 text-muted-foreground">{t("tasks.columns.followUp")}:</span>
+                        <DueDate date={task.nextFollowUpDate} />
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
                     <StatusBadge status={task.status} />
@@ -115,8 +122,8 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
                   <TableCell>
                     <DueDate date={task.dueDate} closed={closed} />
                   </TableCell>
-                  <TableCell className="hidden pr-4 text-sm text-muted-foreground xl:table-cell">
-                    <RelativeTime date={task.updatedAt} />
+                  <TableCell className="hidden pr-4 lg:table-cell">
+                    <DueDate date={closed ? null : task.nextFollowUpDate} closed={closed} />
                   </TableCell>
                 </TableRow>
               );
@@ -153,4 +160,10 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
       </div>
     </div>
   );
+}
+
+function WaitingAge({ date }: { date: string }) {
+  const t = useTranslations("tasks");
+  const days = Math.max(0, -daysFromToday(date));
+  return <p className="mt-0.5 text-xs text-muted-foreground">{t("waitingDays", { days })}</p>;
 }

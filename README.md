@@ -1,6 +1,6 @@
 # Vertex
 
-Self-hostable project management and knowledge base. Plan projects, track tasks with `KEY-N` numbering, reviewers and due dates, discuss in comments, write docs, and keep a field-by-field change history. The UI ships in Simplified Chinese and English and can be switched at any time. The product name is always **Vertex** (not translated). The wordmark sits beside the official folded-ribbon **V** mark (violet→cyan) on a squircle — dark-background mark in dark theme, light-squircle variant in light theme.
+Self-hostable project management and knowledge base. Plan projects, track tasks with `KEY-N` numbering, optional confirmers, waiting dates and follow-up dates, discuss in comments, write docs, and keep a field-by-field change history. The UI ships in Simplified Chinese and English and can be switched at any time. The product name is always **Vertex** (not translated). The wordmark sits beside the official folded-ribbon **V** mark (violet→cyan) on a squircle — dark-background mark in dark theme, light-squircle variant in light theme.
 
 - [Features](#features)
 - [Self-hosting with Docker](#self-hosting-with-docker) · [Backups](#backups)
@@ -181,8 +181,8 @@ Authentication: the session cookie set by `POST /api/v1/auth/login`, or `Authori
 | `GET /me`, `PATCH /me`, `POST /me/password` | Current user, profile + `locale`/`theme`, change password |
 | `GET /dashboard` | Counts, upcoming tasks, review queue, recent projects, activity |
 | `GET /meta` | Statuses, types, priorities |
-| `GET /tasks` | List. Query: `scope=assigned\|created\|reviewing\|all`, `q`, `project` (key or id), `status`, `type`, `priority` (comma-separated ids), `assignee` (id or `none`), `state=open\|closed\|all`, `due=overdue\|week\|none`, `sort=updated\|created\|due\|priority\|key`, `order`, `page`, `pageSize` |
-| `POST /tasks` | Create (`projectId`, `title`, optional `description`, `statusId`, `typeId`, `priorityId`, `assigneeId`, `reviewerId`, `startDate`, `dueDate`, `estimateHours`) |
+| `GET /tasks` | List. Query: `scope=assigned\|created\|reviewing\|all`, `q`, `project` (key or id), `status`, `type`, `priority` (comma-separated ids), `assignee` (id or `none`), `state=open\|closed\|all`, `due=overdue\|week\|none`, `followUp=overdue\|today\|week\|none`, `sort=updated\|created\|due\|followUp\|priority\|key`, `order`, `page`, `pageSize` |
+| `POST /tasks` | Create (`projectId`, `title`, optional `description`, `statusId`, `typeId`, `priorityId`, `assigneeId`, `reviewerId` for an optional confirmer, `startDate`, `dueDate`, `waitingSince`, `nextFollowUpDate`, `estimateHours`) |
 | `GET/PATCH/DELETE /tasks/{KEY-N or id}` | Read / update (any subset of fields) / soft-delete |
 | `GET/POST /tasks/{task}/comments` | List / add comments |
 | `PATCH/DELETE /comments/{id}` | Edit / delete own comment |

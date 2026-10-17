@@ -249,6 +249,8 @@ export const tasks = pgTable(
     parentId: integer("parent_id"),
     startDate: date("start_date"),
     dueDate: date("due_date"),
+    waitingSince: date("waiting_since"),
+    nextFollowUpDate: date("next_follow_up_date"),
     estimateHours: numeric("estimate_hours", { precision: 8, scale: 2 }),
     sortOrder: integer("sort_order").notNull().default(0),
     customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
@@ -263,6 +265,7 @@ export const tasks = pgTable(
     index("tasks_creator_idx").on(t.creatorId),
     index("tasks_status_idx").on(t.statusId),
     index("tasks_due_idx").on(t.dueDate),
+    index("tasks_next_follow_up_idx").on(t.nextFollowUpDate),
     index("tasks_parent_idx").on(t.parentId),
   ],
 );
