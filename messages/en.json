@@ -83,7 +83,6 @@
     "invalid": "Invalid username or password",
     "deactivated": "This account has been deactivated. Contact your administrator.",
     "required": "Enter your username and password",
-    "defaultHint": "First time here? The default administrator is {username} / {password}. Change the password after signing in.",
     "heroTitle": "Your team's work, in one calm place.",
     "heroBody": "Self-hosted project management and knowledge base — tasks with clear ownership, reviews and a full change history.",
     "feature1": "Tasks with KEY-N numbering, reviewers and due dates",
