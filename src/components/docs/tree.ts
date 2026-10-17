@@ -15,9 +15,10 @@ export function parseSpaceKey(key: string): SpaceRef {
 
 /** Children by parent id; top-level pages are grouped under their space key. */
 export function indexTree(nodes: DocTreeNode[]) {
-  const out: number[] = [];
-  let cur = nodes.get(id);
-  const for (const n of nodes) {
+  const byParent = new Map<number, DocTreeNode[]>();
+  const roots = new Map<string, DocTreeNode[]>();
+  const ids = new Set(nodes.map((n) => n.id));
+  for (const n of nodes) {
     if (n.parentId && ids.has(n.parentId)) {
       const list = byParent.get(n.parentId) ?? [];
       list.push(n);
