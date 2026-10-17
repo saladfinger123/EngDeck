@@ -58,9 +58,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
               <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
             </div>
             <LoginForm next={typeof next === "string" ? next : undefined} />
-            <p className="rounded-lg border border-dashed bg-muted/30 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-              {t("defaultHint", { username: "admin", password: "admin123" })}
-            </p>
           </div>
         </div>
       </main>
