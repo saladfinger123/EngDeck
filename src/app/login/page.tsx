@@ -25,7 +25,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           className="pointer-events-none absolute -top-24 -right-16 size-[28rem] rounded-full opacity-70 blur-3xl"
           style={{ background: "var(--ribbon)" }}
         />
-        <Logo className="relative z-10 text-white" markVariant="dark" />
+        <Logo className="relative z-10 text-white" />
         <div className="relative z-10 max-w-md space-y-6">
           <h2 className="font-heading text-3xl leading-tight font-semibold tracking-[-0.03em]">{t("heroTitle")}</h2>
           <p className="text-base text-white/70">{t("heroBody")}</p>
