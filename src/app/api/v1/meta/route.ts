@@ -1,4 +1,4 @@
 import { ok, route } from "@/server/http";
-import { getMeta } from "@/server/services/meta";
+import { getTaskMeta } from "@/server/services/meta";
 
-export const GET = route(async () => ok(await getMeta()));
+export const GET = route(async () => ok(await getTaskMeta()));

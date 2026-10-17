@@ -27,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
     description: "Self-hosted project management and knowledge base.",
     icons: {
       icon: [
-        { url: "/favicon.ico", sizes: "any" },
+        { url: "/vertex-favicon-v2.ico", sizes: "any" },
         { url: "/vertex-icon-dark.svg", type: "image/svg+xml" },
         { url: "/icon-32.png", sizes: "32x32", type: "image/png" },
       ],
