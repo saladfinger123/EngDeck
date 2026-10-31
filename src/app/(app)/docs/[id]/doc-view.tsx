@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ChevronRight, Eye, EyeOff, FilePlus2, FileText, Link2, ListChecks, Loader2, Lock, MoreHorizontal, Pencil, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import type { JSONContent } from "@tiptap/react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,6 +27,8 @@ import { UserAvatar } from "@/components/user-avatar";
 import type { DocDTO } from "@/server/services/docs";
 import type { DocTask } from "@/server/services/task-docs";
 import { api } from "@/lib/api-client";
+import { useAppData } from "@/components/app-data";
+import { docDraftKey, readDocDraft, type DocDraft } from "@/lib/doc-draft";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
 import { OpenTreeButton, useDocs } from "../docs-shell";
@@ -36,24 +39,102 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
   const router = useRouter();
   const pathname = usePathname();
   const apiError = useApiError();
+  const { me } = useAppData();
   const { openCreate } = useDocs();
+  const storageKey = docDraftKey(me.id, doc.id);
+  const baseUpdatedAt = new Date(doc.updatedAt).toISOString();
   const [editing, setEditing] = useState(startEditing);
   const [title, setTitle] = useState(doc.title);
   const [draft, setDraft] = useState<RichValue | null>(null);
+  const [recovery, setRecovery] = useState<DocDraft | null>(null);
+  const [recoveryChecked, setRecoveryChecked] = useState(!doc.canEdit);
+  const [storageError, setStorageError] = useState(false);
+  const [editorVersion, setEditorVersion] = useState(0);
   const [saving, setSaving] = useState(false);
   const [flags, setFlags] = useState({ isFavorite: doc.isFavorite, isFollowing: doc.isFollowing, followerCount: doc.followerCount });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  const latestTitle = useRef(doc.title);
+  const latestValue = useRef<RichValue | null>(null);
+  const taskRevision = useRef(baseUpdatedAt);
+  const pendingDraft = useRef<DocDraft | null>(null);
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = editing && (title.trim() !== doc.title || draft !== null);
+  const editReady = editing && recoveryChecked && recovery === null;
+
+  useEffect(() => { taskRevision.current = baseUpdatedAt; }, [baseUpdatedAt]);
+
+  const flushDraft = useCallback(() => {
+    if (pendingTimer.current) clearTimeout(pendingTimer.current);
+    pendingTimer.current = null;
+    const next = pendingDraft.current;
+    if (!next) return;
+    try {
+      window.sessionStorage.setItem(storageKey, JSON.stringify(next));
+      setStorageError(false);
+      pendingDraft.current = null;
+    } catch {
+      setStorageError(true);
+    }
+  }, [storageKey]);
+
+  const clearStoredDraft = useCallback(() => {
+    if (pendingTimer.current) clearTimeout(pendingTimer.current);
+    pendingTimer.current = null;
+    pendingDraft.current = null;
+    try {
+      window.sessionStorage.removeItem(storageKey);
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
+  }, [storageKey]);
+
+  const queueDraft = useCallback(() => {
+    if (latestTitle.current.trim() === doc.title && latestValue.current === null) {
+      clearStoredDraft();
+      return;
+    }
+    pendingDraft.current = { title: latestTitle.current, value: latestValue.current, baseUpdatedAt };
+    if (pendingTimer.current) clearTimeout(pendingTimer.current);
+    pendingTimer.current = setTimeout(flushDraft, 250);
+  }, [baseUpdatedAt, clearStoredDraft, doc.title, flushDraft]);
+
+  useEffect(() => {
+    if (!doc.canEdit) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        setRecovery(readDocDraft(window.sessionStorage, storageKey));
+      } catch {
+        setStorageError(true);
+      } finally {
+        setRecoveryChecked(true);
+      }
+    });
+    return () => { active = false; };
+  }, [doc.canEdit, storageKey]);
+
+  useEffect(() => {
+    window.addEventListener("pagehide", flushDraft);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      flushDraft();
+    };
+  }, [flushDraft]);
 
   useEffect(() => {
     if (startEditing) {
       router.replace(pathname, { scroll: false });
-      if (doc.title) titleRef.current?.focus();
     }
     // Only strip ?edit=1 once after creating a page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (startEditing && editReady && doc.title) titleRef.current?.focus();
+  }, [doc.title, editReady, startEditing]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -68,6 +149,9 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
       titleRef.current?.focus();
       return;
     }
+    latestValue.current = value;
+    queueDraft();
+    flushDraft();
     setSaving(true);
     try {
       const body: Record<string, unknown> = {};
@@ -75,8 +159,10 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
       if (value) body.content = value.empty ? null : value.json;
       if (Object.keys(body).length) await api(`/docs/${doc.id}`, { method: "PATCH", body });
       toast.success(t("saved"));
+      clearStoredDraft();
       setEditing(false);
       setDraft(null);
+      latestValue.current = null;
       router.refresh();
     } catch (err) {
       apiError.show(err);
@@ -87,9 +173,28 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
 
   function cancel() {
     if (dirty && !window.confirm(t("discardConfirm"))) return;
+    clearStoredDraft();
     setTitle(doc.title);
     setDraft(null);
+    latestTitle.current = doc.title;
+    latestValue.current = null;
     setEditing(false);
+  }
+
+  function restoreDraft() {
+    if (!recovery) return;
+    latestTitle.current = recovery.title;
+    latestValue.current = recovery.value;
+    setTitle(recovery.title);
+    setDraft(recovery.value);
+    setEditing(true);
+    setEditorVersion((v) => v + 1);
+    setRecovery(null);
+  }
+
+  function discardRecoveredDraft() {
+    clearStoredDraft();
+    setRecovery(null);
   }
 
   async function toggle(flag: "favorite" | "follow") {
@@ -105,9 +210,26 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
     }
   }
 
+  async function toggleTask(content: JSONContent) {
+    try {
+      const saved = await api<DocDTO>(`/docs/${doc.id}`, {
+        method: "PATCH",
+        body: { content, expectedUpdatedAt: taskRevision.current },
+      });
+      taskRevision.current = new Date(saved.updatedAt).toISOString();
+      router.refresh();
+      return true;
+    } catch (err) {
+      apiError.show(err);
+      router.refresh();
+      return false;
+    }
+  }
+
   async function remove() {
     try {
       await api(`/docs/${doc.id}`, { method: "DELETE" });
+      clearStoredDraft();
       toast.success(t("deleted"));
       router.replace(doc.parentId ? `/docs/${doc.parentId}` : "/docs");
       router.refresh();
@@ -138,11 +260,11 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
         <div className="ml-auto flex items-center gap-1">
           {editing ? (
             <>
-              {dirty && <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">{t("unsaved")}</span>}
-              <Button variant="ghost" size="sm" onClick={cancel} disabled={saving}>
+              {dirty && <span className="mr-1 text-xs text-muted-foreground">{t("unsaved")}</span>}
+              <Button variant="ghost" size="sm" onClick={cancel} disabled={saving || !editReady}>
                 {t("cancelEdit")}
               </Button>
-              <Button size="sm" onClick={() => save()} disabled={saving}>
+              <Button size="sm" onClick={() => save()} disabled={saving || !editReady}>
                 {saving && <Loader2 className="animate-spin" />}
                 {t("save")}
               </Button>
@@ -214,11 +336,21 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
         </div>
       </div>
 
-      {editing ? (
+      {storageError && editing && (
+        <p role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {t("draftUnavailable")}
+        </p>
+      )}
+
+      {editReady ? (
         <input
           ref={titleRef}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => {
+            latestTitle.current = e.target.value;
+            setTitle(e.target.value);
+            queueDraft();
+          }}
           placeholder={t("titlePlaceholder")}
           maxLength={300}
           aria-label={t("create.titleLabel")}
@@ -245,14 +377,19 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
       </div>
 
       <div className="mt-6">
-        {editing ? (
+        {editReady ? (
           <>
             <RichTextEditor
-              content={doc.content}
+              key={editorVersion}
+              content={draft?.json ?? doc.content}
               size="lg"
               autoFocus={!startEditing || !!doc.title}
               placeholder={t("bodyPlaceholder")}
-              onChange={setDraft}
+              onChange={(value) => {
+                latestValue.current = value;
+                setDraft(value);
+                queueDraft();
+              }}
               onSubmit={(v) => save(v)}
               onUploadImage={async (file) => {
                 const form = new FormData();
@@ -272,14 +409,14 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
         ) : isRichEmpty(doc.content) ? (
           <button
             type="button"
-            disabled={!doc.canEdit}
+            disabled={!doc.canEdit || !recoveryChecked || recovery !== null}
             onClick={() => setEditing(true)}
             className="w-full rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground transition-colors enabled:hover:border-primary/40 enabled:hover:text-foreground"
           >
             {doc.canEdit ? t("bodyPlaceholder") : t("emptyBody")}
           </button>
         ) : (
-          <RichTextView content={doc.content} size="lg" />
+          <RichTextView content={doc.content} size="lg" onTaskToggle={doc.canEdit && recoveryChecked && recovery === null ? toggleTask : undefined} />
         )}
       </div>
 
@@ -345,6 +482,27 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
             <AlertDialogAction variant="destructive" onClick={remove}>
               {t("delete")}
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={recovery !== null}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("draftRecoveryTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {recovery?.baseUpdatedAt !== baseUpdatedAt ? (
+                <>
+                  {t("draftRecoveryChanged")}{" "}
+                  <Link href={`/docs/${doc.id}`} target="_blank" rel="noopener noreferrer">
+                    {t("draftViewLatest")}
+                  </Link>
+                </>
+              ) : t("draftRecoveryBody")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={discardRecoveredDraft}>{t("draftDiscard")}</AlertDialogCancel>
+            <AlertDialogAction onClick={restoreDraft}>{t("draftRestore")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

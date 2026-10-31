@@ -6,6 +6,7 @@ import { customFieldTools } from "./custom-fields";
 import { dependencyTools } from "./dependencies";
 import { docTools } from "./docs";
 import { handoffTools } from "./handoffs";
+import { followUpTools } from "./follow-ups";
 import { labelTools } from "./labels";
 import { milestoneTools } from "./milestones";
 import { projectTools } from "./projects";
@@ -31,6 +32,7 @@ export const allTools: ToolDef[] = [
   ...customFieldTools,
   ...docTools,
   ...handoffTools,
+  ...followUpTools,
   ...weeklyReportTools,
   ...userTools,
 ];

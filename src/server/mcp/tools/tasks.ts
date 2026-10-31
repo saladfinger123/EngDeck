@@ -4,7 +4,8 @@ import { taskActivity } from "../../services/activity";
 import { getTaskMeta } from "../../services/meta";
 import { moveTask } from "../../services/project-views";
 import { ApiError } from "../../errors";
-import { createTask, createTaskInput, deleteTask, getTask, listTasks, listTasksQuery, updateTask, updateTaskInput } from "../../services/tasks";
+import { listTaskClosures } from "../../services/closures";
+import { createTask, createTaskInput, deleteTask, getTask, listTasks, listTasksQuery, updateTask, updateTaskInput, closureInput } from "../../services/tasks";
 import { date, defineTool, ref } from "../define";
 import { compactTask, fullTask, metaId, projectId, userId } from "../resolve";
 
@@ -78,12 +79,13 @@ export const taskTools = [
   defineTool({
     name: "get_task",
     title: "Get task",
-    description: "Returns full details of a task, including its description, by key (PJ-12) or id.",
+    description: "Returns full task details, latest progress, and closure history by key (PJ-12) or id.",
     input: { task: ref.describe("Task key like PJ-12, or id") },
     readOnly: true,
     run: async (actor, a) => {
       const t = await getTask(actor, a.task);
-      return { ...fullTask(t), canEdit: t.canEdit };
+      const closures = await listTaskClosures(actor, a.task);
+      return { ...fullTask(t), closures, canEdit: t.canEdit };
     },
   }),
 
@@ -106,6 +108,10 @@ export const taskTools = [
       dueDate: date.optional(),
       waitingSince: date.optional(),
       nextFollowUpDate: date.optional(),
+      nextAction: z.string().trim().max(500).nullable().optional(),
+      waitingOn: z.string().trim().max(200).nullable().optional(),
+      completionCriteria: z.string().trim().max(20_000).nullable().optional(),
+      closure: closureInput.optional(),
       estimateHours: z.number().min(0).max(100_000).optional(),
     },
     run: async (actor, a) => {
@@ -124,6 +130,10 @@ export const taskTools = [
         dueDate: a.dueDate,
         waitingSince: a.waitingSince,
         nextFollowUpDate: a.nextFollowUpDate,
+        nextAction: a.nextAction,
+        waitingOn: a.waitingOn,
+        completionCriteria: a.completionCriteria,
+        closure: a.closure,
         estimateHours: a.estimateHours,
       });
       return fullTask(await createTask(actor, input));
@@ -148,6 +158,10 @@ export const taskTools = [
       dueDate: date.nullable().optional(),
       waitingSince: date.nullable().optional(),
       nextFollowUpDate: date.nullable().optional(),
+      nextAction: z.string().trim().max(500).nullable().optional(),
+      waitingOn: z.string().trim().max(200).nullable().optional(),
+      completionCriteria: z.string().trim().max(20_000).nullable().optional(),
+      closure: closureInput.optional(),
       estimateHours: z.number().min(0).max(100_000).nullable().optional(),
     },
     run: async (actor, a) => {
@@ -163,6 +177,10 @@ export const taskTools = [
         dueDate: a.dueDate,
         waitingSince: a.waitingSince,
         nextFollowUpDate: a.nextFollowUpDate,
+        nextAction: a.nextAction,
+        waitingOn: a.waitingOn,
+        completionCriteria: a.completionCriteria,
+        closure: a.closure,
         estimateHours: a.estimateHours,
       });
       return fullTask(await updateTask(actor, a.task, input));
@@ -183,6 +201,7 @@ export const taskTools = [
         .max(1000)
         .optional()
         .describe("Full ordered list of task ids in the destination column after the move (overrides `before`)"),
+      closure: closureInput.optional().describe("Required result when moving the task into a closed status; evidence is optional"),
     },
     run: async (actor, a) => {
       const statusId = await metaId("statuses", a.status);
@@ -217,7 +236,7 @@ export const taskTools = [
       } else if (!orderedIds.includes(moving.id)) {
         orderedIds = [...orderedIds, moving.id];
       }
-      return fullTask(await moveTask(actor, a.task, { statusId, orderedIds }));
+      return fullTask(await moveTask(actor, a.task, { statusId, orderedIds, closure: a.closure }));
     },
   }),
 

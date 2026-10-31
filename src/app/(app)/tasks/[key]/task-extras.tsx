@@ -31,11 +31,11 @@ export function ParentLink({ parent }: { parent: { key: string; title: string } 
   const t = useTranslations("relations");
   if (!parent) return null;
   return (
-    <Link href={`/tasks/${parent.key}`} className="-mb-3 flex w-fit max-w-full items-center gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground">
+    <Link href={`/tasks/${parent.key}`} className="flex w-fit max-w-full min-w-0 items-center gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground">
       <CornerLeftUp className="size-3.5" />
       <span>{t("parent")}:</span>
       <span className="font-mono">{parent.key}</span>
-      <span className="truncate">{parent.title}</span>
+      <span className="min-w-0 truncate">{parent.title}</span>
     </Link>
   );
 }

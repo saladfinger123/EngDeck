@@ -1,7 +1,7 @@
 "use client";
 
 import "./rich-text.css";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
@@ -10,6 +10,7 @@ import Image from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   Bold,
   Code,
@@ -41,14 +42,14 @@ export type RichContent = string | JSONContent | null | undefined;
 export type RichValue = { html: string; json: JSONContent; text: string; empty: boolean };
 export type ImageUploader = (file: File) => Promise<{ url: string; alt?: string }>;
 
-const extensions = (placeholder?: string) => [
+const extensions = (placeholder?: string, onReadOnlyChecked?: (node: ProseMirrorNode, checked: boolean) => boolean) => [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
     link: { openOnClick: false, autolink: true, defaultProtocol: "https", HTMLAttributes: { rel: "noopener noreferrer nofollow", target: "_blank" } },
   }),
   Image.configure({ inline: false, allowBase64: false }),
   TaskList,
-  TaskItem.configure({ nested: true }),
+  TaskItem.configure({ nested: true, onReadOnlyChecked }),
   Placeholder.configure({ placeholder: placeholder ?? "" }),
 ];
 
@@ -342,11 +343,40 @@ function LinkButton({ editor, active }: { editor: Editor; active: boolean }) {
 }
 
 /** Read-only rendering. Content goes through the editor schema, so stored HTML is never injected raw. */
-export function RichTextView({ content, className, size = "default" }: { content: RichContent; className?: string; size?: "default" | "lg" }) {
+export function RichTextView({ content, className, size = "default", onTaskToggle }: { content: RichContent; className?: string; size?: "default" | "lg"; onTaskToggle?: (content: JSONContent) => Promise<boolean> }) {
   const normalized = normalize(content);
+  const editorRef = useRef<Editor | null>(null);
+  const toggleRef = useRef(onTaskToggle);
+  const pendingRef = useRef(false);
+  const taskPositions = useRef(new WeakMap<ProseMirrorNode, number>());
+  useEffect(() => { toggleRef.current = onTaskToggle; }, [onTaskToggle]);
+  const onReadOnlyChecked = useCallback((node: ProseMirrorNode, checked: boolean) => {
+    const current = editorRef.current;
+    if (!current || !toggleRef.current || pendingRef.current) return false;
+    let position = taskPositions.current.get(node);
+    if (position === undefined) {
+      current.state.doc.descendants((candidate, pos) => {
+        if (candidate === node) position = pos;
+      });
+      if (position !== undefined) taskPositions.current.set(node, position);
+    }
+    if (position === undefined) return false;
+    const currentNode = current.state.doc.nodeAt(position);
+    if (currentNode?.type.name !== "taskItem") return false;
+    const previous = current.getJSON();
+    current.view.dispatch(current.state.tr.setNodeMarkup(position, undefined, { ...currentNode.attrs, checked }));
+    pendingRef.current = true;
+    void toggleRef.current(current.getJSON())
+      .then((saved) => { if (!saved && !current.isDestroyed) current.commands.setContent(previous); })
+      .catch(() => { if (!current.isDestroyed) current.commands.setContent(previous); })
+      .finally(() => { pendingRef.current = false; });
+    return true;
+  }, []);
   const editor = useEditor(
     {
-      extensions: extensions(),
+      // Tiptap stores this handler and invokes it on checkbox changes, never during render.
+      // eslint-disable-next-line react-hooks/refs
+      extensions: extensions(undefined, onReadOnlyChecked),
       content: normalized,
       editable: false,
       immediatelyRender: false,
@@ -354,6 +384,13 @@ export function RichTextView({ content, className, size = "default" }: { content
     },
     [typeof normalized === "string" ? normalized : JSON.stringify(normalized)],
   );
+  useEffect(() => { editorRef.current = editor; }, [editor]);
+  useEffect(() => {
+    if (!editor) return;
+    for (const input of editor.view.dom.querySelectorAll<HTMLInputElement>('ul[data-type="taskList"] input[type="checkbox"]')) {
+      input.disabled = !onTaskToggle;
+    }
+  }, [editor, onTaskToggle]);
   if (!editor) {
     return <div className={cn("rich-text whitespace-pre-wrap", size === "lg" && "rich-text-lg", className)}>{plainText(content)}</div>;
   }

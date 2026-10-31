@@ -5,11 +5,15 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRight, CornerDownLeft, FileText, FolderKanban, Loader2, Search } from "lucide-react";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
+import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/task-badges";
 import type { SearchResults } from "@/server/services/search";
-import { api } from "@/lib/api-client";
+import { api, ApiClientError } from "@/lib/api-client";
 
 const KEY_RE = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
+type SearchOutcome =
+  | { q: string; kind: "success"; data: SearchResults }
+  | { q: string; kind: "error"; unauthorized: boolean };
 
 /** Top-bar search: opens a command palette (also on Ctrl/⌘ + K) across tasks, projects and docs. */
 export function GlobalSearch() {
@@ -19,9 +23,11 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const [results, setResults] = useState<{ q: string; data: SearchResults } | null>(null);
+  const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const query = q.trim();
-  const loading = !!query && results?.q !== query;
+  const current = outcome?.q === query ? outcome : null;
+  const loading = !!query && !current;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -45,14 +51,20 @@ export function GlobalSearch() {
     const ctrl = new AbortController();
     const id = window.setTimeout(() => {
       api<SearchResults>(`/search?q=${encodeURIComponent(query)}&limit=6`, { signal: ctrl.signal })
-        .then((data) => setResults({ q: query, data }))
-        .catch(() => undefined);
+        .then((data) => {
+          if (!ctrl.signal.aborted) setOutcome({ q: query, kind: "success", data });
+        })
+        .catch((err: unknown) => {
+          if (!ctrl.signal.aborted) {
+            setOutcome({ q: query, kind: "error", unauthorized: err instanceof ApiClientError && err.status === 401 });
+          }
+        });
     }, 180);
     return () => {
       window.clearTimeout(id);
       ctrl.abort();
     };
-  }, [query]);
+  }, [query, attempt]);
 
   function go(href: string) {
     setOpen(false);
@@ -60,7 +72,7 @@ export function GlobalSearch() {
     router.push(href);
   }
 
-  const data = query && results?.q === query ? results.data : null;
+  const data = current?.kind === "success" ? current.data : null;
   const isKey = KEY_RE.test(query);
 
   return (
@@ -80,7 +92,10 @@ export function GlobalSearch() {
           <CommandInput
             ref={inputRef}
             value={q}
-            onValueChange={setQ}
+            onValueChange={(value) => {
+              setQ(value);
+              if (value.trim() !== query) setOutcome(null);
+            }}
             placeholder={ts("placeholder")}
             onKeyDown={(e) => {
               if (e.key === "Enter" && isKey) {
@@ -94,6 +109,25 @@ export function GlobalSearch() {
             {query && loading && !data && (
               <div className="flex justify-center py-6">
                 <Loader2 className="size-4 animate-spin text-muted-foreground" />
+              </div>
+            )}
+            {current?.kind === "error" && (
+              <div role="alert" className="space-y-3 px-3 py-5 text-center text-sm">
+                <p>{current.unauthorized ? ts("sessionExpired") : ts("loadFailed")}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (current.unauthorized) {
+                      go("/login");
+                    } else {
+                      setOutcome(null);
+                      setAttempt((n) => n + 1);
+                    }
+                  }}
+                >
+                  {current.unauthorized ? ts("signIn") : ts("retry")}
+                </Button>
               </div>
             )}
             {data && <CommandEmpty>{ts("empty", { q: query })}</CommandEmpty>}

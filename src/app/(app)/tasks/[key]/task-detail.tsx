@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Archive, ChevronRight, Link2, Loader2, Lock, MoreHorizontal, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ChevronRight, Link2, Loader2, Lock, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -19,8 +19,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
 import { MetaSelect } from "@/components/meta-select";
@@ -36,6 +38,7 @@ import { cn } from "@/lib/utils";
 import type { HandoffDTO } from "@/server/services/handoffs";
 import type { LinkedDoc } from "@/server/services/task-docs";
 import type { CustomFieldDef } from "@/server/services/custom-fields";
+import type { AttachmentDTO } from "@/server/services/attachments";
 import type { LabelDTO } from "@/server/services/labels";
 import type { MilestoneDTO } from "@/server/services/milestones";
 import type { DependenciesDTO } from "@/server/services/task-relations";
@@ -48,8 +51,12 @@ import { LinkedDocs } from "./linked-docs";
 import { Subtasks } from "./subtasks";
 import { CustomFieldsCard, LabelsField, MilestoneField, ParentLink, TimeSummary, WorkLogList } from "./task-extras";
 import { TaskAttachments } from "./task-attachments";
+import { useAppData } from "@/components/app-data";
 
 type Member = { id: number; username: string; displayName: string; avatarColor: string | null };
+type FollowUp = { id: number; summary: string; detail: string | null; createdAt: Date | string; author: Member | null };
+type Closure = { id: number; category: string; result: string; evidence: ClosureEvidence[]; createdAt: Date | string; actor: Member | null };
+type ClosureEvidence = { kind: "doc" | "attachment" | "url"; id?: number; url?: string; label?: string };
 type Props = {
   task: TaskDTO & { canEdit: boolean };
   comments: CommentDTO[];
@@ -57,6 +64,8 @@ type Props = {
   members: Member[];
   handoffs: HandoffDTO[];
   linkedDocs: LinkedDoc[];
+  followUps: FollowUp[];
+  closures: Closure[];
   extras: {
     subtasks: TaskDTO[];
     dependencies: DependenciesDTO;
@@ -70,34 +79,46 @@ type Props = {
   };
 };
 
-export function TaskDetail({ task, comments, activity, members, handoffs, linkedDocs, extras }: Props) {
+export function TaskDetail({ task, comments, activity, members, handoffs, linkedDocs, followUps, closures, extras }: Props) {
   const t = useTranslations("tasks");
   const tc = useTranslations("common");
   const tl = useTranslations("labels");
   const th = useTranslations("handoffs");
   const router = useRouter();
-  const initialTab = useSearchParams().get("tab") === "handoffs" ? "handoffs" : "comments";
+  const { meta } = useAppData();
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const returnView = searchParams.get("from");
+  const projectPath = "/projects/" + encodeURIComponent(task.project.key);
+  const backHref = returnView && (returnView === projectPath || returnView.startsWith(projectPath + "?")) ? returnView : null;
+  const initialTab = requestedTab === "handoffs" || requestedTab === "followUps" || requestedTab === "closures" ? requestedTab : "comments";
   const apiError = useApiError();
   const archived = task.project.status === "archived";
   const editable = task.canEdit && !archived;
   const [saving, setSaving] = useState<string | null>(null);
+  const [closureStatus, setClosureStatus] = useState<number | null>(null);
 
   async function patch(field: string, body: Record<string, unknown>) {
     setSaving(field);
     try {
       await api(`/tasks/${task.key}`, { method: "PATCH", body });
       router.refresh();
+      return true;
     } catch (err) {
       apiError.show(err);
+      return false;
     } finally {
       setSaving(null);
     }
   }
 
   const closed = task.status.category === "done" || task.status.category === "cancelled";
+  const getStatusCategory = (statusId: number) => meta.statuses.find((s) => s.id === statusId)?.category ?? null;
+  const closeCategory = closureStatus ? getStatusCategory(closureStatus) : null;
 
   return (
     <div className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
+      {backHref && <Link href={backHref} scroll={false} className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"><ArrowLeft className="size-4" />{t("table.returnToView")}</Link>}
       <nav className="mb-5 flex items-center gap-1.5 text-sm text-muted-foreground">
         <Link href="/tasks" className="hover:text-foreground">
           {t("title")}
@@ -127,10 +148,12 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
-          <ParentLink parent={extras.parent} />
-          <div className="flex items-start gap-3">
-            <TitleEditor key={task.title} task={task} editable={editable} onSave={(title) => patch("title", { title })} />
-            <TaskMenu task={task} />
+          <div className="grid min-w-0 gap-3">
+            <ParentLink parent={extras.parent} />
+            <div className="flex min-w-0 items-start gap-3">
+              <TitleEditor key={task.title} task={task} editable={editable} onSave={(title) => patch("title", { title })} />
+              <TaskMenu task={task} />
+            </div>
           </div>
           {task.isOverdue && (
             <p className="-mt-3 text-sm font-medium text-destructive">
@@ -145,8 +168,9 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
             taskKey={task.key}
             description={task.description}
             editable={editable}
-            onSave={(description) => patch("description", { description })}
+            onSave={async (description) => { await patch("description", { description }); }}
           />
+          <TaskPlan task={task} editable={editable} onSave={(field, value) => { void patch(field, { [field]: value }); }} />
           <Subtasks taskKey={task.key} subtasks={extras.subtasks} editable={editable} />
           <Dependencies task={task} deps={extras.dependencies} editable={editable} />
 
@@ -160,6 +184,14 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
                 {th("title")}
                 {handoffs.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{handoffs.length}</span>}
               </TabsTrigger>
+              <TabsTrigger value="followUps">
+                {t("followUps.title")}
+                {followUps.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{followUps.length}</span>}
+              </TabsTrigger>
+              <TabsTrigger value="closures">
+                {t("closures.title")}
+                {closures.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{closures.length}</span>}
+              </TabsTrigger>
               <TabsTrigger value="history">{t("detail.history")}</TabsTrigger>
             </TabsList>
             <TabsContent value="comments" className="pt-4">
@@ -167,6 +199,12 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
             </TabsContent>
             <TabsContent value="handoffs" className="pt-4">
               <Handoffs taskKey={task.key} handoffs={handoffs} members={members} canCreate={editable} />
+            </TabsContent>
+            <TabsContent value="followUps" className="pt-4">
+              <FollowUps taskKey={task.key} items={followUps} editable={editable} taskFields={{ nextAction: task.nextAction, waitingOn: task.waitingOn, nextFollowUpDate: task.nextFollowUpDate }} />
+            </TabsContent>
+            <TabsContent value="closures" className="pt-4">
+              <ClosureHistory items={closures} />
             </TabsContent>
             <TabsContent value="history" className="pt-4">
               {activity.length ? (
@@ -186,7 +224,13 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
             </div>
             <dl className="divide-y text-sm">
               <Field label={t("fields.status")}>
-                <MetaSelect kind="status" value={task.status.id} disabled={!editable} onChange={(v) => v && patch("status", { statusId: v })} size="sm" className="border-transparent shadow-none hover:bg-muted" />
+                <MetaSelect kind="status" value={task.status.id} disabled={!editable} onChange={(v) => {
+                  if (!v) return;
+                  const nextCategory = getStatusCategory(v);
+                  const entersClosedCategory = (nextCategory === "done" || nextCategory === "cancelled") && nextCategory !== task.status.category;
+                  if (entersClosedCategory) setClosureStatus(v);
+                  else void patch("status", { statusId: v });
+                }} size="sm" className="border-transparent shadow-none hover:bg-muted" />
               </Field>
               <Field label={t("fields.priority")}>
                 <MetaSelect kind="priority" allowNone value={task.priority?.id} disabled={!editable} onChange={(v) => patch("priority", { priorityId: v })} size="sm" className="border-transparent shadow-none hover:bg-muted" />
@@ -239,8 +283,156 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
           <MetaFooter task={task} />
         </aside>
       </div>
+      {closureStatus !== null && <ClosureDialog
+        open
+        taskKey={task.key}
+        category={closeCategory}
+        docs={linkedDocs}
+        pending={saving === "status"}
+        onCancel={() => setClosureStatus(null)}
+        onSubmit={async (closure) => {
+          if (await patch("status", { statusId: closureStatus, closure })) setClosureStatus(null);
+        }}
+      />}
     </div>
   );
+}
+
+function TaskPlan({ task, editable, onSave }: { task: TaskDTO; editable: boolean; onSave: (field: string, value: string | null) => void }) {
+  const t = useTranslations("tasks");
+  const plan = [
+    { key: "nextAction", label: t("fields.nextAction"), value: task.nextAction },
+    { key: "waitingOn", label: t("fields.waitingOn"), value: task.waitingOn },
+    { key: "completionCriteria", label: t("fields.completionCriteria"), value: task.completionCriteria },
+  ];
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <h2 className="mb-3 text-sm font-semibold">{t("plan.title")}</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {plan.map(({ key, label, value }) => (
+          <label key={key} className="grid gap-1.5 text-xs text-muted-foreground">
+            <span>{label}</span>
+            {editable ? (
+              <Textarea
+                key={`${key}:${value ?? ""}`}
+                defaultValue={value ?? ""}
+                maxLength={key === "completionCriteria" ? 20_000 : key === "waitingOn" ? 200 : 500}
+                rows={key === "completionCriteria" ? 3 : 2}
+                placeholder={t("plan.empty")}
+                className="resize-y text-sm text-foreground"
+                onBlur={(e) => {
+                  const next = e.currentTarget.value.trim() || null;
+                  if (next !== value) onSave(key, next);
+                }}
+              />
+            ) : (
+              <p className="whitespace-pre-wrap text-sm text-foreground">{value || <span className="text-muted-foreground">{t("plan.empty")}</span>}</p>
+            )}
+          </label>
+        ))}
+      </div>
+      {task.latestProgress && (
+        <div className="mt-3 border-t pt-3">
+          <p className="text-xs font-medium text-muted-foreground">{t("plan.latestProgress")}</p>
+          <p className="mt-1 whitespace-pre-wrap text-sm">{task.latestProgress.summary}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; items: FollowUp[]; editable: boolean; taskFields: { nextAction: string | null; waitingOn: string | null; nextFollowUpDate: string | null } }) {
+  const t = useTranslations("tasks.followUps");
+  const format = useFormatter();
+  const router = useRouter();
+  const apiError = useApiError();
+  const [summary, setSummary] = useState("");
+  const [detail, setDetail] = useState("");
+  const [nextAction, setNextAction] = useState(taskFields.nextAction ?? "");
+  const [waitingOn, setWaitingOn] = useState(taskFields.waitingOn ?? "");
+  const [nextFollowUpDate, setNextFollowUpDate] = useState(taskFields.nextFollowUpDate ?? "");
+  const [changed, setChanged] = useState<Set<string>>(() => new Set());
+  const [pending, setPending] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!summary.trim() || !detail.trim()) return;
+    setPending(true);
+    try {
+      await api(`/tasks/${taskKey}/follow-ups`, {
+        body: {
+          summary: summary.trim(),
+          detail: detail.trim(),
+          ...(changed.has("nextAction") ? { nextAction: nextAction.trim() || null } : {}),
+          ...(changed.has("waitingOn") ? { waitingOn: waitingOn.trim() || null } : {}),
+          ...(changed.has("nextFollowUpDate") ? { nextFollowUpDate: nextFollowUpDate || null } : {}),
+        },
+      });
+      setSummary(""); setDetail("");
+      setChanged(new Set());
+      router.refresh();
+    } catch (err) { apiError.show(err); }
+    finally { setPending(false); }
+  }
+  const fmt = (date: Date | string) => format.dateTime(new Date(date), { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <div className="space-y-4">
+      {editable && <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-card p-4">
+        <h2 className="text-sm font-semibold">{t("new")}</h2>
+        <div className="grid gap-1.5"><Label>{t("summary")}</Label><Input value={summary} onChange={(e) => setSummary(e.target.value)} required maxLength={500} /></div>
+        <div className="grid gap-1.5"><Label>{t("detail")}</Label><Textarea value={detail} onChange={(e) => setDetail(e.target.value)} rows={3} required maxLength={20_000} /></div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-1.5"><Label>{t("nextAction")}</Label><Input value={nextAction} maxLength={500} onChange={(e) => { setNextAction(e.target.value); setChanged((fields) => new Set(fields).add("nextAction")); }} /></div>
+          <div className="grid gap-1.5"><Label>{t("waitingOn")}</Label><Input value={waitingOn} maxLength={200} onChange={(e) => { setWaitingOn(e.target.value); setChanged((fields) => new Set(fields).add("waitingOn")); }} /></div>
+          <div className="grid gap-1.5"><Label>{t("nextDate")}</Label><Input type="date" value={nextFollowUpDate} onChange={(e) => { setNextFollowUpDate(e.target.value); setChanged((fields) => new Set(fields).add("nextFollowUpDate")); }} /></div>
+        </div>
+        <div><Button type="submit" size="sm" disabled={pending || !summary.trim() || !detail.trim()}>{pending ? <Loader2 className="animate-spin" /> : <Plus />}{t("submit")}</Button></div>
+      </form>}
+      {items.length ? <ol className="space-y-3">{items.map((item) => <li key={item.id} className="rounded-xl border bg-card p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="font-medium">{item.summary}</h3><time className="text-xs text-muted-foreground">{fmt(item.createdAt)}</time></div>
+        {item.detail && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{item.detail}</p>}
+        <p className="mt-2 text-xs text-muted-foreground">{item.author?.displayName ?? "—"}</p>
+      </li>)}</ol> : <EmptyState compact description={t("empty")} />}
+    </div>
+  );
+}
+
+function ClosureHistory({ items }: { items: Closure[] }) {
+  const t = useTranslations("tasks.closures");
+  const format = useFormatter();
+  if (!items.length) return <EmptyState compact description={t("empty")} />;
+  return <ol className="space-y-3">{items.map((item) => <li key={item.id} className="rounded-xl border bg-card p-4">
+    <div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-xs font-medium uppercase text-muted-foreground">{t(item.category === "cancelled" ? "cancelled" : "done")}</p><time className="text-xs text-muted-foreground">{format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short" })}</time></div>
+    <p className="mt-2 whitespace-pre-wrap text-sm">{item.result}</p>
+    {item.evidence.length > 0 && <ul className="mt-3 space-y-1">{item.evidence.map((e, i) => <li key={`${e.kind}-${e.id ?? e.url}-${i}`} className="text-sm">{e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="text-primary underline">{e.label || e.url}</a> : e.kind === "doc" && e.id ? <Link href={`/docs/${e.id}`} className="text-primary underline">{e.label || t("evidenceItem", { kind: e.kind, id: e.id })}</Link> : e.kind === "attachment" && e.id ? <a href={`/api/v1/attachments/${e.id}?download=1`} className="text-primary underline">{e.label || t("evidenceItem", { kind: e.kind, id: e.id })}</a> : <span>{e.label || t("evidenceItem", { kind: e.kind, id: e.id ?? "" })}</span>}</li>)}</ul>}
+    <p className="mt-3 text-xs text-muted-foreground">{item.actor?.displayName ?? "—"}</p>
+  </li>)}</ol>;
+}
+
+function ClosureDialog({ open, taskKey, category, docs, pending, onCancel, onSubmit }: { open: boolean; taskKey: string; category: string | null; docs: LinkedDoc[]; pending: boolean; onCancel: () => void; onSubmit: (value: { result: string; evidence: ClosureEvidence[] }) => void }) {
+  const t = useTranslations("tasks.closures");
+  const tc = useTranslations("common");
+  const [result, setResult] = useState("");
+  const [docIds, setDocIds] = useState<number[]>([]);
+  const [attachments, setAttachments] = useState<AttachmentDTO[]>([]);
+  const [attachmentIds, setAttachmentIds] = useState<number[]>([]);
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    api<AttachmentDTO[]>(`/tasks/${taskKey}/attachments`).then(setAttachments).catch(() => setAttachments([]));
+  }, [open, taskKey]);
+  const title = category === "cancelled" ? t("cancelTitle") : t("doneTitle");
+  return <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
+    <DialogContent>
+      <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{t("description")}</DialogDescription></DialogHeader>
+      <div className="grid gap-3">
+        <div className="grid gap-1.5"><Label>{t("result")}</Label><Textarea value={result} onChange={(e) => setResult(e.target.value)} rows={4} autoFocus /></div>
+        {docs.length > 0 && <fieldset className="grid gap-2"><legend className="text-sm font-medium">{t("linkedEvidence")}</legend>{docs.map((doc) => <label key={doc.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={docIds.includes(doc.id)} onChange={(e) => setDocIds((ids) => e.target.checked ? [...ids, doc.id] : ids.filter((id) => id !== doc.id))} />{doc.title}</label>)}</fieldset>}
+        {attachments.length > 0 && <fieldset className="grid gap-2"><legend className="text-sm font-medium">{t("attachmentsEvidence")}</legend>{attachments.map((attachment) => <label key={attachment.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={attachmentIds.includes(attachment.id)} onChange={(e) => setAttachmentIds((ids) => e.target.checked ? [...ids, attachment.id] : ids.filter((id) => id !== attachment.id))} /><span className="truncate">{attachment.filename}</span></label>)}</fieldset>}
+        <div className="grid gap-1.5"><Label>{t("urlEvidence")}</Label><Input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" /></div>
+      </div>
+      <DialogFooter><Button variant="outline" onClick={onCancel}>{tc("cancel")}</Button><Button disabled={pending || !result.trim()} onClick={() => onSubmit({ result: result.trim(), evidence: [...docs.filter((d) => docIds.includes(d.id)).map((d) => ({ kind: "doc" as const, id: d.id, label: d.title })), ...attachments.filter((a) => attachmentIds.includes(a.id)).map((a) => ({ kind: "attachment" as const, id: a.id, label: a.filename })), ...(url.trim() ? [{ kind: "url" as const, url: url.trim(), label: url.trim() }] : [])] })}>{pending ? <Loader2 className="animate-spin" /> : null}{t("submit")}</Button></DialogFooter>
+    </DialogContent>
+  </Dialog>;
 }
 
 function ArchivedNotice() {

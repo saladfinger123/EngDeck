@@ -63,6 +63,10 @@ export function compactTask(t: TaskDTO) {
     dueDate: t.dueDate,
     waitingSince: t.waitingSince,
     nextFollowUpDate: t.nextFollowUpDate,
+    nextAction: t.nextAction,
+    waitingOn: t.waitingOn,
+    completionCriteria: t.completionCriteria,
+    latestProgress: t.latestProgress,
     isOverdue: t.isOverdue,
     updatedAt: t.updatedAt,
   };

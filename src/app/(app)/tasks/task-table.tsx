@@ -90,6 +90,7 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
                         {task.project.name}
                       </p>
                     )}
+                    {task.latestProgress && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground" title={task.latestProgress.summary}>{t("tasks.plan.latestProgress")}: {task.latestProgress.summary}</p>}
                     {!closed && task.waitingSince && <WaitingAge date={task.waitingSince} />}
                     {!closed && task.nextFollowUpDate && (
                       <p className="mt-0.5 text-xs lg:hidden">
