@@ -26,7 +26,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const query = parsed.success ? parsed.data : listTasksQuery.parse({ scope: "assigned" });
   const [result, counts, t] = await Promise.all([listTasks(actor, query), myTaskCounts(actor), getTranslations("tasks")]);
 
-  const filterKeys = ["q", "project", "status", "type", "priority", "assignee", "due"] as const;
+  const filterKeys = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp"] as const;
   const filtered = filterKeys.some((k) => raw[k]) || (raw.state && raw.state !== "open");
   const scopeCount: Partial<Record<(typeof SCOPES)[number], number>> = {
     assigned: counts.assigned,

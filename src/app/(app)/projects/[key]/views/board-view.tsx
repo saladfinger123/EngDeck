@@ -22,6 +22,11 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Loader2 } from "lucide-react";
 import { useAppData } from "@/components/app-data";
 import { useNewTask } from "@/components/new-task-dialog";
 import { StatusIcon } from "@/components/task-badges";
@@ -55,6 +60,10 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
   }
   const [active, setActive] = useState<ViewTask | null>(null);
   const [origin, setOrigin] = useState<string | null>(null);
+  const [closureMove, setClosureMove] = useState<{ task: ViewTask; statusId: number; orderedIds: number[]; category: string } | null>(null);
+  const [closureResult, setClosureResult] = useState("");
+  const [closureUrl, setClosureUrl] = useState("");
+  const [closurePending, setClosurePending] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -111,6 +120,13 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
     setColumns((c) => ({ ...c, [col]: list }));
     if (unchanged) return;
     const statusId = Number(col.replace("col-", ""));
+    const targetStatus = meta.statuses.find((status) => status.id === statusId);
+    if ((targetStatus?.category === "done" || targetStatus?.category === "cancelled") && targetStatus.category !== task.status.category) {
+      setClosureMove({ task, statusId, orderedIds: list.map((x) => x.id), category: targetStatus.category });
+      setClosureResult("");
+      setClosureUrl("");
+      return;
+    }
     try {
       await api(`/tasks/${task.key}/move`, { body: { statusId, orderedIds: list.map((x) => x.id) } });
       if (statusId !== task.status.id) {
@@ -159,6 +175,41 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
         </DragOverlay>
       </DndContext>
       <p className="text-xs text-muted-foreground">{t("board.closedHint")}</p>
+      <Dialog open={closureMove !== null} onOpenChange={(open) => {
+        if (!open && !closurePending) {
+          setClosureMove(null);
+          setColumns(group(tasks, statusIds));
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t(`tasks.closures.${closureMove?.category === "cancelled" ? "cancelTitle" : "doneTitle"}`)}</DialogTitle>
+            <DialogDescription>{t("tasks.closures.description")}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5"><Label>{t("tasks.closures.result")}</Label><Textarea value={closureResult} onChange={(e) => setClosureResult(e.target.value)} rows={4} autoFocus /></div>
+            <div className="grid gap-1.5"><Label>{t("tasks.closures.urlEvidence")}</Label><input type="url" className="h-9 rounded-md border bg-transparent px-3 text-sm" value={closureUrl} onChange={(e) => setClosureUrl(e.target.value)} placeholder="https://" /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={closurePending} onClick={() => { setClosureMove(null); setColumns(group(tasks, statusIds)); }}>{t("common.cancel")}</Button>
+            <Button disabled={closurePending || !closureResult.trim()} onClick={async () => {
+              if (!closureMove) return;
+              setClosurePending(true);
+              try {
+                const evidence = closureUrl.trim() ? [{ kind: "url", url: closureUrl.trim(), label: closureUrl.trim() }] : [];
+                await api(`/tasks/${closureMove.task.key}/move`, { body: { statusId: closureMove.statusId, orderedIds: closureMove.orderedIds, closure: { result: closureResult.trim(), evidence } } });
+                toast.success(t("board.moved", { key: closureMove.task.key, status: metaLabel(t, "status", meta.statuses.find((s) => s.id === closureMove.statusId)) }));
+                setClosureMove(null);
+                router.refresh();
+              } catch (err) {
+                apiError.show(err);
+                setColumns(group(tasks, statusIds));
+                setClosureMove(null);
+              } finally { setClosurePending(false); }
+            }}>{closurePending && <Loader2 className="animate-spin" />}{t("tasks.closures.submit")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -246,6 +297,7 @@ function Card({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
         )}
       >
         <TaskCardBody task={task} />
+        {task.latestProgress && <p className="mt-2 line-clamp-2 border-t pt-2 text-xs text-muted-foreground">{task.latestProgress.summary}</p>}
       </Link>
     </div>
   );

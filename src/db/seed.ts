@@ -17,7 +17,7 @@ export async function seedDefaults(tx: Tx): Promise<SeedContext> {
     .values([
       { key: "todo", name: "待处理", category: "todo", color: "#94a3b8", sortOrder: 1, isSystem: true },
       { key: "in_progress", name: "进行中", category: "in_progress", color: "#3b82f6", sortOrder: 2, isSystem: true },
-      { key: "in_review", name: "待审核", category: "review", color: "#f59e0b", sortOrder: 3, isSystem: true },
+      { key: "in_review", name: "待确认", category: "review", color: "#f59e0b", sortOrder: 3, isSystem: true },
       { key: "done", name: "已完成", category: "done", color: "#10b981", sortOrder: 4, isSystem: true },
       { key: "cancelled", name: "已取消", category: "cancelled", color: "#a1a1aa", sortOrder: 5, isSystem: true },
     ])
@@ -25,10 +25,13 @@ export async function seedDefaults(tx: Tx): Promise<SeedContext> {
   const typeRows = await tx
     .insert(s.taskTypes)
     .values([
-      { key: "task", name: "任务", color: "#6366f1", icon: "check-square", sortOrder: 1, isSystem: true },
-      { key: "feature", name: "需求", color: "#10b981", icon: "sparkles", sortOrder: 2, isSystem: true },
-      { key: "bug", name: "缺陷", color: "#ef4444", icon: "bug", sortOrder: 3, isSystem: true },
-      { key: "improvement", name: "优化", color: "#0ea5e9", icon: "trending-up", sortOrder: 4, isSystem: true },
+      { key: "coordination", name: "协调事项", color: "#6366f1", icon: "check-square", sortOrder: 1, isSystem: true },
+      { key: "technical_issue", name: "技术问题", color: "#0ea5e9", icon: "trending-up", sortOrder: 2, isSystem: true },
+      { key: "site_issue", name: "现场问题", color: "#ef4444", icon: "bug", sortOrder: 3, isSystem: true },
+      { key: "procurement_vendor", name: "采购/供应商事项", color: "#f59e0b", icon: "package", sortOrder: 4, isSystem: true },
+      { key: "decision", name: "待决策", color: "#8b5cf6", icon: "sparkles", sortOrder: 5, isSystem: true },
+      { key: "meeting_action", name: "会议行动项", color: "#14b8a6", icon: "check-square", sortOrder: 6, isSystem: true },
+      { key: "other", name: "其他", color: "#64748b", icon: "check-square", sortOrder: 7, isSystem: true },
     ])
     .returning();
   const priorityRows = await tx
@@ -40,6 +43,20 @@ export async function seedDefaults(tx: Tx): Promise<SeedContext> {
       { key: "low", name: "低", color: "#94a3b8", level: 1, isSystem: true },
     ])
     .returning();
+
+  await tx.insert(s.customFieldDefs).values({
+    key: "occurrence_stage",
+    name: "发生环节",
+    type: "select",
+    sortOrder: 1,
+    options: [
+      { value: "design", label: "设计" },
+      { value: "procurement", label: "采购" },
+      { value: "construction", label: "施工" },
+      { value: "commissioning", label: "调试" },
+      { value: "other", label: "其他" },
+    ],
+  });
 
   const [admin] = await tx
     .insert(s.users)
@@ -211,35 +228,35 @@ export async function seedDemo(tx: Tx, ctx: SeedContext) {
     parent?: string;
   };
   const taskDefs: T[] = [
-    { p: "PJ", title: "设计任务数据模型与编号规则", status: "done", type: "task", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: zhangwei, due: -20, start: -30, milestone: m1.id, estimate: "8", description: "任务编号采用 `项目KEY-序号`，序号在项目内自增且不复用。\n\n需要覆盖：状态、类型、优先级、负责人、审核人、里程碑、起止日期、工时。" },
-    { p: "PJ", title: "实现用户名密码登录与会话", status: "done", type: "feature", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: lina, due: -12, start: -18, milestone: m1.id, estimate: "6" },
-    { p: "PJ", title: "任务列表支持范围标签与筛选", status: "in_review", type: "feature", priority: "high", assignee: admin, reviewer: zhangwei, creator: lina, due: 2, start: -5, milestone: m1.id, estimate: "10", description: "范围：我负责 / 我创建 / 我审核 / 全部。\n\n筛选：项目、状态、优先级、负责人、截止日期。" },
-    { p: "PJ", title: "工作台统计卡片", status: "in_progress", type: "feature", priority: "medium", assignee: admin, reviewer: lina, creator: lina, due: 4, start: -2, milestone: m1.id, estimate: "6" },
-    { p: "PJ", title: "暗色模式下表格边框对比度不足", status: "todo", type: "bug", priority: "low", assignee: wangfang, reviewer: liuyang, creator: liuyang, due: 6, start: 3 },
-    { p: "PJ", title: "知识库文档树拖拽排序", status: "todo", type: "feature", priority: "medium", assignee: wangfang, reviewer: admin, creator: lina, due: 30, start: 18, milestone: m2.id, estimate: "12" },
-    { p: "PJ", title: "MCP Server 工具清单评审", status: "in_review", type: "task", priority: "urgent", assignee: zhangwei, reviewer: admin, creator: admin, due: -1, start: -6, milestone: m2.id, description: "评审 `/api/mcp` 暴露的工具列表与权限模型，确认与 REST API 一致。" },
-    { p: "PJ", title: "变更日志记录字段级差异", status: "in_progress", type: "improvement", priority: "medium", assignee: chenjie, reviewer: admin, creator: zhangwei, due: -3, start: -8, estimate: "5" },
-    { p: "PJ", title: "评论支持 Markdown 预览", status: "todo", type: "improvement", priority: "low", assignee: null, creator: wangfang, due: null },
-    { p: "PJ", title: "Webhook 签名与重试策略", status: "todo", type: "feature", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: admin, due: 20, start: 12, milestone: m2.id, estimate: "8" },
-    { p: "PJ", title: "删除项目时提示关联任务数量", status: "cancelled", type: "improvement", priority: "low", assignee: wangfang, creator: lina, due: -10 },
-    { p: "PJ", title: "范围标签页：我负责 / 我创建 / 我审核", status: "done", type: "task", priority: "medium", assignee: admin, creator: admin, due: -2, start: -5, parent: "任务列表支持范围标签与筛选" },
-    { p: "PJ", title: "筛选条件写入 URL", status: "in_progress", type: "task", priority: "medium", assignee: admin, creator: admin, due: 1, start: -1, parent: "任务列表支持范围标签与筛选" },
-    { p: "PJ", title: "空状态与加载骨架屏", status: "todo", type: "task", priority: "low", assignee: wangfang, creator: admin, due: 2, parent: "任务列表支持范围标签与筛选" },
-    { p: "PJ", title: "部署文档：Docker Compose 自托管", status: "in_progress", type: "task", priority: "medium", assignee: admin, reviewer: zhangwei, creator: zhangwei, due: 7, start: 0, estimate: "3" },
-    { p: "WEB", title: "首页首屏视觉稿", status: "done", type: "task", priority: "high", assignee: liuyang, reviewer: lina, creator: lina, due: -6, start: -14, milestone: m3.id, estimate: "16" },
-    { p: "WEB", title: "首页组件开发与响应式适配", status: "in_progress", type: "feature", priority: "high", assignee: wangfang, reviewer: liuyang, creator: lina, due: 5, start: -4, milestone: m3.id, estimate: "24" },
-    { p: "WEB", title: "移动端导航菜单无法关闭", status: "todo", type: "bug", priority: "urgent", assignee: wangfang, reviewer: admin, creator: zhaomin, due: -2, start: -4, description: "复现：iPhone Safari，打开菜单后点击遮罩无反应。" },
-    { p: "WEB", title: "案例页文案整理", status: "in_review", type: "task", priority: "medium", assignee: zhaomin, reviewer: admin, creator: lina, due: 3, start: -3 },
-    { p: "WEB", title: "接入访问统计与转化埋点", status: "todo", type: "feature", priority: "medium", assignee: admin, reviewer: lina, creator: zhaomin, due: -3, start: -7, estimate: "4" },
-    { p: "WEB", title: "图片资源压缩与 CDN 配置", status: "todo", type: "improvement", priority: "low", assignee: null, creator: wangfang, due: 18 },
-    { p: "WEB", title: "SEO 元信息与站点地图", status: "todo", type: "task", priority: "medium", assignee: zhaomin, creator: lina, due: -4 },
-    { p: "MOB", title: "技术选型：React Native vs Flutter", status: "done", type: "task", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: chenjie, due: -5, start: -10 },
-    { p: "MOB", title: "登录与会话续期", status: "in_progress", type: "feature", priority: "high", assignee: chenjie, reviewer: admin, creator: chenjie, due: 9, start: -1, estimate: "8" },
-    { p: "MOB", title: "任务详情页原型", status: "todo", type: "task", priority: "medium", assignee: lina, reviewer: chenjie, creator: chenjie, due: 6, start: 1 },
-    { p: "MOB", title: "推送通知方案调研", status: "todo", type: "task", priority: "low", assignee: zhangwei, creator: admin, due: 25 },
-    { p: "MOB", title: "离线缓存策略", status: "todo", type: "feature", priority: "medium", assignee: admin, reviewer: chenjie, creator: chenjie, due: 40, start: 26 },
-    { p: "OPS", title: "数据库迁移演练", status: "done", type: "task", priority: "urgent", assignee: chenjie, reviewer: zhangwei, creator: zhangwei, due: -90 },
-    { p: "OPS", title: "监控告警切换", status: "done", type: "task", priority: "high", assignee: zhangwei, creator: zhangwei, due: -80 },
+    { p: "PJ", title: "设计任务数据模型与编号规则", status: "done", type: "coordination", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: zhangwei, due: -20, start: -30, milestone: m1.id, estimate: "8", description: "任务编号采用 `项目KEY-序号`，序号在项目内自增且不复用。\n\n需要覆盖：状态、类型、优先级、负责人、审核人、里程碑、起止日期、工时。" },
+    { p: "PJ", title: "实现用户名密码登录与会话", status: "done", type: "decision", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: lina, due: -12, start: -18, milestone: m1.id, estimate: "6" },
+    { p: "PJ", title: "任务列表支持范围标签与筛选", status: "in_review", type: "decision", priority: "high", assignee: admin, reviewer: zhangwei, creator: lina, due: 2, start: -5, milestone: m1.id, estimate: "10", description: "范围：我负责 / 我创建 / 我审核 / 全部。\n\n筛选：项目、状态、优先级、负责人、截止日期。" },
+    { p: "PJ", title: "工作台统计卡片", status: "in_progress", type: "decision", priority: "medium", assignee: admin, reviewer: lina, creator: lina, due: 4, start: -2, milestone: m1.id, estimate: "6" },
+    { p: "PJ", title: "暗色模式下表格边框对比度不足", status: "todo", type: "site_issue", priority: "low", assignee: wangfang, reviewer: liuyang, creator: liuyang, due: 6, start: 3 },
+    { p: "PJ", title: "知识库文档树拖拽排序", status: "todo", type: "decision", priority: "medium", assignee: wangfang, reviewer: admin, creator: lina, due: 30, start: 18, milestone: m2.id, estimate: "12" },
+    { p: "PJ", title: "MCP Server 工具清单评审", status: "in_review", type: "coordination", priority: "urgent", assignee: zhangwei, reviewer: admin, creator: admin, due: -1, start: -6, milestone: m2.id, description: "评审 `/api/mcp` 暴露的工具列表与权限模型，确认与 REST API 一致。" },
+    { p: "PJ", title: "变更日志记录字段级差异", status: "in_progress", type: "technical_issue", priority: "medium", assignee: chenjie, reviewer: admin, creator: zhangwei, due: -3, start: -8, estimate: "5" },
+    { p: "PJ", title: "评论支持 Markdown 预览", status: "todo", type: "technical_issue", priority: "low", assignee: null, creator: wangfang, due: null },
+    { p: "PJ", title: "Webhook 签名与重试策略", status: "todo", type: "decision", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: admin, due: 20, start: 12, milestone: m2.id, estimate: "8" },
+    { p: "PJ", title: "删除项目时提示关联任务数量", status: "cancelled", type: "technical_issue", priority: "low", assignee: wangfang, creator: lina, due: -10 },
+    { p: "PJ", title: "范围标签页：我负责 / 我创建 / 我审核", status: "done", type: "coordination", priority: "medium", assignee: admin, creator: admin, due: -2, start: -5, parent: "任务列表支持范围标签与筛选" },
+    { p: "PJ", title: "筛选条件写入 URL", status: "in_progress", type: "coordination", priority: "medium", assignee: admin, creator: admin, due: 1, start: -1, parent: "任务列表支持范围标签与筛选" },
+    { p: "PJ", title: "空状态与加载骨架屏", status: "todo", type: "coordination", priority: "low", assignee: wangfang, creator: admin, due: 2, parent: "任务列表支持范围标签与筛选" },
+    { p: "PJ", title: "部署文档：Docker Compose 自托管", status: "in_progress", type: "coordination", priority: "medium", assignee: admin, reviewer: zhangwei, creator: zhangwei, due: 7, start: 0, estimate: "3" },
+    { p: "WEB", title: "首页首屏视觉稿", status: "done", type: "coordination", priority: "high", assignee: liuyang, reviewer: lina, creator: lina, due: -6, start: -14, milestone: m3.id, estimate: "16" },
+    { p: "WEB", title: "首页组件开发与响应式适配", status: "in_progress", type: "decision", priority: "high", assignee: wangfang, reviewer: liuyang, creator: lina, due: 5, start: -4, milestone: m3.id, estimate: "24" },
+    { p: "WEB", title: "移动端导航菜单无法关闭", status: "todo", type: "site_issue", priority: "urgent", assignee: wangfang, reviewer: admin, creator: zhaomin, due: -2, start: -4, description: "复现：iPhone Safari，打开菜单后点击遮罩无反应。" },
+    { p: "WEB", title: "案例页文案整理", status: "in_review", type: "coordination", priority: "medium", assignee: zhaomin, reviewer: admin, creator: lina, due: 3, start: -3 },
+    { p: "WEB", title: "接入访问统计与转化埋点", status: "todo", type: "decision", priority: "medium", assignee: admin, reviewer: lina, creator: zhaomin, due: -3, start: -7, estimate: "4" },
+    { p: "WEB", title: "图片资源压缩与 CDN 配置", status: "todo", type: "technical_issue", priority: "low", assignee: null, creator: wangfang, due: 18 },
+    { p: "WEB", title: "SEO 元信息与站点地图", status: "todo", type: "coordination", priority: "medium", assignee: zhaomin, creator: lina, due: -4 },
+    { p: "MOB", title: "技术选型：React Native vs Flutter", status: "done", type: "coordination", priority: "high", assignee: chenjie, reviewer: zhangwei, creator: chenjie, due: -5, start: -10 },
+    { p: "MOB", title: "登录与会话续期", status: "in_progress", type: "decision", priority: "high", assignee: chenjie, reviewer: admin, creator: chenjie, due: 9, start: -1, estimate: "8" },
+    { p: "MOB", title: "任务详情页原型", status: "todo", type: "coordination", priority: "medium", assignee: lina, reviewer: chenjie, creator: chenjie, due: 6, start: 1 },
+    { p: "MOB", title: "推送通知方案调研", status: "todo", type: "coordination", priority: "low", assignee: zhangwei, creator: admin, due: 25 },
+    { p: "MOB", title: "离线缓存策略", status: "todo", type: "decision", priority: "medium", assignee: admin, reviewer: chenjie, creator: chenjie, due: 40, start: 26 },
+    { p: "OPS", title: "数据库迁移演练", status: "done", type: "coordination", priority: "urgent", assignee: chenjie, reviewer: zhangwei, creator: zhangwei, due: -90 },
+    { p: "OPS", title: "监控告警切换", status: "done", type: "coordination", priority: "high", assignee: zhangwei, creator: zhangwei, due: -80 },
   ];
 
   const statusNames: Record<string, string> = {
@@ -418,20 +435,9 @@ async function seedProjectViewsDemo(
   await tx.insert(s.workLogs).values({ projectId: projectIds.PJ, taskId: null, userId: u.lina, hours: "2", workDate: day(-2), note: "需求评审会" });
 
   await tx.insert(s.customFieldDefs).values([
-    { key: "story_points", name: "故事点", type: "number", sortOrder: 1 },
-    {
-      key: "environment",
-      name: "发现环境",
-      type: "select",
-      sortOrder: 2,
-      options: [
-        { value: "dev", label: "开发", color: "#94a3b8" },
-        { value: "staging", label: "测试", color: "#f59e0b" },
-        { value: "prod", label: "生产", color: "#ef4444" },
-      ],
-    },
+    { key: "story_points", name: "故事点", type: "number", sortOrder: 2 },
     { key: "customer", name: "客户", type: "text", projectId: projectIds.WEB, sortOrder: 3 },
   ]);
   await tx.update(s.tasks).set({ customFields: { story_points: 5 } }).where(eq(s.tasks.id, find("任务列表支持范围标签与筛选")));
-  await tx.update(s.tasks).set({ customFields: { story_points: 2, environment: "prod" } }).where(eq(s.tasks.id, find("移动端导航菜单无法关闭")));
+  await tx.update(s.tasks).set({ customFields: { story_points: 2, occurrence_stage: "construction" } }).where(eq(s.tasks.id, find("移动端导航菜单无法关闭")));
 }

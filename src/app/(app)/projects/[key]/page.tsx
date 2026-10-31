@@ -18,7 +18,9 @@ import { TaskLine } from "@/components/task-row";
 import { UserAvatar } from "@/components/user-avatar";
 import { NewTaskButton } from "../../tasks/new-task-button";
 import { TaskFilters } from "../../tasks/task-filters";
-import { TaskTable } from "../../tasks/task-table";
+import { customFieldsForProject } from "@/server/services/custom-fields";
+import { ProjectTaskTable } from "./project-task-table";
+import { buildHeaderFacets, matchesHeaders, parseHeaderFilters } from "./task-header-filters";
 import { listDocTree } from "@/server/services/docs";
 import { listWeeklyReports, weekQuery, weekStartOf } from "@/server/services/weekly-reports";
 import { StatusBar } from "./status-bar";
@@ -164,7 +166,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             href={x === "overview" ? `/projects/${project.key}` : `/projects/${project.key}?tab=${x}`}
             aria-current={tab === x ? "page" : undefined}
             className={cn(
-              "-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm transition-colors",
+              "shrink-0 border-b-2 px-3 py-2.5 text-sm transition-colors",
               tab === x ? "border-primary font-medium" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
@@ -283,10 +285,22 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
       </div>
     );
   }
-  const parsed = listTasksQuery.safeParse({ ...raw, scope: "all", project: project.key });
+  const hierarchy = raw.hierarchy === "1";
+  const listRaw = { ...raw, scope: "all", project: project.key, ...(hierarchy ? { pageSize: "200" } : {}) };
+  const parsed = listTasksQuery.safeParse(listRaw);
   const query = parsed.success ? parsed.data : listTasksQuery.parse({ scope: "all", project: project.key });
-  const result = await listTasks(actor, query);
-  const filtered = ["q", "status", "type", "priority", "assignee", "due"].some((k) => raw[k]) || (raw.state && raw.state !== "open");
+  const [fullResult, customFields] = await Promise.all([
+    listTasks(actor, { ...query, page: 1 }, { unpaginated: true }),
+    customFieldsForProject(actor, project.id),
+  ]);
+  const headerFilters = parseHeaderFilters(raw.hf, customFields);
+  const matching = fullResult.items.filter((task) => matchesHeaders(task, headerFilters, customFields));
+  const headerFacets = buildHeaderFacets(fullResult.items, headerFilters, customFields);
+  const pageSize = Math.min(Math.max(query.pageSize ?? 50, 1), 200);
+  const page = Math.min(Math.max(query.page ?? 1, 1), Math.max(1, Math.ceil(matching.length / pageSize)));
+  const result = { items: matching.slice((page - 1) * pageSize, page * pageSize), total: matching.length, page, pageSize };
+  const hasHeaderFilters = Object.keys(headerFilters).length > 0;
+  const filtered = hasHeaderFilters || ["q", "status", "type", "priority", "assignee", "due", "followUp"].some((k) => raw[k]) || (raw.state && raw.state !== "open");
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start">
@@ -295,7 +309,7 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
           <TaskFilters scope="all" lockedProject />
         </div>
       </div>
-      <TaskTable tasks={result.items} total={result.total} page={result.page} pageSize={result.pageSize} scope="all" filtered={!!filtered} showProject={false} />
+      <ProjectTaskTable tasks={result.items} total={result.total} page={result.page} pageSize={result.pageSize} filtered={!!filtered} projectKey={project.key} hierarchy={hierarchy} customFields={customFields} headerFilters={headerFilters} headerFacets={headerFacets} hasHeaderFilters={hasHeaderFilters} />
     </div>
   );
 }

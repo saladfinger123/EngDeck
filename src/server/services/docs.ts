@@ -285,6 +285,7 @@ export async function createDoc(actor: Actor, input: z.infer<typeof createDocInp
 export const updateDocInput = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   content: tiptapDoc.nullish(),
+  expectedUpdatedAt: z.iso.datetime().optional(),
   parentId: z.number().int().positive().nullable().optional(),
   sortOrder: z.number().int().optional(),
 });
@@ -295,6 +296,9 @@ const EDIT_SESSION_MS = 10 * 60_000;
 export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof updateDocInput>) {
   const before = await loadVisible(actor, id);
   if (!(await canEditDoc(actor, before))) throw forbidden("You cannot edit this document");
+  if (input.expectedUpdatedAt && before.updatedAt.toISOString() !== input.expectedUpdatedAt) {
+    throw new ApiError("conflict", "This document has changed. Reload it and try again.");
+  }
   const patch: Partial<typeof D.$inferInsert> = { updatedById: actor.user.id };
   if (input.title !== undefined) patch.title = input.title;
   if (input.content !== undefined) {
@@ -318,7 +322,13 @@ export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof 
   if (patch.content !== undefined) changes.push({ field: "content", from: null, to: null });
 
   await db.transaction(async (tx) => {
-    await tx.update(D).set(patch).where(eq(D.id, id));
+    const updated = await tx.update(D).set(patch).where(and(
+      eq(D.id, id),
+      input.expectedUpdatedAt
+        ? sql`date_trunc('milliseconds', ${D.updatedAt}) = ${input.expectedUpdatedAt}::timestamptz`
+        : undefined,
+    )).returning({ id: D.id });
+    if (!updated.length) throw new ApiError("conflict", "This document has changed. Reload it and try again.");
     if (!changes.length) return;
     const [recent] = await tx
       .select({ id: schema.changeLogs.id })

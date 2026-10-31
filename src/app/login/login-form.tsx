@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +26,7 @@ export function LoginForm({ next }: { next?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [passwordVisible, setPasswordVisible] = useState(false);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -49,31 +50,30 @@ export function LoginForm({ next }: { next?: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="space-y-2">
-        <Label htmlFor="username">{t("username")}</Label>
-        <Input id="username" name="username" autoComplete="username" autoFocus className="h-10" aria-invalid={!!error} />
+    <form onSubmit={onSubmit} className="space-y-5" noValidate aria-busy={pending}>
+      <div className="space-y-2.5">
+        <Label htmlFor="username" className="text-sm font-medium">{t("username")}</Label>
+        <Input id="username" name="username" autoComplete="username" disabled={pending} className="h-12 rounded-xl border-border/80 bg-card/70 px-4 text-base shadow-none sm:text-sm" aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="password">{t("password")}</Label>
-        <Input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          className="h-10"
-          aria-invalid={!!error}
-        />
+      <div className="space-y-2.5">
+        <Label htmlFor="password" className="text-sm font-medium">{t("password")}</Label>
+        <div className="relative">
+          <Input id="password" name="password" type={passwordVisible ? "text" : "password"} autoComplete="current-password" disabled={pending} className="h-12 rounded-xl border-border/80 bg-card/70 px-4 pr-12 text-base shadow-none sm:text-sm" aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
+          <button type="button" aria-label={t(passwordVisible ? "hidePassword" : "showPassword")} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((value) => !value)} disabled={pending} className="absolute inset-y-0 right-1 flex min-w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+            {passwordVisible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+          </button>
+        </div>
       </div>
       {error && (
-        <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          <AlertCircle className="size-4 shrink-0" />
+        <p id="login-error" role="alert" className="flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive/8 px-3.5 py-3 text-sm leading-6 text-destructive">
+          <AlertCircle className="mt-1 size-4 shrink-0" aria-hidden />
           {error}
         </p>
       )}
-      <Button type="submit" className="h-10 w-full" disabled={pending}>
-        {pending && <Loader2 className="animate-spin" />}
-        {pending ? t("signingIn") : t("signIn")}
+      <Button type="submit" className="mt-2 h-12 w-full rounded-xl text-sm font-semibold shadow-[0_8px_24px_-14px_rgba(0,0,0,0.45)]" disabled={pending}>
+        {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+        <span>{pending ? t("signingIn") : t("signIn")}</span>
+        {!pending && <ArrowRight className="ml-auto size-4" aria-hidden />}
       </Button>
     </form>
   );

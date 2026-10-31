@@ -52,7 +52,10 @@
     "activity": "动态",
     "inbox": "消息",
     "apiKeys": "API 密钥",
-    "webhooks": "Webhook"
+    "webhooks": "Webhook",
+    "navigation": "主导航",
+    "collapseSidebar": "收起侧边栏",
+    "expandSidebar": "展开侧边栏"
   },
   "topbar": {
     "search": "搜索任务、项目和文档…",
@@ -83,10 +86,12 @@
     "invalid": "用户名或密码错误",
     "deactivated": "该账号已被停用，请联系管理员。",
     "required": "请输入用户名和密码",
-    "defaultHint": "首次使用？默认管理员账号为 {username} / {password}，登录后请及时修改密码。",
+    "showPassword": "显示密码",
+    "hidePassword": "隐藏密码",
+    "accessNote": "仅供已获授权的团队成员使用。",
     "heroTitle": "团队的工作，安放在一个从容的地方。",
-    "heroBody": "可自托管的项目管理与知识库——任务归属清晰、支持审核，并完整记录每一次变更。",
-    "feature1": "KEY-N 任务编号、审核人与截止日期",
+    "heroBody": "可自托管的项目管理与知识库——任务归属清晰、支持确认，并完整记录每一次变更。",
+    "feature1": "KEY-N 任务编号、确认人与截止日期",
     "feature2": "逐字段记录每一次变更",
     "feature3": "使用 Docker 部署在你自己的服务器上"
   },
@@ -94,19 +99,19 @@
     "greetingMorning": "早上好，{name}",
     "greetingAfternoon": "下午好，{name}",
     "greetingEvening": "晚上好，{name}",
-    "summary": "你有 {open, plural, =0 {0 个待办任务} other {# 个待办任务}}，{review, plural, =0 {没有需要审核的任务} other {# 个任务等待审核}}。",
+    "summary": "你有 {open, plural, =0 {0 个待办任务} other {# 个待办任务}}，{review, plural, =0 {没有待确认的任务} other {# 个任务等待确认}}。",
     "assigned": "我负责的",
-    "reviewing": "我审核的",
+    "reviewing": "我负责确认的",
     "created": "我创建的",
     "overdue": "已逾期",
     "dueSoon": "7 天内到期",
-    "pendingReview": "待审核",
+    "pendingReview": "待确认",
     "inProgress": "进行中",
     "doneThisWeek": "本周完成",
     "upcoming": "我的近期任务",
     "upcomingEmpty": "暂无安排。分配给你且设置了截止日期的任务会显示在这里。",
-    "reviewQueue": "等待我审核",
-    "reviewEmpty": "全部处理完毕——没有等待你审核的任务。",
+    "reviewQueue": "等待我确认",
+    "reviewEmpty": "全部处理完毕——没有等待你确认的任务。",
     "recentProjects": "近期项目",
     "projectsEmpty": "你还没有加入任何进行中的项目。",
     "activity": "最新动态",
@@ -119,15 +124,18 @@
   "status": {
     "todo": "待处理",
     "in_progress": "进行中",
-    "in_review": "待审核",
+    "in_review": "待确认",
     "done": "已完成",
     "cancelled": "已取消"
   },
   "type": {
-    "task": "任务",
-    "feature": "需求",
-    "bug": "缺陷",
-    "improvement": "优化"
+    "coordination": "协调事项",
+    "technical_issue": "技术问题",
+    "site_issue": "现场问题",
+    "procurement_vendor": "采购/供应商事项",
+    "decision": "待决策",
+    "meeting_action": "会议行动项",
+    "other": "其他"
   },
   "priority": {
     "urgent": "紧急",
@@ -141,7 +149,7 @@
     "scope": {
       "assigned": "我负责的",
       "created": "我创建的",
-      "reviewing": "我审核的",
+      "reviewing": "我负责确认的",
       "all": "全部任务"
     },
     "searchPlaceholder": "按标题或编号搜索，例如 PJ-12",
@@ -170,7 +178,13 @@
       "sortCreated": "最新创建",
       "sortDue": "截止日期",
       "sortPriority": "优先级",
-      "sortKey": "编号"
+      "sortKey": "编号",
+      "followUpOverdue": "跟进已逾期",
+      "followUpToday": "今天跟进",
+      "followUpWeek": "7 天内跟进",
+      "followUpNone": "未设置跟进日期",
+      "anyFollowUp": "跟进日期",
+      "sortFollowUp": "按下次跟进排序"
     },
     "columns": {
       "key": "编号",
@@ -180,13 +194,14 @@
       "assignee": "负责人",
       "due": "截止",
       "project": "项目",
-      "updated": "更新时间"
+      "updated": "更新时间",
+      "followUp": "下次跟进"
     },
     "count": "{count, plural, =0 {暂无任务} other {共 # 个任务}}",
     "empty": {
       "assigned": "没有分配给你的任务。享受片刻清闲，或者认领一个吧。",
       "created": "你还没有创建过任务。",
-      "reviewing": "没有等待你审核的任务。",
+      "reviewing": "没有等待你确认的任务。",
       "all": "还没有任务，创建第一个开始吧。",
       "filtered": "没有符合筛选条件的任务。"
     },
@@ -211,7 +226,7 @@
       "type": "类型",
       "priority": "优先级",
       "assignee": "负责人",
-      "reviewer": "审核人",
+      "reviewer": "确认人",
       "creator": "创建人",
       "milestone": "里程碑",
       "startDate": "开始日期",
@@ -219,7 +234,12 @@
       "estimate": "预估工时（小时）",
       "created": "创建时间",
       "updated": "更新时间",
-      "completed": "完成时间"
+      "completed": "完成时间",
+      "waitingSince": "开始等待日期",
+      "nextFollowUpDate": "下次跟进日期",
+      "nextAction": "下一步行动",
+      "waitingOn": "等待对象",
+      "completionCriteria": "完成标准"
     },
     "detail": {
       "details": "详细信息",
@@ -244,6 +264,69 @@
       "noLinkedDocs": "暂无关联文档。",
       "searchDocs": "搜索文档…",
       "createDoc": "新建页面"
+    },
+    "waitingDays": "已等待 {days} 天",
+    "followUpOverdue": "跟进已逾期",
+    "followUpToday": "今天跟进",
+    "moreFields": "更多字段",
+    "timeSection": "工时",
+    "plan": {
+      "title": "执行计划",
+      "empty": "未设置",
+      "latestProgress": "最新进展",
+      "criteriaHint": "描述用于确认任务完成的证据或条件。"
+    },
+    "followUps": {
+      "title": "跟进记录",
+      "new": "记录一次跟进",
+      "summary": "更新摘要",
+      "detail": "详情",
+      "nextAction": "下一步行动",
+      "waitingOn": "等待对象",
+      "nextDate": "下次跟进日期",
+      "submit": "添加跟进",
+      "empty": "暂无跟进记录。"
+    },
+    "closures": {
+      "title": "关闭记录",
+      "done": "已完成",
+      "cancelled": "已取消",
+      "empty": "暂无关闭记录。",
+      "doneTitle": "记录完成结果",
+      "cancelTitle": "记录取消原因",
+      "description": "总结结果并关联支持证据。",
+      "result": "结果",
+      "linkedEvidence": "关联项目文档",
+      "attachmentsEvidence": "关联任务附件",
+      "urlEvidence": "证据链接",
+      "evidenceItem": "{kind} #{id}",
+      "submit": "保存关闭记录"
+    },
+    "table": {
+      "columns": "显示字段",
+      "columnWidths": "列宽",
+      "columnWidthHint": "拖动表头右边缘调整列宽；也可用左右方向键微调。",
+      "resizeColumn": "调整{column}列宽",
+      "resetWidths": "重置列宽",
+      "filterColumn": "筛选{column}",
+      "clearFilter": "清除",
+      "searchOptions": "搜索选项",
+      "noOptions": "没有匹配的选项",
+      "emptyValue": "未填写",
+      "columnWidthStorageError": "无法保存列宽设置，本次调整只在当前页面有效。",
+      "reset": "重置",
+      "hierarchy": "父子层级",
+      "expandAll": "展开全部",
+      "collapseAll": "收起全部",
+      "parent": "父任务",
+      "parentOf": "父任务：{key}",
+      "toggleChildren": "展开或收起 {title} 的子任务",
+      "pageHint": "当前页按层级排列；跨页父任务会标明编号。",
+      "preview": "任务预览",
+      "openFull": "展开任务",
+      "returnToView": "返回上一视图",
+      "viewStateError": "无法保存或恢复上一视图。",
+      "storageError": "无法保存字段显示偏好。"
     }
   },
   "comments": {
@@ -284,7 +367,7 @@
       "type": "类型",
       "priority": "优先级",
       "assignee": "负责人",
-      "reviewer": "审核人",
+      "reviewer": "确认人",
       "milestone": "里程碑",
       "parent": "父任务",
       "startDate": "开始日期",
@@ -419,7 +502,8 @@
     "unscheduledTitle": "未排期",
     "blocked": "被 {count} 个未完成任务阻塞",
     "subtasks": "子任务 {done}/{total}",
-    "logged": "已记录 {hours} 小时"
+    "logged": "已记录 {hours} 小时",
+    "switcherLabel": "任务视图"
   },
   "board": {
     "emptyColumn": "拖动任务到这里",
@@ -572,11 +656,11 @@
     "keyHint": "供 API 使用。留空则根据名称生成，创建后不可修改。",
     "color": "颜色",
     "category": "分类",
-    "categoryHint": "分类决定任务属于未完成、审核中还是已关闭。",
+    "categoryHint": "分类决定任务属于未完成、待确认还是已关闭。",
     "categories": {
       "todo": "待处理",
       "in_progress": "进行中",
-      "review": "审核",
+      "review": "待确认",
       "done": "已完成",
       "cancelled": "已取消"
     },
@@ -807,7 +891,14 @@
       "noSpace": "你没有在任何空间创建页面的权限。"
     },
     "notFoundTitle": "页面不存在",
-    "notFoundBody": "页面可能已被删除，或你没有访问权限。"
+    "notFoundBody": "页面可能已被删除，或你没有访问权限。",
+    "draftRecoveryTitle": "恢复未保存的页面修改？",
+    "draftRecoveryBody": "此标签页保存了该页面尚未提交的修改。你可以恢复或放弃草稿。",
+    "draftRecoveryChanged": "从开始编辑草稿后，服务器上的页面已发生变化。保存恢复的草稿可能覆盖较新的修改。",
+    "draftViewLatest": "在新标签页查看最新页面。",
+    "draftRestore": "恢复草稿",
+    "draftDiscard": "放弃草稿",
+    "draftUnavailable": "此标签页无法保存恢复草稿。离开页面前请先保存修改。"
   },
   "handoffs": {
     "title": "交接单",
@@ -889,7 +980,7 @@
     "loadMore": "加载更多",
     "types": {
       "task_assigned": "把 {key} 指派给了你",
-      "task_review": "请你审核 {key}",
+      "task_review": "请你确认 {key}",
       "task_commented": "评论了 {key}",
       "handoff_received": "把 {key} 交接给了你",
       "handoff_accepted": "接收了你发起的 {key} 交接",
@@ -921,7 +1012,11 @@
     "seeAll": "查看 “{q}” 的全部结果",
     "jumpTo": "跳转到 {key}",
     "moreTasks": "查看全部 {count} 个匹配任务",
-    "navigate": "导航"
+    "navigate": "导航",
+    "loadFailed": "搜索未能加载。请检查网络连接后重试。",
+    "sessionExpired": "登录已过期。请重新登录后搜索。",
+    "retry": "重试搜索",
+    "signIn": "登录"
   },
   "apiKeys": {
     "title": "API 密钥",
@@ -978,6 +1073,10 @@
     "transport": "Streamable HTTP · 请求头 Authorization: Bearer YOUR_API_KEY",
     "keyPlaceholder": "YOUR_API_KEY",
     "usingNewKey": "下面的配置已填入你刚创建的密钥。",
+    "copyAgentPrompt": "复制 Agent 连接提示词",
+    "agentPromptWithKey": "提示词包含刚创建的密钥，请只粘贴到你信任的 Agent。",
+    "agentPromptWithoutKey": "现有密钥无法再次显示；复制后需通过安全方式提供密钥。",
+    "agentPrompt": "请在你当前的 Agent 客户端接入 Vertex MCP。服务地址：{endpoint}。传输方式：Streamable HTTP。认证请求头：Authorization: Bearer {key}。\n\n先检查当前客户端支持的 MCP 配置方式和已有配置。保留其他 MCP 连接；修改配置文件前先备份，并只添加或更新名为 vertex 的连接。妥善保存密钥，不要在回复、日志或代码提交中显示它。如果密钥是 YOUR_API_KEY 占位符，请让我通过安全方式提供实际密钥，不要猜测。\n\n配置完成后，在当前 Agent 客户端实际调用 Vertex 的 whoami 和 list_projects 两个只读工具，分别报告连接、认证和工具调用结果。若客户端需要重启或刷新，请完成后再验证。不要修改 Vertex 数据。",
     "cursorHint": "添加到 ~/.cursor/mcp.json（或项目内的 .cursor/mcp.json）：",
     "claudeCodeHint": "在终端运行：",
     "claudeDesktopHint": "Claude Desktop 只能启动本地服务，请使用自带的 stdio 桥接。添加到 claude_desktop_config.json：",
