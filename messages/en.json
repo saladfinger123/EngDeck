@@ -52,7 +52,10 @@
     "activity": "Activity",
     "inbox": "Inbox",
     "apiKeys": "API keys",
-    "webhooks": "Webhooks"
+    "webhooks": "Webhooks",
+    "navigation": "Main navigation",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar"
   },
   "topbar": {
     "search": "Search tasks, projects and docs…",
@@ -83,10 +86,12 @@
     "invalid": "Invalid username or password",
     "deactivated": "This account has been deactivated. Contact your administrator.",
     "required": "Enter your username and password",
-    "defaultHint": "First time here? The default administrator is {username} / {password}. Change the password after signing in.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "accessNote": "For authorized team members only.",
     "heroTitle": "Your team's work, in one calm place.",
-    "heroBody": "Self-hosted project management and knowledge base — tasks with clear ownership, reviews and a full change history.",
-    "feature1": "Tasks with KEY-N numbering, reviewers and due dates",
+    "heroBody": "Self-hosted project management and knowledge base — tasks with clear ownership, confirmations and a full change history.",
+    "feature1": "Tasks with KEY-N numbering, confirmers and due dates",
     "feature2": "Every change recorded, field by field",
     "feature3": "Runs on your own server with Docker"
   },
@@ -94,19 +99,19 @@
     "greetingMorning": "Good morning, {name}",
     "greetingAfternoon": "Good afternoon, {name}",
     "greetingEvening": "Good evening, {name}",
-    "summary": "You have {open, plural, =0 {no open tasks} one {# open task} other {# open tasks}} and {review, plural, =0 {nothing to review} one {# task to review} other {# tasks to review}}.",
+    "summary": "You have {open, plural, =0 {no open tasks} one {# open task} other {# open tasks}} and {review, plural, =0 {nothing awaiting confirmation} one {# task awaiting confirmation} other {# tasks awaiting confirmation}}.",
     "assigned": "Assigned to me",
-    "reviewing": "I'm reviewing",
+    "reviewing": "Confirming",
     "created": "Created by me",
     "overdue": "Overdue",
     "dueSoon": "Due in 7 days",
-    "pendingReview": "Pending review",
+    "pendingReview": "Awaiting confirmation",
     "inProgress": "In progress",
     "doneThisWeek": "Done this week",
     "upcoming": "My upcoming tasks",
     "upcomingEmpty": "Nothing scheduled. Tasks with a due date assigned to you will appear here.",
-    "reviewQueue": "Waiting for your review",
-    "reviewEmpty": "You're all caught up — no tasks are waiting for your review.",
+    "reviewQueue": "Waiting for your confirmation",
+    "reviewEmpty": "You're all caught up — no tasks are waiting for your confirmation.",
     "recentProjects": "Recent projects",
     "projectsEmpty": "You're not a member of any active project yet.",
     "activity": "Recent activity",
@@ -119,15 +124,18 @@
   "status": {
     "todo": "To do",
     "in_progress": "In progress",
-    "in_review": "In review",
+    "in_review": "Awaiting confirmation",
     "done": "Done",
     "cancelled": "Cancelled"
   },
   "type": {
-    "task": "Task",
-    "feature": "Feature",
-    "bug": "Bug",
-    "improvement": "Improvement"
+    "coordination": "Coordination",
+    "technical_issue": "Technical issue",
+    "site_issue": "Site issue",
+    "procurement_vendor": "Procurement/vendor",
+    "decision": "Decision",
+    "meeting_action": "Meeting action",
+    "other": "Other"
   },
   "priority": {
     "urgent": "Urgent",
@@ -141,7 +149,7 @@
     "scope": {
       "assigned": "Assigned to me",
       "created": "Created by me",
-      "reviewing": "Reviewing",
+      "reviewing": "Confirming",
       "all": "All tasks"
     },
     "searchPlaceholder": "Search by title or key, e.g. PJ-12",
@@ -170,7 +178,13 @@
       "sortCreated": "Newest",
       "sortDue": "Due date",
       "sortPriority": "Priority",
-      "sortKey": "Key"
+      "sortKey": "Key",
+      "followUpOverdue": "Follow-up overdue",
+      "followUpToday": "Follow up today",
+      "followUpWeek": "Follow up within 7 days",
+      "followUpNone": "No follow-up date",
+      "anyFollowUp": "Follow-up date",
+      "sortFollowUp": "Next follow-up"
     },
     "columns": {
       "key": "Key",
@@ -180,13 +194,14 @@
       "assignee": "Assignee",
       "due": "Due",
       "project": "Project",
-      "updated": "Updated"
+      "updated": "Updated",
+      "followUp": "Next follow-up"
     },
     "count": "{count, plural, =0 {No tasks} one {# task} other {# tasks}}",
     "empty": {
       "assigned": "Nothing assigned to you. Enjoy the calm, or pick something up.",
       "created": "You haven't created any tasks yet.",
-      "reviewing": "No tasks are waiting for your review.",
+      "reviewing": "No tasks are waiting for your confirmation.",
       "all": "No tasks yet. Create the first one to get started.",
       "filtered": "No tasks match these filters."
     },
@@ -211,7 +226,7 @@
       "type": "Type",
       "priority": "Priority",
       "assignee": "Assignee",
-      "reviewer": "Reviewer",
+      "reviewer": "Confirmer",
       "creator": "Created by",
       "milestone": "Milestone",
       "startDate": "Start date",
@@ -219,7 +234,12 @@
       "estimate": "Estimate (hours)",
       "created": "Created",
       "updated": "Updated",
-      "completed": "Completed"
+      "completed": "Completed",
+      "waitingSince": "Waiting since",
+      "nextFollowUpDate": "Next follow-up date",
+      "nextAction": "Next action",
+      "waitingOn": "Waiting on",
+      "completionCriteria": "Completion criteria"
     },
     "detail": {
       "details": "Details",
@@ -244,6 +264,69 @@
       "noLinkedDocs": "No linked docs.",
       "searchDocs": "Search docs…",
       "createDoc": "New page"
+    },
+    "waitingDays": "Waiting {days} days",
+    "followUpOverdue": "Follow-up overdue",
+    "followUpToday": "Follow up today",
+    "moreFields": "More fields",
+    "timeSection": "Time",
+    "plan": {
+      "title": "Execution plan",
+      "empty": "Not set",
+      "latestProgress": "Latest progress",
+      "criteriaHint": "Describe the evidence or condition that confirms completion."
+    },
+    "followUps": {
+      "title": "Follow-ups",
+      "new": "Record a follow-up",
+      "summary": "Update",
+      "detail": "Details",
+      "nextAction": "Next action",
+      "waitingOn": "Waiting on",
+      "nextDate": "Next follow-up date",
+      "submit": "Add follow-up",
+      "empty": "No follow-up updates yet."
+    },
+    "closures": {
+      "title": "Closure history",
+      "done": "Completed",
+      "cancelled": "Cancelled",
+      "empty": "No closure record yet.",
+      "doneTitle": "Record completion",
+      "cancelTitle": "Record cancellation",
+      "description": "Summarize the outcome and link supporting evidence.",
+      "result": "Result",
+      "linkedEvidence": "Link project documents",
+      "attachmentsEvidence": "Link task attachments",
+      "urlEvidence": "Evidence URL",
+      "evidenceItem": "{kind} #{id}",
+      "submit": "Save closure"
+    },
+    "table": {
+      "columns": "Display fields",
+      "columnWidths": "Column widths",
+      "columnWidthHint": "Drag a header edge to resize a column. Use Left and Right arrow keys for fine adjustments.",
+      "resizeColumn": "Resize {column} column",
+      "resetWidths": "Reset column widths",
+      "filterColumn": "Filter {column}",
+      "clearFilter": "Clear",
+      "searchOptions": "Search options",
+      "noOptions": "No matching options",
+      "emptyValue": "Not set",
+      "columnWidthStorageError": "Could not save column widths. Changes will last only on this page.",
+      "reset": "Reset",
+      "hierarchy": "Hierarchy",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "parent": "Parent task",
+      "parentOf": "Parent: {key}",
+      "toggleChildren": "Show or hide subtasks of {title}",
+      "pageHint": "Hierarchy is grouped within this page; parents on another page show their key.",
+      "preview": "Task preview",
+      "openFull": "Open full task",
+      "returnToView": "Back to previous view",
+      "viewStateError": "Could not save or restore the previous view.",
+      "storageError": "Could not save your field display preference."
     }
   },
   "comments": {
@@ -284,7 +367,7 @@
       "type": "type",
       "priority": "priority",
       "assignee": "assignee",
-      "reviewer": "reviewer",
+      "reviewer": "confirmer",
       "milestone": "milestone",
       "parent": "parent task",
       "startDate": "start date",
@@ -419,7 +502,8 @@
     "unscheduledTitle": "Not scheduled",
     "blocked": "{count, plural, one {Blocked by # open task} other {Blocked by # open tasks}}",
     "subtasks": "{done}/{total} subtasks",
-    "logged": "{hours}h logged"
+    "logged": "{hours}h logged",
+    "switcherLabel": "Task views"
   },
   "board": {
     "emptyColumn": "Drop tasks here",
@@ -572,11 +656,11 @@
     "keyHint": "Used by the API. Generated from the name if left empty; cannot be changed later.",
     "color": "Color",
     "category": "Category",
-    "categoryHint": "Categories decide whether a task counts as open, in review or closed.",
+    "categoryHint": "Categories decide whether a task counts as open, awaiting confirmation or closed.",
     "categories": {
       "todo": "To do",
       "in_progress": "In progress",
-      "review": "Review",
+      "review": "Awaiting confirmation",
       "done": "Done",
       "cancelled": "Cancelled"
     },
@@ -807,7 +891,14 @@
       "noSpace": "You don't have permission to create pages in any space."
     },
     "notFoundTitle": "Page not found",
-    "notFoundBody": "It may have been deleted, or you may not have access to it."
+    "notFoundBody": "It may have been deleted, or you may not have access to it.",
+    "draftRecoveryTitle": "Recover unsaved page edits?",
+    "draftRecoveryBody": "This tab has unsaved edits to this page. Restore them or discard the draft.",
+    "draftRecoveryChanged": "This page changed since your draft began. Saving a restored draft could replace newer edits.",
+    "draftViewLatest": "View the latest page in a new tab.",
+    "draftRestore": "Restore draft",
+    "draftDiscard": "Discard draft",
+    "draftUnavailable": "This tab cannot keep a recovery draft. Save your changes before leaving this page."
   },
   "handoffs": {
     "title": "Handover",
@@ -889,7 +980,7 @@
     "loadMore": "Load more",
     "types": {
       "task_assigned": "assigned {key} to you",
-      "task_review": "asked you to review {key}",
+      "task_review": "asked you to confirm {key}",
       "task_commented": "commented on {key}",
       "handoff_received": "handed {key} over to you",
       "handoff_accepted": "accepted your handover of {key}",
@@ -921,7 +1012,11 @@
     "seeAll": "See all results for “{q}”",
     "jumpTo": "Go to {key}",
     "moreTasks": "View all {count} matching tasks",
-    "navigate": "Navigate"
+    "navigate": "Navigate",
+    "loadFailed": "Search could not load. Check your connection and try again.",
+    "sessionExpired": "Your session has expired. Sign in to search again.",
+    "retry": "Retry search",
+    "signIn": "Sign in"
   },
   "apiKeys": {
     "title": "API keys",
@@ -978,6 +1073,10 @@
     "transport": "Streamable HTTP · header Authorization: Bearer YOUR_API_KEY",
     "keyPlaceholder": "YOUR_API_KEY",
     "usingNewKey": "Snippets below include the key you just created.",
+    "copyAgentPrompt": "Copy agent connection prompt",
+    "agentPromptWithKey": "This prompt includes your new key. Paste it only into an agent you trust.",
+    "agentPromptWithoutKey": "Existing keys cannot be shown again. Provide the key through a secure channel after copying.",
+    "agentPrompt": "Connect Vertex MCP in your current agent client. Endpoint: {endpoint}. Transport: Streamable HTTP. Authentication header: Authorization: Bearer {key}.\n\nCheck the client's supported MCP configuration and existing entries first. Preserve other MCP connections; back up any config file before editing it, and only add or update the connection named vertex. Store the key securely and never print it in your reply, logs, or commits. If the key is the YOUR_API_KEY placeholder, ask me to provide the real key securely; do not guess it.\n\nAfter setup, actually call the read-only Vertex tools whoami and list_projects from this agent client. Report connection, authentication, and tool-call results separately. Restart or refresh the client first if required. Do not change any Vertex data.",
     "cursorHint": "Add to ~/.cursor/mcp.json (or .cursor/mcp.json in a project).",
     "claudeCodeHint": "Run in a terminal:",
     "claudeDesktopHint": "Claude Desktop only launches local servers, so use the bundled stdio bridge. Add to claude_desktop_config.json:",

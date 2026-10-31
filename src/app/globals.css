@@ -294,3 +294,25 @@
     transform: none;
   }
 }
+
+/* One continuous, theme-aware surface for both halves of the sign-in page. */
+.login-scene {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--background);
+  background-image:
+    radial-gradient(ellipse 72% 72% at 18% 18%, color-mix(in oklch, var(--primary) 12%, transparent), transparent 78%),
+    radial-gradient(ellipse 52% 75% at 94% 82%, color-mix(in oklch, var(--course) 6%, transparent), transparent 78%),
+    linear-gradient(110deg, color-mix(in oklch, var(--background) 97%, var(--primary)), var(--background) 58%, color-mix(in oklch, var(--background) 98%, var(--course)));
+}
+
+.login-scene-accent {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: clamp(8rem, 14vw, 14rem);
+  height: 3px;
+  pointer-events: none;
+  background: var(--ribbon);
+  opacity: 0.75;
+}

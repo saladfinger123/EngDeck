@@ -28,6 +28,7 @@ export const userRole = pgEnum("user_role", ["super_admin", "employee"]);
 export const projectStatus = pgEnum("project_status", ["active", "archived"]);
 export const projectMemberRole = pgEnum("project_member_role", ["owner", "admin", "member", "viewer"]);
 export const statusCategory = pgEnum("status_category", ["todo", "in_progress", "review", "done", "cancelled"]);
+export const closureCategory = pgEnum("closure_category", ["done", "cancelled"]);
 export const milestoneStatus = pgEnum("milestone_status", ["open", "closed"]);
 export const dependencyType = pgEnum("dependency_type", ["blocks", "relates"]);
 export const entityType = pgEnum("entity_type", [
@@ -249,6 +250,13 @@ export const tasks = pgTable(
     parentId: integer("parent_id"),
     startDate: date("start_date"),
     dueDate: date("due_date"),
+    waitingSince: date("waiting_since"),
+    nextFollowUpDate: date("next_follow_up_date"),
+    nextAction: varchar("next_action", { length: 500 }),
+    waitingOn: varchar("waiting_on", { length: 200 }),
+    completionCriteria: text("completion_criteria"),
+    latestProgressSummary: varchar("latest_progress_summary", { length: 500 }),
+    latestProgressAt: timestamp("latest_progress_at", { withTimezone: true }),
     estimateHours: numeric("estimate_hours", { precision: 8, scale: 2 }),
     sortOrder: integer("sort_order").notNull().default(0),
     customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
@@ -263,6 +271,7 @@ export const tasks = pgTable(
     index("tasks_creator_idx").on(t.creatorId),
     index("tasks_status_idx").on(t.statusId),
     index("tasks_due_idx").on(t.dueDate),
+    index("tasks_next_follow_up_idx").on(t.nextFollowUpDate),
     index("tasks_parent_idx").on(t.parentId),
   ],
 );
@@ -322,6 +331,42 @@ export const comments = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("comments_task_idx").on(t.taskId)],
+);
+
+/** Append-only follow-up history. The latest summary is copied to tasks in the same transaction for lists. */
+export const taskFollowUps = pgTable(
+  "task_follow_ups",
+  {
+    id: serial("id").primaryKey(),
+    taskId: integer("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
+    summary: varchar("summary", { length: 500 }).notNull(),
+    detail: text("detail"),
+    viaAgent: boolean("via_agent").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("task_follow_ups_task_created_idx").on(t.taskId, t.createdAt, t.id)],
+);
+
+export type ClosureEvidence =
+  | { kind: "doc"; id: number; label: string }
+  | { kind: "attachment"; id: number; label: string }
+  | { kind: "url"; url: string; label: string };
+
+/** One immutable result per transition into a closed status. */
+export const taskClosures = pgTable(
+  "task_closures",
+  {
+    id: serial("id").primaryKey(),
+    taskId: integer("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    actorId: integer("actor_id").references(() => users.id, { onDelete: "set null" }),
+    category: closureCategory("category").notNull(),
+    result: text("result").notNull(),
+    evidence: jsonb("evidence").$type<ClosureEvidence[]>().notNull().default([]),
+    viaAgent: boolean("via_agent").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("task_closures_task_created_idx").on(t.taskId, t.createdAt, t.id)],
 );
 
 export const workLogs = pgTable(

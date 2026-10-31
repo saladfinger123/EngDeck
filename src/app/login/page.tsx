@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { CheckCircle2 } from "lucide-react";
+import { History, ListTodo, Server } from "lucide-react";
 import { getActor } from "@/server/auth";
 import { LoginForm } from "./login-form";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -16,54 +16,54 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   if (await getActor()) redirect("/");
   const t = await getTranslations("auth");
   const { next } = await searchParams;
+  const features = [
+    { icon: ListTodo, text: t("feature1") },
+    { icon: History, text: t("feature2") },
+    { icon: Server, text: t("feature3") },
+  ];
+
   return (
-    <div className="grid min-h-svh lg:grid-cols-[1.05fr_1fr]">
-      <aside className="vx-atmosphere relative hidden overflow-hidden bg-[oklch(0.2_0.04_255)] text-white lg:flex lg:flex-col lg:justify-between lg:p-12 dark:bg-[oklch(0.14_0.03_255)]">
-        <div className="vx-atmosphere-layer" aria-hidden />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-24 -right-16 size-[28rem] rounded-full opacity-70 blur-3xl"
-          style={{ background: "var(--ribbon)" }}
-        />
-        <Logo className="relative z-10 text-white" markVariant="dark" />
-        <div className="relative z-10 max-w-md space-y-6">
-          <h2 className="font-heading text-3xl leading-tight font-semibold tracking-[-0.03em]">{t("heroTitle")}</h2>
-          <p className="text-base text-white/70">{t("heroBody")}</p>
-          <ul className="space-y-3 text-sm text-white/85">
-            {(["feature1", "feature2", "feature3"] as const).map((k) => (
-              <li key={k} className="flex items-center gap-2.5">
-                <span className="flex size-6 items-center justify-center rounded-md border border-white/15 bg-white/5">
-                  <CheckCircle2 className="size-3.5 text-[oklch(0.82_0.1_205)]" />
-                </span>
-                {t(k)}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <p className="relative z-10 text-xs text-white/40">© Vertex</p>
-      </aside>
-      <main className="vx-atmosphere relative flex flex-col">
-        <div className="vx-atmosphere-layer opacity-60" aria-hidden />
-        <div className="relative z-10 flex items-center justify-between p-4 sm:p-6">
-          <Logo className="lg:invisible" />
-          <div className="flex items-center gap-1">
-            <LocaleSwitcher />
-            <ThemeToggle />
+    <div className="login-scene min-h-svh text-foreground">
+      <div aria-hidden className="login-scene-accent" />
+      <div className="grid min-h-svh w-full lg:grid-cols-[minmax(0,1.08fr)_minmax(440px,0.92fr)]">
+        <aside className="relative hidden min-h-svh flex-col px-10 py-9 lg:flex xl:px-16 xl:py-12">
+          <header className="relative z-10"><Logo className="text-lg" /></header>
+          <div className="relative z-10 flex flex-1 flex-col justify-center py-20">
+            <h2 className="max-w-[17ch] font-heading text-[clamp(2.75rem,3.8vw,4.25rem)] leading-[1.13] font-semibold tracking-[-0.035em] text-balance">{t("heroTitle")}</h2>
+            <p className="mt-7 max-w-[54ch] text-base leading-8 text-muted-foreground">{t("heroBody")}</p>
           </div>
-        </div>
-        <div className="relative z-10 flex flex-1 items-center justify-center px-4 pb-16 sm:px-6">
-          <div className="vx-enter w-full max-w-sm space-y-8">
-            <div className="space-y-2">
-              <h1 className="font-heading text-2xl font-semibold tracking-[-0.03em]">{t("title")}</h1>
-              <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
+          <div className="relative z-10 border-t border-border/70 pt-5">
+            <ul className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between xl:gap-5">
+              {features.map(({ icon: Icon, text }) => (
+                <li key={text} className="flex min-w-0 items-start gap-3 text-sm leading-6 text-muted-foreground">
+                  <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-10 text-xs text-muted-foreground">&copy; Vertex</p>
+          </div>
+        </aside>
+        <main className="relative flex min-h-svh flex-col">
+          <header className="relative z-10 flex items-center justify-between px-5 py-5 sm:px-9 sm:py-7 lg:justify-end lg:px-12">
+            <Logo className="text-lg lg:hidden" />
+            <div className="flex items-center gap-1"><LocaleSwitcher /><ThemeToggle /></div>
+          </header>
+          <div className="relative z-10 flex flex-1 items-center justify-center px-6 py-12 sm:px-9 lg:px-12">
+            <div className="vx-enter w-full max-w-[420px]">
+              <div className="space-y-3">
+                <h1 className="font-heading text-[clamp(2rem,3vw,2.75rem)] leading-tight font-semibold tracking-[-0.035em] text-balance">{t("title")}</h1>
+                <p className="max-w-[42ch] text-sm leading-7 text-muted-foreground">{t("subtitle")}</p>
+              </div>
+              <div className="mt-9"><LoginForm next={typeof next === "string" ? next : undefined} /></div>
+              <p className="mt-8 border-t border-border/70 pt-6 text-xs leading-6 text-muted-foreground">{t("accessNote")}</p>
             </div>
-            <LoginForm next={typeof next === "string" ? next : undefined} />
-            <p className="rounded-lg border border-dashed bg-muted/30 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-              {t("defaultHint", { username: "admin", password: "admin123" })}
-            </p>
           </div>
-        </div>
-      </main>
+          <footer className="relative z-10 px-6 pb-6 text-xs text-muted-foreground sm:px-9 lg:px-12 lg:pb-8">
+            <span className="lg:hidden">&copy; Vertex</span>
+          </footer>
+        </main>
+      </div>
     </div>
   );
 }

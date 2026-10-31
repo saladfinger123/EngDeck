@@ -4,7 +4,8 @@ import { taskActivity } from "../../services/activity";
 import { getTaskMeta } from "../../services/meta";
 import { moveTask } from "../../services/project-views";
 import { ApiError } from "../../errors";
-import { createTask, createTaskInput, deleteTask, getTask, listTasks, listTasksQuery, updateTask, updateTaskInput } from "../../services/tasks";
+import { listTaskClosures } from "../../services/closures";
+import { createTask, createTaskInput, deleteTask, getTask, listTasks, listTasksQuery, updateTask, updateTaskInput, closureInput } from "../../services/tasks";
 import { date, defineTool, ref } from "../define";
 import { compactTask, fullTask, metaId, projectId, userId } from "../resolve";
 
@@ -32,7 +33,7 @@ export const taskTools = [
     name: "search_tasks",
     title: "Search tasks",
     description:
-      "Lists tasks visible to you. Filter by scope (assigned to me / created by me / I review / all), free text or task key, project key, status keys, assignee (username, `me` or `none`), open/closed state and due window. Returns compact rows plus paging info; use get_task for full details.",
+      "Lists tasks visible to you. Filter by scope (assigned to me / created by me / I confirm / all), free text or task key, project key, status keys, assignee (username, `me` or `none`), open/closed state, due window and next follow-up date. Returns compact rows plus paging info; use get_task for full details.",
     input: {
       scope: z.enum(["assigned", "created", "reviewing", "all"]).default("all").describe("Relative to you"),
       query: z.string().optional().describe("Matches title/description, or an exact task key like PJ-12"),
@@ -43,7 +44,8 @@ export const taskTools = [
       assignee: ref.optional().describe("Username, user id, `me`, or `none` for unassigned"),
       state: z.enum(["open", "closed", "all"]).default("open"),
       due: z.enum(["overdue", "week", "none"]).optional().describe("overdue, due within 7 days, or without due date"),
-      sort: z.enum(["updated", "created", "due", "priority", "key"]).default("updated"),
+      followUp: z.enum(["overdue", "today", "week", "none"]).optional().describe("next follow-up date, excluding closed tasks except for none"),
+      sort: z.enum(["updated", "created", "due", "followUp", "priority", "key"]).default("updated"),
       order: z.enum(["asc", "desc"]).optional(),
       page: z.number().int().min(1).default(1),
       pageSize: z.number().int().min(1).max(100).default(25),
@@ -63,6 +65,7 @@ export const taskTools = [
         assignee: assignee === null ? "none" : assignee,
         state: a.state,
         due: a.due,
+        followUp: a.followUp,
         sort: a.sort,
         order: a.order,
         page: a.page,
@@ -76,12 +79,13 @@ export const taskTools = [
   defineTool({
     name: "get_task",
     title: "Get task",
-    description: "Returns full details of a task, including its description, by key (PJ-12) or id.",
+    description: "Returns full task details, latest progress, and closure history by key (PJ-12) or id.",
     input: { task: ref.describe("Task key like PJ-12, or id") },
     readOnly: true,
     run: async (actor, a) => {
       const t = await getTask(actor, a.task);
-      return { ...fullTask(t), canEdit: t.canEdit };
+      const closures = await listTaskClosures(actor, a.task);
+      return { ...fullTask(t), closures, canEdit: t.canEdit };
     },
   }),
 
@@ -89,7 +93,7 @@ export const taskTools = [
     name: "create_task",
     title: "Create task",
     description:
-      "Creates a task in a project. People are given as usernames (or `me`), statuses/types/priorities as keys from list_task_options. Assignee and reviewer must be project members. Returns the created task with its key.",
+      "Creates a task in a project. People are given as usernames (or `me`), statuses/types/priorities as keys from list_task_options. Assignee and optional confirmer (reviewer) must be project members. Returns the created task with its key.",
     input: {
       project: ref.describe("Project key or id"),
       title: z.string().min(1).max(500),
@@ -102,6 +106,12 @@ export const taskTools = [
       parent: ref.optional().describe("Parent task key or id to create a subtask"),
       startDate: date.optional(),
       dueDate: date.optional(),
+      waitingSince: date.optional(),
+      nextFollowUpDate: date.optional(),
+      nextAction: z.string().trim().max(500).nullable().optional(),
+      waitingOn: z.string().trim().max(200).nullable().optional(),
+      completionCriteria: z.string().trim().max(20_000).nullable().optional(),
+      closure: closureInput.optional(),
       estimateHours: z.number().min(0).max(100_000).optional(),
     },
     run: async (actor, a) => {
@@ -118,6 +128,12 @@ export const taskTools = [
         parentId,
         startDate: a.startDate,
         dueDate: a.dueDate,
+        waitingSince: a.waitingSince,
+        nextFollowUpDate: a.nextFollowUpDate,
+        nextAction: a.nextAction,
+        waitingOn: a.waitingOn,
+        completionCriteria: a.completionCriteria,
+        closure: a.closure,
         estimateHours: a.estimateHours,
       });
       return fullTask(await createTask(actor, input));
@@ -140,6 +156,12 @@ export const taskTools = [
       reviewer: nullableRef.optional(),
       startDate: date.nullable().optional(),
       dueDate: date.nullable().optional(),
+      waitingSince: date.nullable().optional(),
+      nextFollowUpDate: date.nullable().optional(),
+      nextAction: z.string().trim().max(500).nullable().optional(),
+      waitingOn: z.string().trim().max(200).nullable().optional(),
+      completionCriteria: z.string().trim().max(20_000).nullable().optional(),
+      closure: closureInput.optional(),
       estimateHours: z.number().min(0).max(100_000).nullable().optional(),
     },
     run: async (actor, a) => {
@@ -153,6 +175,12 @@ export const taskTools = [
         reviewerId: await userId(actor, a.reviewer),
         startDate: a.startDate,
         dueDate: a.dueDate,
+        waitingSince: a.waitingSince,
+        nextFollowUpDate: a.nextFollowUpDate,
+        nextAction: a.nextAction,
+        waitingOn: a.waitingOn,
+        completionCriteria: a.completionCriteria,
+        closure: a.closure,
         estimateHours: a.estimateHours,
       });
       return fullTask(await updateTask(actor, a.task, input));
@@ -173,6 +201,7 @@ export const taskTools = [
         .max(1000)
         .optional()
         .describe("Full ordered list of task ids in the destination column after the move (overrides `before`)"),
+      closure: closureInput.optional().describe("Required result when moving the task into a closed status; evidence is optional"),
     },
     run: async (actor, a) => {
       const statusId = await metaId("statuses", a.status);
@@ -207,7 +236,7 @@ export const taskTools = [
       } else if (!orderedIds.includes(moving.id)) {
         orderedIds = [...orderedIds, moving.id];
       }
-      return fullTask(await moveTask(actor, a.task, { statusId, orderedIds }));
+      return fullTask(await moveTask(actor, a.task, { statusId, orderedIds, closure: a.closure }));
     },
   }),
 

@@ -1,6 +1,6 @@
 # Vertex
 
-Self-hostable project management and knowledge base. Plan projects, track tasks with `KEY-N` numbering, reviewers and due dates, discuss in comments, write docs, and keep a field-by-field change history. The UI ships in Simplified Chinese and English and can be switched at any time. The product name is always **Vertex** (not translated). The wordmark sits beside the official folded-ribbon **V** mark (violet→cyan) on a squircle — dark-background mark in dark theme, light-squircle variant in light theme.
+Self-hostable project management and knowledge base. Plan projects, track tasks with `KEY-N` numbering, optional confirmers, next actions, waiting parties and follow-up dates, record progress separately from discussion, and keep closure results with supporting evidence. The UI ships in Simplified Chinese and English and can be switched at any time. The product name is always **Vertex** (not translated). The wordmark sits beside the official folded-ribbon **V** mark (violet→cyan) on a squircle — dark-background mark in dark theme, light-squircle variant in light theme.
 
 - [Features](#features)
 - [Self-hosting with Docker](#self-hosting-with-docker) · [Backups](#backups)
@@ -16,7 +16,7 @@ Self-hostable project management and knowledge base. Plan projects, track tasks 
 
 - Dashboard: my open tasks, pending reviews, overdue, due in 7 days, done this week, upcoming tasks, review queue, recent projects, recent activity
 - Tasks: scope tabs (assigned / created / reviewing / all), search by title or key, filters (project, status, open/closed, priority, type, assignee, due), sorting, pagination
-- Task detail: inline editing, comments, change log, subtasks, dependencies (blocked by / blocks / relates, with cycle detection), labels, milestone, work log, custom fields, attachments, linked docs and handoffs
+- Task detail: inline editing, next action, waiting party, completion criteria, append-only follow-ups, closure history, comments, change log, subtasks, dependencies (blocked by / blocks / relates, with cycle detection), labels, milestone, work log, custom fields, attachments, linked docs and handoffs
 - Task handoffs: hand a task to a colleague with notes; they accept or reject, and you can withdraw
 
 **Projects**
@@ -181,9 +181,11 @@ Authentication: the session cookie set by `POST /api/v1/auth/login`, or `Authori
 | `GET /me`, `PATCH /me`, `POST /me/password` | Current user, profile + `locale`/`theme`, change password |
 | `GET /dashboard` | Counts, upcoming tasks, review queue, recent projects, activity |
 | `GET /meta` | Statuses, types, priorities |
-| `GET /tasks` | List. Query: `scope=assigned\|created\|reviewing\|all`, `q`, `project` (key or id), `status`, `type`, `priority` (comma-separated ids), `assignee` (id or `none`), `state=open\|closed\|all`, `due=overdue\|week\|none`, `sort=updated\|created\|due\|priority\|key`, `order`, `page`, `pageSize` |
-| `POST /tasks` | Create (`projectId`, `title`, optional `description`, `statusId`, `typeId`, `priorityId`, `assigneeId`, `reviewerId`, `startDate`, `dueDate`, `estimateHours`) |
-| `GET/PATCH/DELETE /tasks/{KEY-N or id}` | Read / update (any subset of fields) / soft-delete |
+| `GET /tasks` | List. Query: `scope=assigned\|created\|reviewing\|all`, `q`, `project` (key or id), `status`, `type`, `priority` (comma-separated ids), `assignee` (id or `none`), `state=open\|closed\|all`, `due=overdue\|week\|none`, `followUp=overdue\|today\|week\|none`, `sort=updated\|created\|due\|followUp\|priority\|key`, `order`, `page`, `pageSize` |
+| `POST /tasks` | Create (`projectId`, `title`, optional `description`, `statusId`, `typeId`, `priorityId`, `assigneeId`, `reviewerId` for an optional confirmer, `startDate`, `dueDate`, `waitingSince`, `nextFollowUpDate`, `nextAction`, `waitingOn`, `completionCriteria`, `estimateHours`) |
+| `GET/PATCH/DELETE /tasks/{KEY-N or id}` | Read / update (any subset of fields) / soft-delete. Reads include `latestProgress` from the newest follow-up record. Entering a done/cancelled status requires `closure: { result, evidence? }` in the same create/update request. Existing closed tasks need no backfill. |
+| `GET/POST /tasks/{task}/follow-ups` | List newest first / append `{ "summary", "detail", "nextAction"?, "waitingOn"?, "nextFollowUpDate"? }`; optional task fields update in the same transaction. Corrections are new records. |
+| `GET /tasks/{task}/closures` | Read closure history, including result, evidence, actor and time. Evidence entries may reference a task-linked document or attachment (`{ "kind": "doc" | "attachment", "id": 7 }`) or an external HTTP(S) URL (`{ "kind": "url", "url": "https://..." }`). |
 | `GET/POST /tasks/{task}/comments` | List / add comments |
 | `PATCH/DELETE /comments/{id}` | Edit / delete own comment |
 | `GET /tasks/{task}/activity` | Change log |
@@ -200,7 +202,7 @@ Authentication: the session cookie set by `POST /api/v1/auth/login`, or `Authori
 | `GET/PUT /tasks/{task}/labels` | Task labels (`{ "labelIds": [...] }`) |
 | `GET/POST /tasks/{task}/subtasks` | Subtasks (POST takes the same body as `POST /tasks`) |
 | `GET/POST /tasks/{task}/dependencies`, `DELETE /tasks/{task}/dependencies/{other}` | Dependencies (`{ "task": "PJ-4", "relation": "blocked_by\|blocks\|relates" }`) |
-| `POST /tasks/{task}/move` | Board move: `{ "statusId", "orderedIds" }` sets the status and the column order |
+| `POST /tasks/{task}/move` | Board move: `{ "statusId", "orderedIds", "closure"? }` sets the status and the column order; entering done/cancelled requires a closure result |
 | `PATCH /tasks/{task}/custom-fields`, `GET /projects/{project}/custom-fields` | Custom field values / definitions that apply to a project |
 | `GET/POST /config/{kind}`, `PATCH/DELETE /config/{kind}/{id}`, `POST /config/{kind}/reorder` | Task configuration; `kind` = `statuses`, `types`, `priorities`, `custom-fields`. Writes require super admin; `DELETE` takes `?replaceWith=` for items in use |
 | `GET/POST /users`, `GET/PATCH /users/{id}`, `POST /users/{id}/reset-password` | Users (writes require super admin) |
@@ -245,7 +247,7 @@ curl -b jar -X PATCH -H 'content-type: application/json' \
 Vertex ships a [Model Context Protocol](https://modelcontextprotocol.io) server inside the app — nothing extra to deploy. Agents can search, create and update tasks, comment, attach files, plan milestones, log hours, read and write knowledge-base docs, hand off tasks, write weekly reports, manage projects and members, and (for administrators) manage users, departments and custom fields. There is no built-in AI assistant; you bring your own agent.
 
 - **Endpoint:** `https://<your-host>/api/mcp` (Streamable HTTP, stateless)
-- **Auth:** `Authorization: Bearer <API key>`. Create a key under **API keys** in the sidebar; it is shown only once. The page also shows ready-to-paste snippets with your host and new key filled in.
+- **Auth:** `Authorization: Bearer <API key>`. Create a key under **API keys** in the sidebar; it is shown only once. The page shows ready-to-paste snippets and a one-click prompt for an agent to configure and verify the connection. A newly created key is included in both; older keys cannot be displayed again.
 - **Permissions:** the agent acts as the key's user — it sees only their projects, viewers stay read-only, and admin-only tools are hidden from non-admin keys. Every change is recorded in the change log and badged *via Agent*. Tip: create a dedicated user (e.g. `bot`) and, as an admin, bind a key to it to keep agent work separate.
 
 **Cursor** — `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a repository):
@@ -290,7 +292,7 @@ The same bridge works for any stdio-only client: `VERTEX_URL=… VERTEX_API_KEY=
 | --- | --- |
 | You | `whoami`, `get_dashboard` (counts, upcoming, review queue) |
 | Projects | `list_projects`, `get_project`, `create_project`, `update_project`, `archive_project` (also restores), `add_project_member`, `remove_project_member`, `get_project_activity` |
-| Tasks | `list_task_options`, `search_tasks` (scope, text/key, project, status, priority, type, assignee, open/closed, due window, sort, paging), `get_task`, `create_task` (incl. subtasks via `parent`), `update_task`, `move_task`, `delete_task`, `get_task_history` |
+| Tasks | `list_task_options`, `search_tasks` (scope, text/key, project, status, priority, type, assignee, open/closed, due window, sort, paging), `get_task`, `create_task` (incl. subtasks via `parent`), `update_task`, `move_task`, `delete_task`, `get_task_history`, `list_task_follow_ups`, `add_task_follow_up`, `list_task_closures` |
 | Subtasks & dependencies | `list_subtasks`, `list_dependencies`, `add_dependency`, `remove_dependency` |
 | Comments & files | `list_comments`, `add_comment`, `list_attachments`, `upload_attachment`, `download_attachment`, `delete_attachment` |
 | Milestones | `list_milestones`, `get_milestone`, `create_milestone`, `update_milestone`, `delete_milestone` |

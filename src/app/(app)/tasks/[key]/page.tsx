@@ -5,6 +5,8 @@ import { taskActivity } from "@/server/services/activity";
 import { listComments } from "@/server/services/comments";
 import { customFieldsForProject } from "@/server/services/custom-fields";
 import { listHandoffs } from "@/server/services/handoffs";
+import { listTaskFollowUps } from "@/server/services/follow-ups";
+import { listTaskClosures } from "@/server/services/closures";
 import { labelsForTasks, listLabels } from "@/server/services/labels";
 import { listMilestones } from "@/server/services/milestones";
 import { getProject, listMembers } from "@/server/services/projects";
@@ -34,6 +36,8 @@ async function load(key: string) {
       parent,
       handoffs,
       linkedDocs,
+      followUps,
+      closures,
     ] = await Promise.all([
       listComments(actor, task.id),
       taskActivity(actor, task.id),
@@ -49,6 +53,8 @@ async function load(key: string) {
       task.parentId ? getTask(actor, task.parentId).catch(() => null) : null,
       listHandoffs(actor, task.id),
       listTaskDocs(actor, task.id),
+      listTaskFollowUps(actor, task.id),
+      listTaskClosures(actor, task.id),
     ]);
     return {
       task,
@@ -57,6 +63,8 @@ async function load(key: string) {
       members,
       handoffs,
       linkedDocs,
+      followUps,
+      closures,
       extras: {
         subtasks,
         dependencies,

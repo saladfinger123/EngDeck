@@ -16,6 +16,8 @@ import {
   LogOut,
   Mail,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Settings,
   SlidersHorizontal,
@@ -43,10 +45,12 @@ import { NewTaskProvider, useNewTask } from "@/components/new-task-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserAvatar } from "@/components/user-avatar";
 import { api } from "@/lib/api-client";
+import { clearUserDocDrafts } from "@/lib/doc-draft";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pathname = usePathname();
   const { me } = useAppData();
   const { theme, setTheme } = useTheme();
@@ -57,6 +61,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setMobileOpen(false);
   }
   useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        setSidebarCollapsed(window.localStorage.getItem(`vertex:sidebar-collapsed:${me.id}`) === "true");
+      } catch {
+        // The sidebar remains usable when browser storage is unavailable.
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [me.id]);
+
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try {
+      window.localStorage.setItem(`vertex:sidebar-collapsed:${me.id}`, String(next));
+    } catch {
+      // Keep the current interaction working even without persistence.
+    }
+  }
+
+  useEffect(() => {
     if (me.theme && me.theme !== theme) setTheme(me.theme);
     // Only sync the profile theme on first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -65,10 +90,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <NewTaskProvider>
       <div className="flex min-h-svh">
-        <aside className="vx-atmosphere sticky top-0 hidden h-svh w-60 shrink-0 border-r border-sidebar-border bg-sidebar lg:block">
+        <aside className={cn("vx-atmosphere sticky top-0 hidden h-svh shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200 lg:block", sidebarCollapsed ? "w-[68px]" : "w-64")}>
           <div className="vx-atmosphere-layer opacity-70" aria-hidden />
           <div className="relative z-10 h-full">
-            <SidebarContent />
+            <SidebarContent collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} />
           </div>
         </aside>
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -91,15 +116,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function NavLink({ href, icon: Icon, label, exact, badge }: { href: string; icon: typeof Users; label: string; exact?: boolean; badge?: number }) {
+function NavLink({ href, icon: Icon, label, exact, badge, collapsed = false }: { href: string; icon: typeof Users; label: string; exact?: boolean; badge?: number; collapsed?: boolean }) {
   const pathname = usePathname();
   const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
   return (
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
+      aria-label={collapsed ? (badge ? `${label} ${badge}` : label) : undefined}
+      title={collapsed ? label : undefined}
       className={cn(
-        "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors",
+        "relative flex h-10 min-w-0 items-center rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        collapsed ? "justify-center px-1" : "gap-2.5 px-2.5",
         active
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
@@ -111,43 +139,53 @@ function NavLink({ href, icon: Icon, label, exact, badge }: { href: string; icon
           className="vx-ribbon absolute inset-y-1.5 left-0 w-0.5 rounded-full"
         />
       )}
-      <Icon className={cn("size-4", active ? "text-course" : "opacity-70")} />
-      <span className="truncate">{label}</span>
-      {!!badge && <CountBadge count={badge} className="ml-auto" />}
+      <Icon aria-hidden className={cn("size-4 shrink-0", active ? "text-course" : "opacity-70")} />
+      {!collapsed && <span className="min-w-0 truncate">{label}</span>}
+      {!!badge && (collapsed
+        ? <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />
+        : <CountBadge count={badge} className="ml-auto shrink-0" />)}
     </Link>
   );
 }
 
-function SidebarContent() {
+function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: boolean; onToggleCollapse?: () => void }) {
   const t = useTranslations();
   const { me, projects } = useAppData();
   const pathname = usePathname();
   const { counts } = useUnread();
   const isAdmin = me.role === "super_admin";
+  const toggleLabel = collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar");
+  const toggle = onToggleCollapse && (
+    <Button variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground hover:text-foreground" onClick={onToggleCollapse} aria-label={toggleLabel} title={toggleLabel}>
+      {collapsed ? <PanelLeftOpen aria-hidden className="size-4" /> : <PanelLeftClose aria-hidden className="size-4" />}
+    </Button>
+  );
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center px-4">
-        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
+    <div className="flex h-full min-w-0 flex-col">
+      <div className={cn("flex h-14 shrink-0 items-center", collapsed ? "justify-center px-2" : "justify-between gap-1 px-3")}>
+        <Link href="/" aria-label={collapsed ? t("common.appName") : undefined} title={collapsed ? t("common.appName") : undefined} className="flex min-w-0 items-center gap-2.5 rounded-md font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <LogoMark />
-          <span className="font-heading text-[0.95rem] tracking-[-0.02em]">{t("common.appName")}</span>
+          {!collapsed && <span className="min-w-0 truncate font-heading text-[0.95rem] tracking-[-0.02em]">{t("common.appName")}</span>}
         </Link>
+        {!collapsed && toggle}
       </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <nav className="space-y-6 px-3 pt-2 pb-4">
+      {collapsed && <div className="flex justify-center pb-2">{toggle}</div>}
+      <ScrollArea className="min-h-0 min-w-0 flex-1">
+        <nav aria-label={t("nav.navigation")} className={cn("min-w-0 space-y-5 pt-2 pb-4", collapsed ? "px-2" : "px-3")}>
           <div className="space-y-0.5">
-            <NavLink href="/" exact icon={LayoutDashboard} label={t("nav.dashboard")} />
-            <NavLink href="/tasks" icon={ListChecks} label={t("nav.tasks")} />
-            <NavLink href="/projects" icon={FolderKanban} label={t("nav.projects")} exact />
-            <NavLink href="/docs" icon={BookOpen} label={t("nav.docs")} />
-            <NavLink href="/activity" icon={Activity} label={t("nav.activity")} />
-            <NavLink href="/inbox" icon={Mail} label={t("nav.inbox")} badge={counts.messages} />
+            <NavLink href="/" exact icon={LayoutDashboard} label={t("nav.dashboard")} collapsed={collapsed} />
+            <NavLink href="/tasks" icon={ListChecks} label={t("nav.tasks")} collapsed={collapsed} />
+            <NavLink href="/projects" icon={FolderKanban} label={t("nav.projects")} exact collapsed={collapsed} />
+            <NavLink href="/docs" icon={BookOpen} label={t("nav.docs")} collapsed={collapsed} />
+            <NavLink href="/activity" icon={Activity} label={t("nav.activity")} collapsed={collapsed} />
+            <NavLink href="/inbox" icon={Mail} label={t("nav.inbox")} badge={counts.messages} collapsed={collapsed} />
           </div>
-          <div className="space-y-1">
-            <p className="px-2.5 text-[0.65rem] font-medium tracking-[0.06em] text-muted-foreground uppercase">{t("nav.recentProjects")}</p>
+          <div className="min-w-0 space-y-1">
+            {collapsed ? <div className="mx-2 border-t border-sidebar-border" aria-hidden /> : <p className="px-2.5 text-[0.65rem] font-medium tracking-[0.06em] text-muted-foreground uppercase">{t("nav.recentProjects")}</p>}
             {projects.length === 0 ? (
-              <p className="px-2.5 py-1 text-xs text-muted-foreground/70">{t("nav.noProjects")}</p>
+              !collapsed && <p className="px-2.5 py-1 text-xs text-muted-foreground/70">{t("nav.noProjects")}</p>
             ) : (
-              <div className="space-y-0.5">
+              <div className="min-w-0 space-y-0.5">
                 {projects.slice(0, 8).map((p) => {
                   const href = `/projects/${p.key}`;
                   const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -155,19 +193,26 @@ function SidebarContent() {
                     <Link
                       key={p.id}
                       href={href}
+                      aria-current={active ? "page" : undefined}
+                      aria-label={collapsed ? p.name : undefined}
+                      title={p.name}
                       className={cn(
-                        "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors",
+                        "relative flex min-h-10 w-full min-w-0 items-center overflow-hidden rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        collapsed ? "justify-center px-1" : "gap-2.5 px-2.5 py-1.5",
                         active
                           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60",
                       )}
                     >
                       {active && <span aria-hidden className="vx-ribbon absolute inset-y-1.5 left-0 w-0.5 rounded-full" />}
-                      <span
-                        className="size-2 shrink-0 rounded-[3px] ring-1 ring-black/10 dark:ring-white/15"
-                        style={{ backgroundColor: p.color ?? "var(--primary)" }}
-                      />
-                      <span className="truncate">{p.name}</span>
+                      {collapsed ? (
+                        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-sidebar-accent/50 text-[0.6rem] font-semibold tracking-tight" style={{ borderColor: p.color ?? "var(--primary)" }}>{p.key.slice(0, 2).toUpperCase()}</span>
+                      ) : (
+                        <>
+                          <span aria-hidden className="size-2 shrink-0 rounded-[3px] ring-1 ring-black/10 dark:ring-white/15" style={{ backgroundColor: p.color ?? "var(--primary)" }} />
+                          <span className="min-w-0 line-clamp-2 break-words leading-4">{p.name}</span>
+                        </>
+                      )}
                     </Link>
                   );
                 })}
@@ -176,20 +221,20 @@ function SidebarContent() {
           </div>
           {isAdmin && (
             <div className="space-y-1">
-              <p className="px-2.5 text-[0.65rem] font-medium tracking-[0.06em] text-muted-foreground uppercase">{t("nav.admin")}</p>
+              {collapsed ? <div className="mx-2 border-t border-sidebar-border" aria-hidden /> : <p className="px-2.5 text-[0.65rem] font-medium tracking-[0.06em] text-muted-foreground uppercase">{t("nav.admin")}</p>}
               <div className="space-y-0.5">
-                <NavLink href="/admin/users" icon={Users} label={t("nav.users")} />
-                <NavLink href="/admin/departments" icon={Building2} label={t("nav.departments")} />
-                <NavLink href="/admin/task-config" icon={SlidersHorizontal} label={t("nav.taskConfig")} />
-                <NavLink href="/admin/webhooks" icon={Webhook} label={t("nav.webhooks")} />
+                <NavLink href="/admin/users" icon={Users} label={t("nav.users")} collapsed={collapsed} />
+                <NavLink href="/admin/departments" icon={Building2} label={t("nav.departments")} collapsed={collapsed} />
+                <NavLink href="/admin/task-config" icon={SlidersHorizontal} label={t("nav.taskConfig")} collapsed={collapsed} />
+                <NavLink href="/admin/webhooks" icon={Webhook} label={t("nav.webhooks")} collapsed={collapsed} />
               </div>
             </div>
           )}
         </nav>
       </ScrollArea>
-      <div className="space-y-0.5 border-t border-sidebar-border p-3">
-        <NavLink href="/api-keys" icon={KeyRound} label={t("nav.apiKeys")} />
-        <NavLink href="/settings" icon={Settings} label={t("nav.settings")} />
+      <div className={cn("space-y-0.5 border-t border-sidebar-border", collapsed ? "p-2" : "p-3")}>
+        <NavLink href="/api-keys" icon={KeyRound} label={t("nav.apiKeys")} collapsed={collapsed} />
+        <NavLink href="/settings" icon={Settings} label={t("nav.settings")} collapsed={collapsed} />
       </div>
     </div>
   );
@@ -224,6 +269,11 @@ function UserMenu() {
   const router = useRouter();
   async function logout() {
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
+    try {
+      clearUserDocDrafts(window.sessionStorage, me.id);
+    } catch {
+      // Storage may be unavailable; signing out must still continue.
+    }
     router.replace("/login");
     router.refresh();
   }
