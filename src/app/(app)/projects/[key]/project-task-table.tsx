@@ -1,0 +1,429 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, MoveHorizontal, Inbox, ListTree, RotateCcw, SearchX } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DueDate } from "@/components/date-label";
+import { EmptyState } from "@/components/empty-state";
+import { PriorityIcon, StatusBadge, TypeIcon } from "@/components/task-badges";
+import { UserAvatar } from "@/components/user-avatar";
+import { useAppData } from "@/components/app-data";
+import type { CustomFieldDef } from "@/server/services/custom-fields";
+import type { TaskDTO } from "@/server/services/tasks";
+import { metaLabel } from "@/lib/labels";
+import { cn } from "@/lib/utils";
+import { useUrlState } from "../../tasks/use-url-state";
+import { ProjectTaskPreview } from "./project-task-preview";
+import { ProjectTaskHeaderMenu } from "./project-task-header-menu";
+import type { HeaderFacets, HeaderFilters } from "./task-header-filters";
+
+const DEFAULT_COLUMNS = ["key", "title", "status", "priority", "assignee", "due", "followUp"];
+const minColumnWidth = (id: string) => id === "title" ? 240 : id === "key" ? 80 : 96;
+const maxColumnWidth = (id: string) => id === "title" ? 960 : 560;
+const defaultColumnWidth = (id: string) => id === "title" ? 400 : id === "key" ? 96 : 140;
+const clampColumnWidth = (id: string, value: number) => Math.max(minColumnWidth(id), Math.min(maxColumnWidth(id), Math.round(value)));
+
+type Props = {
+  tasks: TaskDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+  filtered: boolean;
+  projectKey: string;
+  hierarchy: boolean;
+  customFields: CustomFieldDef[];
+  headerFilters: HeaderFilters;
+  headerFacets: HeaderFacets;
+  hasHeaderFilters: boolean;
+};
+
+type DisplayRow = { task: TaskDTO; depth: number; hasChildren: boolean; parentMissing: boolean };
+
+function arrangeTasks(tasks: TaskDTO[], hierarchy: boolean, collapsed: Set<number>): DisplayRow[] {
+  if (!hierarchy) return tasks.map((task) => ({ task, depth: 0, hasChildren: false, parentMissing: false }));
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const children = new Map<number, TaskDTO[]>();
+  for (const task of tasks) {
+    if (task.parentId != null && byId.has(task.parentId) && task.parentId !== task.id) {
+      const group = children.get(task.parentId) ?? [];
+      group.push(task);
+      children.set(task.parentId, group);
+    }
+  }
+  const result: DisplayRow[] = [];
+  const visited = new Set<number>();
+  function visit(task: TaskDTO, depth: number, hidden: boolean) {
+    if (visited.has(task.id)) return;
+    visited.add(task.id);
+    if (!hidden) result.push({
+      task,
+      depth,
+      hasChildren: (children.get(task.id)?.length ?? 0) > 0,
+      parentMissing: task.parentId != null && !byId.has(task.parentId),
+    });
+    for (const child of children.get(task.id) ?? []) visit(child, depth + 1, hidden || collapsed.has(task.id));
+  }
+  for (const task of tasks) {
+    if (task.parentId == null || !byId.has(task.parentId)) visit(task, 0, false);
+  }
+  for (const task of tasks) visit(task, 0, false);
+  return result;
+}
+
+function formatDate(value: string | Date | null, locale: string) {
+  if (!value) return "—";
+  const date = value instanceof Date ? value : new Date(value.length === 10 ? value + "T12:00:00" : value);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(date);
+}
+
+export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, projectKey, hierarchy, customFields, headerFilters, headerFacets, hasHeaderFilters }: Props) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const { me, users } = useAppData();
+  const { params, update, pending } = useUrlState();
+  const [activeHeaderFilters, setActiveHeaderFilters] = useState(headerFilters);
+  const headerFilterRef = useRef(headerFilters);
+  const expectedHeaderQuery = useRef<string | null>(null);
+  useEffect(() => {
+    const incoming = params.get("hf") ?? "";
+    if (expectedHeaderQuery.current !== null && incoming !== expectedHeaderQuery.current) return;
+    expectedHeaderQuery.current = null;
+    headerFilterRef.current = headerFilters;
+    queueMicrotask(() => setActiveHeaderFilters(headerFilters));
+  }, [headerFilters, params]);
+  const storageKey = "vertex:project-columns:" + me.id + ":" + projectKey;
+  const [selected, setSelected] = useState<string[]>(DEFAULT_COLUMNS);
+  const [loaded, setLoaded] = useState(false);
+  const [storageError, setStorageError] = useState(false);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
+  const [widthsLoaded, setWidthsLoaded] = useState(false);
+  const [widthStorageError, setWidthStorageError] = useState(false);
+  const widthKey = "vertex:project-task-column-widths:" + me.id + ":" + projectKey;
+  const resizeRef = useRef<{ pointerId: number; id: string; startX: number; startWidth: number; widths: Record<string, number> } | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
+  const [preview, setPreview] = useState<TaskDTO | null>(null);
+  const [viewStateError, setViewStateError] = useState(false);
+  const tableViewport = useRef<HTMLDivElement>(null);
+  const viewStateKey = "vertex:project-task-view:" + me.id + ":" + projectKey + ":" + params.toString();
+  const returnHref = "/projects/" + encodeURIComponent(projectKey) + "?" + params.toString();
+
+  const available = [
+    { id: "key", label: t("tasks.columns.key") },
+    { id: "title", label: t("tasks.columns.title") },
+    { id: "status", label: t("tasks.columns.status") },
+    { id: "priority", label: t("tasks.columns.priority") },
+    { id: "assignee", label: t("tasks.columns.assignee") },
+    { id: "reviewer", label: t("tasks.fields.reviewer") },
+    { id: "type", label: t("tasks.fields.type") },
+    { id: "milestone", label: t("tasks.fields.milestone") },
+    { id: "start", label: t("tasks.fields.startDate") },
+    { id: "due", label: t("tasks.columns.due") },
+    { id: "followUp", label: t("tasks.columns.followUp") },
+    { id: "waitingSince", label: t("tasks.fields.waitingSince") },
+    { id: "created", label: t("tasks.fields.created") },
+    { id: "updated", label: t("tasks.columns.updated") },
+    { id: "parent", label: t("tasks.table.parent") },
+    ...customFields.map((field) => ({ id: "custom:" + field.id, label: field.name })),
+  ];
+  const validIds = available.map((column) => column.id).join(",");
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const saved = window.localStorage.getItem(storageKey);
+        if (saved) {
+          const parsed: unknown = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            const valid = new Set(validIds.split(","));
+            setSelected(["title", ...parsed.filter((id): id is string => typeof id === "string" && id !== "title" && valid.has(id))]);
+          }
+        }
+      } catch {
+        setStorageError(true);
+      }
+      setLoaded(true);
+    });
+    return () => { active = false; };
+  }, [storageKey, validIds]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(selected));
+      queueMicrotask(() => setStorageError(false));
+    } catch {
+      queueMicrotask(() => setStorageError(true));
+    }
+  }, [loaded, selected, storageKey]);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const saved = window.localStorage.getItem(widthKey);
+        if (saved) {
+          const parsed: unknown = JSON.parse(saved);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            const valid = new Set(validIds.split(","));
+            const widths: Record<string, number> = {};
+            for (const [id, value] of Object.entries(parsed)) {
+              if (valid.has(id) && typeof value === "number" && Number.isFinite(value)) widths[id] = clampColumnWidth(id, value);
+            }
+            setColumnWidths(widths);
+          }
+        }
+      } catch {
+        setWidthStorageError(true);
+      }
+      setWidthsLoaded(true);
+    });
+    return () => { active = false; };
+  }, [widthKey, validIds]);
+
+  useEffect(() => {
+    if (!widthsLoaded) return;
+    try {
+      window.localStorage.setItem(widthKey, JSON.stringify(columnWidths));
+      queueMicrotask(() => setWidthStorageError(false));
+    } catch {
+      queueMicrotask(() => setWidthStorageError(true));
+    }
+  }, [widthsLoaded, columnWidths, widthKey]);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const raw = window.sessionStorage.getItem(viewStateKey);
+        if (!raw) return;
+        const saved = JSON.parse(raw) as { collapsed?: number[]; scrollY?: number; scrollLeft?: number };
+        if (Array.isArray(saved.collapsed)) setCollapsed(new Set(saved.collapsed.filter(Number.isInteger)));
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (!active) return;
+          if (Number.isFinite(saved.scrollY)) window.scrollTo(0, saved.scrollY!);
+          const table = tableViewport.current?.querySelector('[data-slot="table-container"]');
+          if (table && Number.isFinite(saved.scrollLeft)) table.scrollLeft = saved.scrollLeft!;
+        }));
+      } catch {
+        setViewStateError(true);
+      }
+    });
+    return () => { active = false; };
+  }, [viewStateKey]);
+
+  function saveViewState() {
+    try {
+      const table = tableViewport.current?.querySelector('[data-slot="table-container"]');
+      window.sessionStorage.setItem(viewStateKey, JSON.stringify({ collapsed: [...collapsed], scrollY: window.scrollY, scrollLeft: table?.scrollLeft ?? 0 }));
+    } catch {
+      setViewStateError(true);
+    }
+  }
+
+  const visible = available.filter((column) => column.id === "title" || selected.includes(column.id));
+  const branchIds = useMemo(() => {
+    const parentIds = new Set(tasks.map((task) => task.parentId));
+    return tasks.filter((task) => parentIds.has(task.id)).map((task) => task.id);
+  }, [tasks]);
+  const allExpanded = branchIds.every((id) => !collapsed.has(id));
+  const rows = useMemo(() => arrangeTasks(tasks, hierarchy, collapsed), [tasks, hierarchy, collapsed]);
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
+  const hasCustomWidths = Object.keys(columnWidths).length > 0;
+  const tableWidth = visible.reduce((width, column) => width + (columnWidths[column.id] ?? defaultColumnWidth(column.id)), 0);
+
+  function setHeaderFilter(id: string, value: string | null) {
+    const current = headerFilterRef.current[id] ?? [];
+    const values = value === null ? [] : current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+    const next = { ...headerFilterRef.current };
+    if (values.length) next[id] = values;
+    else delete next[id];
+    headerFilterRef.current = next;
+    setActiveHeaderFilters(next);
+    const encoded = Object.keys(next).length ? JSON.stringify(next) : "";
+    expectedHeaderQuery.current = encoded;
+    update({ hf: encoded || null });
+  }
+
+  function toggleColumn(id: string) {
+    if (id === "title") return;
+    setSelected((current) => current.includes(id) ? current.filter((column) => column !== id) : [...current, id]);
+  }
+
+  function measureWidths() {
+    const heads = tableViewport.current?.querySelectorAll<HTMLTableCellElement>("thead th");
+    return Object.fromEntries(visible.map((column, index) => [column.id, Math.round(heads?.[index]?.getBoundingClientRect().width ?? columnWidths[column.id] ?? defaultColumnWidth(column.id))])) as Record<string, number>;
+  }
+
+  function startResize(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const widths = measureWidths();
+    resizeRef.current = { pointerId: event.pointerId, id, startX: event.clientX, startWidth: widths[id], widths };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    const resize = resizeRef.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    const delta = event.clientX - resize.startX;
+    if (Math.abs(delta) < 2) return;
+    setColumnWidths({ ...resize.widths, [resize.id]: clampColumnWidth(resize.id, resize.startWidth + delta) });
+  }
+
+  function endResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (resizeRef.current?.pointerId !== event.pointerId) return;
+    resizeRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+
+  function resizeWithKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>, id: string) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const widths = measureWidths();
+    const step = event.shiftKey ? 20 : 10;
+    setColumnWidths({ ...widths, [id]: clampColumnWidth(id, widths[id] + (event.key === "ArrowRight" ? step : -step)) });
+  }
+
+  function toggleBranch(id: number) {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function customValue(task: TaskDTO, field: CustomFieldDef) {
+    const raw = task.customFields?.[field.key];
+    if (raw == null || raw === "") return "—";
+    if (field.type === "select") return field.options?.find((item) => item.value === raw)?.label ?? String(raw);
+    if (field.type === "multi_select" && Array.isArray(raw)) {
+      return raw.map((value) => field.options?.find((item) => item.value === value)?.label ?? String(value)).join(", ") || "—";
+    }
+    if (field.type === "user") return users.find((user) => user.id === Number(raw))?.displayName ?? "—";
+    if (field.type === "date") return formatDate(String(raw), locale);
+    return typeof raw === "object" ? JSON.stringify(raw) : String(raw);
+  }
+
+  function cell(row: DisplayRow, id: string) {
+    const task = row.task;
+    const closed = task.status.category === "done" || task.status.category === "cancelled";
+    if (id === "key") return <span className="font-mono text-xs text-muted-foreground">{task.key}</span>;
+    if (id === "title") return (
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5" style={hierarchy ? { paddingInlineStart: Math.min(row.depth, 8) * 18 } : undefined}>
+          {hierarchy && (row.hasChildren ? (
+            <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" aria-label={t("tasks.table.toggleChildren", { title: task.title })} aria-expanded={!collapsed.has(task.id)} onClick={(event) => { event.stopPropagation(); toggleBranch(task.id); }}>
+              <ChevronDown className={cn("size-4 transition-transform", collapsed.has(task.id) && "-rotate-90")} />
+            </button>
+          ) : <span className="w-7 shrink-0" aria-hidden="true" />)}
+          <TypeIcon type={task.type} />
+          <button type="button" onClick={() => setPreview(task)} className={cn("min-w-0 truncate text-left font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring", closed && "text-muted-foreground line-through decoration-1")} title={task.title}>{task.title}</button>
+        </div>
+        {hierarchy && row.parentMissing && task.parent && <p className="pl-7 text-xs text-muted-foreground">{t("tasks.table.parentOf", { key: task.parent.key })}</p>}
+        {task.latestProgress && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground" title={task.latestProgress.summary}>{t("tasks.plan.latestProgress")}: {task.latestProgress.summary}</p>}
+      </div>
+    );
+    if (id === "status") return <StatusBadge status={task.status} />;
+    if (id === "priority") return task.priority ? <span className="inline-flex items-center gap-1.5"><PriorityIcon priority={task.priority} />{metaLabel(t, "priority", task.priority)}</span> : "—";
+    if (id === "assignee" || id === "reviewer") {
+      const user = id === "assignee" ? task.assignee : task.reviewer;
+      return <span className="inline-flex min-w-0 items-center gap-2"><UserAvatar user={user} size="sm" /><span className="truncate">{user?.displayName ?? t("common.unassigned")}</span></span>;
+    }
+    if (id === "type") return task.type ? <span className="inline-flex items-center gap-1.5"><TypeIcon type={task.type} />{metaLabel(t, "type", task.type)}</span> : "—";
+    if (id === "milestone") return task.milestone?.name ?? "—";
+    if (id === "start") return formatDate(task.startDate, locale);
+    if (id === "due") return <DueDate date={task.dueDate} closed={closed} />;
+    if (id === "followUp") return <DueDate date={closed ? null : task.nextFollowUpDate} closed={closed} />;
+    if (id === "waitingSince") return formatDate(task.waitingSince, locale);
+    if (id === "created") return formatDate(task.createdAt, locale);
+    if (id === "updated") return formatDate(task.updatedAt, locale);
+    if (id === "parent") return task.parent ? <Link href={"/tasks/" + task.parent.key} className="font-mono text-xs hover:underline" title={task.parent.title}>{task.parent.key}</Link> : "—";
+    const field = customFields.find((item) => "custom:" + item.id === id);
+    return field ? customValue(task, field) : "—";
+  }
+
+  return (
+    <div className={cn("space-y-3 transition-opacity", pending && "opacity-60")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="min-h-11 gap-2"><Columns3 className="size-4" />{t("tasks.table.columns")}</Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-64 p-2">
+            <div className="flex items-center justify-between px-2 pb-1">
+              <span className="font-medium">{t("tasks.table.columns")}</span>
+              <button type="button" onClick={() => setSelected(DEFAULT_COLUMNS)} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"><RotateCcw className="size-3" />{t("tasks.table.reset")}</button>
+            </div>
+            <div className="max-h-72 overflow-y-auto">
+              {available.map((column) => (
+                <label key={column.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded px-2 hover:bg-muted">
+                  <input type="checkbox" checked={column.id === "title" || selected.includes(column.id)} disabled={column.id === "title"} onChange={() => toggleColumn(column.id)} className="size-4 accent-primary" />
+                  <span className="min-w-0 truncate">{column.label}</span>
+                  {column.id === "title" && <Check className="ml-auto size-3 text-muted-foreground" />}
+                </label>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="min-h-11 gap-2"><MoveHorizontal className="size-4" />{t("tasks.table.columnWidths")}</Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-64 p-3">
+            <p className="text-sm leading-6 text-muted-foreground">{t("tasks.table.columnWidthHint")}</p>
+            <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setColumnWidths({})}><RotateCcw className="size-4" />{t("tasks.table.resetWidths")}</Button>
+          </PopoverContent>
+        </Popover>
+        <Button variant={hierarchy ? "secondary" : "outline"} size="sm" className="min-h-11 gap-2" aria-pressed={hierarchy} onClick={() => update({ hierarchy: hierarchy ? null : "1" })}><ListTree className="size-4" />{t("tasks.table.hierarchy")}</Button>
+        {hierarchy && <Button variant="outline" size="sm" className="min-h-11" disabled={branchIds.length === 0} onClick={() => setCollapsed(allExpanded ? new Set(branchIds) : new Set<number>())}>
+          {t(allExpanded ? "tasks.table.collapseAll" : "tasks.table.expandAll")}
+        </Button>}
+        {hierarchy && total > pageSize && <span className="text-xs text-muted-foreground">{t("tasks.table.pageHint")}</span>}
+        {widthStorageError && <span role="status" className="text-xs text-destructive">{t("tasks.table.columnWidthStorageError")}</span>}
+        {storageError && <span role="status" className="text-xs text-destructive">{t("tasks.table.storageError")}</span>}
+        {viewStateError && <span role="status" className="text-xs text-destructive">{t("tasks.table.viewStateError")}</span>}
+      </div>
+      {tasks.length === 0 && !hasHeaderFilters ? <EmptyState icon={filtered ? SearchX : Inbox} title={filtered ? t("tasks.empty.filtered") : undefined} description={filtered ? undefined : t("tasks.empty.all")} /> : (
+        <div ref={tableViewport} className="overflow-x-auto rounded-xl border bg-card">
+          <Table className={cn("min-w-full", hasCustomWidths ? "table-fixed" : "w-max")} style={hasCustomWidths ? { width: tableWidth } : undefined}>
+            {hasCustomWidths && <colgroup>{visible.map((column) => <col key={column.id} style={{ width: columnWidths[column.id] ?? defaultColumnWidth(column.id) }} />)}</colgroup>}
+            <TableHeader><TableRow className="hover:bg-transparent">
+              {visible.map((column) => <TableHead key={column.id} className={cn("group relative whitespace-nowrap pr-14", !hasCustomWidths && "min-w-28", !hasCustomWidths && column.id === "title" && "min-w-80", !hasCustomWidths && column.id === "key" && "min-w-24", column.id === "key" && "pl-4")}>
+                <span className="block truncate">{column.label}</span>
+                <ProjectTaskHeaderMenu column={column.label} options={headerFacets[column.id] ?? []} selected={activeHeaderFilters[column.id] ?? []} onToggle={(value) => setHeaderFilter(column.id, value)} onClear={() => setHeaderFilter(column.id, null)} />
+                <button type="button" aria-label={t("tasks.table.resizeColumn", { column: column.label })} title={t("tasks.table.columnWidthHint")} aria-keyshortcuts="ArrowLeft ArrowRight" onPointerDown={(event) => startResize(event, column.id)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={(event) => resizeWithKeyboard(event, column.id)} className="absolute inset-y-0 right-0 z-10 flex w-6 touch-none cursor-col-resize items-center justify-center rounded-sm hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring">
+                  <span aria-hidden className="h-5 w-px bg-border group-hover:bg-primary" />
+                </button>
+              </TableHead>)}
+            </TableRow></TableHeader>
+            <TableBody>
+              {rows.length === 0 && <TableRow><TableCell colSpan={visible.length} className="py-8 text-center text-muted-foreground">{t("tasks.empty.filtered")}</TableCell></TableRow>}
+              {rows.map((row) => <TableRow key={row.task.id} className="cursor-pointer" onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
+                {visible.map((column) => <TableCell key={column.id} className={cn("truncate", !hasCustomWidths && "max-w-72", !hasCustomWidths && column.id === "title" && "max-w-xl", column.id === "key" && "pl-4")}>{cell(row, column.id)}</TableCell>)}
+              </TableRow>)}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span className="tabular">{total > pageSize ? t("common.pagination", { from, to, total }) : t("tasks.count", { count: total })}</span>
+        {total > pageSize && <div className="flex gap-1">
+          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => update({ page: String(page - 1) }, { resetPage: false })}><ChevronLeft />{t("common.previous")}</Button>
+          <Button variant="outline" size="sm" disabled={to >= total} onClick={() => update({ page: String(page + 1) }, { resetPage: false })}>{t("common.next")}<ChevronRight /></Button>
+        </div>}
+      </div>
+      <ProjectTaskPreview task={preview} returnHref={returnHref} onClose={() => setPreview(null)} onExpand={saveViewState} />
+    </div>
+  );
+}

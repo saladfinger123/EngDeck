@@ -66,7 +66,13 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
     dueDate: "",
     waitingSince: "",
     nextFollowUpDate: "",
+    nextAction: "",
+    waitingOn: "",
+    completionCriteria: "",
   });
+  const [closureOpen, setClosureOpen] = useState(false);
+  const [closureResult, setClosureResult] = useState("");
+  const [closureUrl, setClosureUrl] = useState("");
   const [members, setMembers] = useState<PickerUser[]>([]);
   const [labels, setLabels] = useState<LabelOpt[]>([]);
   const [selectedLabels, setSelectedLabels] = useState<number[]>([]);
@@ -75,6 +81,12 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
   const [pending, setPending] = useState(false);
   const [titleError, setTitleError] = useState(false);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const cancelClosure = () => {
+    setClosureOpen(false);
+    set("statusId", meta.statuses.find((status) => status.category === "todo")?.id ?? null);
+    setClosureResult("");
+    setClosureUrl("");
+  };
 
   useEffect(() => {
     if (!open || !form.projectId) return;
@@ -122,6 +134,13 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
     }
     setPending(true);
     try {
+      const selectedStatus = meta.statuses.find((status) => status.id === form.statusId);
+      const isClosed = selectedStatus?.category === "done" || selectedStatus?.category === "cancelled";
+      if (isClosed && !closureResult.trim()) {
+        setClosureOpen(true);
+        setPending(false);
+        return;
+      }
       const task = await api<{ key: string }>("/tasks", {
         body: {
           ...form,
@@ -131,6 +150,10 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
           dueDate: form.dueDate || null,
           waitingSince: form.waitingSince || null,
           nextFollowUpDate: form.nextFollowUpDate || null,
+          nextAction: form.nextAction.trim() || null,
+          waitingOn: form.waitingOn.trim() || null,
+          completionCriteria: form.completionCriteria.trim() || null,
+          ...(isClosed ? { closure: { result: closureResult.trim(), evidence: closureUrl.trim() ? [{ kind: "url", url: closureUrl.trim(), label: closureUrl.trim() }] : [] } } : {}),
           statusId: form.statusId || undefined,
         },
       });
@@ -157,7 +180,7 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
   const primaryDefs = fieldDefs.filter((def) => def.key !== "occurrence_stage" && (def.key !== "story_points" || def.required));
   const advancedDefs = fieldDefs.filter((def) => def.key === "story_points" && !def.required);
   const showExtras = labels.length > 0 || primaryDefs.length > 0 || advancedDefs.length > 0;
-
+  const selectedStatus = meta.statuses.find((status) => status.id === form.statusId);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
@@ -213,7 +236,12 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
               </div>
               <div className="grid gap-2">
                 <Label>{t("fields.status")}</Label>
-                <MetaSelect kind="status" value={form.statusId} onChange={(v) => set("statusId", v)} />
+                <MetaSelect kind="status" value={form.statusId} onChange={(v) => {
+                  set("statusId", v);
+                  const category = meta.statuses.find((status) => status.id === v)?.category;
+                  if (category === "done" || category === "cancelled") setClosureOpen(true);
+                  else { setClosureResult(""); setClosureUrl(""); }
+                }} />
               </div>
               <div className="grid gap-2">
                 <Label>{t("fields.type")}</Label>
@@ -246,6 +274,19 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
                     onChange={(e) => set("dueDate", e.target.value)}
                   />
                 </div>
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="nt-next-action">{t("fields.nextAction")}</Label>
+                <Input id="nt-next-action" value={form.nextAction} maxLength={500} onChange={(e) => set("nextAction", e.target.value)} />
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="nt-waiting-on">{t("fields.waitingOn")}</Label>
+                <Input id="nt-waiting-on" value={form.waitingOn} maxLength={200} onChange={(e) => set("waitingOn", e.target.value)} />
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="nt-completion-criteria">{t("fields.completionCriteria")}</Label>
+                <Textarea id="nt-completion-criteria" rows={2} value={form.completionCriteria} maxLength={20_000} onChange={(e) => set("completionCriteria", e.target.value)} />
+                <p className="text-xs text-muted-foreground">{t("plan.criteriaHint")}</p>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:col-span-2">
                 <div className="grid gap-2">
@@ -325,6 +366,22 @@ function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaul
           </Button>
         </DialogFooter>
       </DialogContent>
+      <Dialog open={closureOpen} onOpenChange={(open) => open ? setClosureOpen(true) : cancelClosure()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t(`closures.${selectedStatus?.category === "cancelled" ? "cancelTitle" : "doneTitle"}`)}</DialogTitle>
+            <DialogDescription>{t("closures.description")}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5"><Label htmlFor="nt-closure-result">{t("closures.result")}</Label><Textarea id="nt-closure-result" value={closureResult} onChange={(e) => setClosureResult(e.target.value)} rows={4} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="nt-closure-url">{t("closures.urlEvidence")}</Label><Input id="nt-closure-url" type="url" value={closureUrl} onChange={(e) => setClosureUrl(e.target.value)} placeholder="https://" /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={cancelClosure}>{tc("cancel")}</Button>
+            <Button disabled={!closureResult.trim()} onClick={() => setClosureOpen(false)}>{t("closures.submit")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

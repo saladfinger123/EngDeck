@@ -7,12 +7,14 @@ import type { FieldChange } from "@/db/schema";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, notFound } from "../errors";
 import { isoDate, logChange, pageParams } from "./common";
+import { getDoc } from "./docs";
 import { notifyTaskPeople } from "./notifications";
 import { assertCanEditContent, assertCanView, memberRole, visibleProjectIds } from "./projects";
 
 const assignee = alias(schema.users, "assignee");
 const reviewer = alias(schema.users, "reviewer");
 const creator = alias(schema.users, "creator");
+const parentTask = alias(schema.tasks, "parent_task");
 const T = schema.tasks;
 const S = schema.taskStatuses;
 const CLOSED = ["done", "cancelled"] as const;
@@ -37,6 +39,7 @@ const taskSelection = {
     isSystem: schema.taskPriorities.isSystem,
   },
   milestone: { id: schema.milestones.id, name: schema.milestones.name },
+  parent: { id: parentTask.id, number: parentTask.number, title: parentTask.title },
   assignee: { id: assignee.id, username: assignee.username, displayName: assignee.displayName, avatarColor: assignee.avatarColor },
   reviewer: { id: reviewer.id, username: reviewer.username, displayName: reviewer.displayName, avatarColor: reviewer.avatarColor },
   creator: { id: creator.id, username: creator.username, displayName: creator.displayName, avatarColor: creator.avatarColor },
@@ -51,6 +54,7 @@ export function baseQuery() {
     .leftJoin(schema.taskTypes, eq(schema.taskTypes.id, T.typeId))
     .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
     .leftJoin(schema.milestones, eq(schema.milestones.id, T.milestoneId))
+    .leftJoin(parentTask, eq(parentTask.id, T.parentId))
     .leftJoin(assignee, eq(assignee.id, T.assigneeId))
     .leftJoin(reviewer, eq(reviewer.id, T.reviewerId))
     .leftJoin(creator, eq(creator.id, T.creatorId));
@@ -76,10 +80,17 @@ export function toDTO(r: Row) {
     reviewer: r.reviewer,
     creator: r.creator,
     parentId: task.parentId,
+    parent: r.parent ? { id: r.parent.id, key: `${r.project.key}-${r.parent.number}`, title: r.parent.title } : null,
     startDate: task.startDate,
     dueDate: task.dueDate,
     waitingSince: task.waitingSince,
     nextFollowUpDate: task.nextFollowUpDate,
+    nextAction: task.nextAction,
+    waitingOn: task.waitingOn,
+    completionCriteria: task.completionCriteria,
+    latestProgress: task.latestProgressSummary && task.latestProgressAt
+      ? { summary: task.latestProgressSummary, createdAt: task.latestProgressAt }
+      : null,
     estimateHours: task.estimateHours == null ? null : Number(task.estimateHours),
     customFields: task.customFields,
     isOverdue: !isClosed && !!task.dueDate && task.dueDate < isoDate(),
@@ -115,7 +126,7 @@ export const listTasksQuery = z.object({
 
 export type ListTasksQuery = z.infer<typeof listTasksQuery>;
 
-export async function listTasks(actor: Actor, query: ListTasksQuery) {
+export async function listTasks(actor: Actor, query: ListTasksQuery, options?: { unpaginated?: boolean }) {
   const { limit, offset, page, pageSize } = pageParams(query.page, query.pageSize);
   const where: SQL[] = [isNull(T.deletedAt)];
   const visible = await visibleProjectIds(actor);
@@ -186,8 +197,8 @@ export async function listTasks(actor: Actor, query: ListTasksQuery) {
     baseQuery()
       .where(and(...where))
       .orderBy(...orderBy)
-      .limit(limit)
-      .offset(offset),
+      .limit(options?.unpaginated ? 2147483647 : limit)
+      .offset(options?.unpaginated ? 0 : offset),
     db
       .select({ total: count() })
       .from(T)
@@ -225,6 +236,55 @@ export async function getTask(actor: Actor, ref: string | number) {
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD").nullish();
 const optId = z.number().int().positive().nullish();
 
+const evidenceInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("doc"), id: z.number().int().positive(), label: z.string().max(300).optional() }),
+  z.object({ kind: z.literal("attachment"), id: z.number().int().positive(), label: z.string().max(300).optional() }),
+  z.object({ kind: z.literal("url"), url: z.url().max(2048), label: z.string().trim().max(300).optional() }),
+]);
+
+export const closureInput = z.object({
+  result: z.string().trim().min(1).max(20_000),
+  evidence: z.array(evidenceInput).max(20).default([]),
+});
+
+export type ClosureInput = z.input<typeof closureInput>;
+
+async function normalizeClosureEvidence(actor: Actor, taskId: number, input: z.infer<typeof closureInput>) {
+  const evidence: schema.ClosureEvidence[] = [];
+  const seen = new Set<string>();
+  for (const item of input.evidence) {
+    const identity = item.kind === "url" ? `url:${item.url}` : `${item.kind}:${item.id}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    if (item.kind === "url") {
+      const url = new URL(item.url);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+        throw new ApiError("validation_failed", "Evidence URL must be HTTP(S) without credentials");
+      }
+      evidence.push({ kind: "url", url: url.toString(), label: item.label || url.hostname });
+    } else if (item.kind === "attachment") {
+      const [file] = await db.select({ filename: schema.attachments.filename })
+        .from(schema.attachments)
+        .where(and(eq(schema.attachments.id, item.id), eq(schema.attachments.taskId, taskId)));
+      if (!file) throw new ApiError("validation_failed", "Evidence attachment must belong to this task");
+      evidence.push({ kind: "attachment", id: item.id, label: file.filename });
+    } else {
+      const [link] = await db.select({ id: schema.taskDocs.docId }).from(schema.taskDocs)
+        .where(and(eq(schema.taskDocs.taskId, taskId), eq(schema.taskDocs.docId, item.id)));
+      if (!link) throw new ApiError("validation_failed", "Evidence document must be linked to this task");
+      const doc = await getDoc(actor, item.id);
+      evidence.push({ kind: "doc", id: item.id, label: doc.title });
+    }
+  }
+  return evidence;
+}
+
+function requireClosure(category: string, closure: unknown) {
+  if ((category === "done" || category === "cancelled") && !closure) {
+    throw new ApiError("validation_failed", category === "done" ? "Completion result is required" : "Cancellation reason is required");
+  }
+}
+
 const taskFields = {
   title: z.string().trim().min(1).max(500),
   description: z.string().max(100_000).nullish(),
@@ -239,17 +299,20 @@ const taskFields = {
   dueDate: dateStr,
   waitingSince: dateStr,
   nextFollowUpDate: dateStr,
+  nextAction: z.string().trim().max(500).nullish(),
+  waitingOn: z.string().trim().max(200).nullish(),
+  completionCriteria: z.string().trim().max(20_000).nullish(),
   estimateHours: z.number().min(0).max(100_000).nullish(),
 };
 
 export const createTaskInput = z
-  .object({ ...taskFields, projectId: z.number().int().positive(), statusId: taskFields.statusId.optional() })
+  .object({ ...taskFields, projectId: z.number().int().positive(), statusId: taskFields.statusId.optional(), closure: closureInput.optional() })
   .refine((v) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, {
     message: "Start date must be on or before due date",
     path: ["dueDate"],
   });
 
-export const updateTaskInput = z.object(taskFields).partial();
+export const updateTaskInput = z.object({ ...taskFields, closure: closureInput }).partial();
 
 async function assertMembers(projectId: number, userIds: (number | null | undefined)[]) {
   const ids = [...new Set(userIds.filter((v): v is number => typeof v === "number"))];
@@ -292,6 +355,15 @@ export async function createTask(actor: Actor, input: z.infer<typeof createTaskI
     input.statusId ??
     (await db.select({ id: S.id }).from(S).where(eq(S.category, "todo")).orderBy(asc(S.sortOrder)).limit(1))[0]?.id;
   if (!statusId) throw new ApiError("internal", "No default status configured");
+  const [status] = await db.select({ category: S.category }).from(S).where(eq(S.id, statusId));
+  if (!status) throw new ApiError("bad_request", "Unknown status");
+  const closed = (CLOSED as readonly string[]).includes(status.category);
+  requireClosure(status.category, input.closure);
+  if (!closed && input.closure) throw new ApiError("validation_failed", "Closure requires a closed status");
+  const closure = input.closure ? closureInput.parse(input.closure) : null;
+  const evidence = closure ? await normalizeClosureEvidence(actor, 0, closure) : [];
+  const fields = { ...input };
+  delete fields.closure;
 
   const id = await db.transaction(async (tx) => {
     const [{ seq }] = await tx
@@ -302,14 +374,25 @@ export async function createTask(actor: Actor, input: z.infer<typeof createTaskI
     const [row] = await tx
       .insert(T)
       .values({
-        ...input,
+        ...fields,
         statusId,
         number: seq,
         sortOrder: seq,
         estimateHours: input.estimateHours == null ? null : String(input.estimateHours),
+        completedAt: status.category === "done" ? new Date() : null,
         creatorId: actor.user.id,
       })
       .returning({ id: T.id });
+    if (closure) {
+      await tx.insert(schema.taskClosures).values({
+        taskId: row.id,
+        actorId: actor.user.id,
+        category: status.category as "done" | "cancelled",
+        result: closure.result,
+        evidence,
+        viaAgent: actor.viaApiKey,
+      });
+    }
     await logChange(tx, actor, { entityType: "task", entityId: row.id, projectId: input.projectId, action: "created" });
     await notifyTaskPeople(tx, actor, row.id, input);
     return row.id;
@@ -363,7 +446,7 @@ export async function updateTask(actor: Actor, ref: string | number, input: z.in
   const patch: Partial<typeof T.$inferInsert> = {};
   const changes: FieldChange[] = [];
   for (const [field, raw] of Object.entries(input)) {
-    if (raw === undefined) continue;
+    if (raw === undefined || field === "closure") continue;
     const value = field === "estimateHours" ? (raw == null ? null : String(raw)) : raw;
     const prev = (before as Record<string, unknown>)[field] ?? null;
     const same = field === "estimateHours" ? Number(prev ?? NaN) === Number(value ?? NaN) || prev === value : prev === value;
@@ -379,21 +462,45 @@ export async function updateTask(actor: Actor, ref: string | number, input: z.in
     } else {
       changes.push({
         field,
-        from: field === "description" ? null : prev,
-        to: field === "description" ? null : value,
+        from: field === "description" || field === "completionCriteria" ? null : prev,
+        to: field === "description" || field === "completionCriteria" ? null : value,
       });
     }
   }
+  const [beforeStatus] = await db.select({ category: S.category }).from(S).where(eq(S.id, before.statusId));
+  const [targetStatus] = patch.statusId
+    ? await db.select({ category: S.category }).from(S).where(eq(S.id, patch.statusId))
+    : [beforeStatus];
+  if (!targetStatus) throw new ApiError("bad_request", "Unknown status");
+  const closing = (CLOSED as readonly string[]).includes(targetStatus.category)
+    && beforeStatus.category !== targetStatus.category;
+  if (closing) requireClosure(targetStatus.category, input.closure);
+  else if (input.closure) throw new ApiError("validation_failed", "Closure requires a transition into a closed status");
+  const closure = input.closure ? closureInput.parse(input.closure) : null;
+  const evidence = closure ? await normalizeClosureEvidence(actor, id, closure) : [];
   if (!changes.length) return getTask(actor, id);
 
-  if (patch.statusId) {
-    const [st] = await db.select({ category: S.category }).from(S).where(eq(S.id, patch.statusId));
-    if (!st) throw new ApiError("bad_request", "Unknown status");
-    patch.completedAt = st.category === "done" ? new Date() : null;
-  }
+  if (patch.statusId) patch.completedAt = targetStatus.category === "done" ? new Date() : null;
   await db.transaction(async (tx) => {
-    await tx.update(T).set(patch).where(eq(T.id, id));
+    const updated = await tx.update(T).set(patch)
+      .where(and(eq(T.id, id), eq(T.statusId, before.statusId), isNull(T.deletedAt)))
+      .returning({ id: T.id });
+    if (!updated.length) throw new ApiError("conflict", "Task status changed; refresh and retry");
     await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "updated", changes });
+    if (closure) {
+      const [record] = await tx.insert(schema.taskClosures).values({
+        taskId: id,
+        actorId: actor.user.id,
+        category: targetStatus.category as "done" | "cancelled",
+        result: closure.result,
+        evidence,
+        viaAgent: actor.viaApiKey,
+      }).returning({ id: schema.taskClosures.id });
+      await logChange(tx, actor, {
+        entityType: "task", entityId: id, projectId: before.projectId,
+        action: "closure_recorded", meta: { closureId: record.id, category: targetStatus.category },
+      });
+    }
     await notifyTaskPeople(tx, actor, id, { assigneeId: patch.assigneeId, reviewerId: patch.reviewerId });
   });
   return getTask(actor, id);

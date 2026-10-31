@@ -52,7 +52,10 @@
     "activity": "Activity",
     "inbox": "Inbox",
     "apiKeys": "API keys",
-    "webhooks": "Webhooks"
+    "webhooks": "Webhooks",
+    "navigation": "Main navigation",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar"
   },
   "topbar": {
     "search": "Search tasks, projects and docs…",
@@ -83,6 +86,9 @@
     "invalid": "Invalid username or password",
     "deactivated": "This account has been deactivated. Contact your administrator.",
     "required": "Enter your username and password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "accessNote": "For authorized team members only.",
     "heroTitle": "Your team's work, in one calm place.",
     "heroBody": "Self-hosted project management and knowledge base — tasks with clear ownership, confirmations and a full change history.",
     "feature1": "Tasks with KEY-N numbering, confirmers and due dates",
@@ -230,7 +236,10 @@
       "updated": "Updated",
       "completed": "Completed",
       "waitingSince": "Waiting since",
-      "nextFollowUpDate": "Next follow-up date"
+      "nextFollowUpDate": "Next follow-up date",
+      "nextAction": "Next action",
+      "waitingOn": "Waiting on",
+      "completionCriteria": "Completion criteria"
     },
     "detail": {
       "details": "Details",
@@ -260,7 +269,65 @@
     "followUpOverdue": "Follow-up overdue",
     "followUpToday": "Follow up today",
     "moreFields": "More fields",
-    "timeSection": "Time"
+    "timeSection": "Time",
+    "plan": {
+      "title": "Execution plan",
+      "empty": "Not set",
+      "latestProgress": "Latest progress",
+      "criteriaHint": "Describe the evidence or condition that confirms completion."
+    },
+    "followUps": {
+      "title": "Follow-ups",
+      "new": "Record a follow-up",
+      "summary": "Update",
+      "detail": "Details",
+      "nextAction": "Next action",
+      "waitingOn": "Waiting on",
+      "nextDate": "Next follow-up date",
+      "submit": "Add follow-up",
+      "empty": "No follow-up updates yet."
+    },
+    "closures": {
+      "title": "Closure history",
+      "done": "Completed",
+      "cancelled": "Cancelled",
+      "empty": "No closure record yet.",
+      "doneTitle": "Record completion",
+      "cancelTitle": "Record cancellation",
+      "description": "Summarize the outcome and link supporting evidence.",
+      "result": "Result",
+      "linkedEvidence": "Link project documents",
+      "attachmentsEvidence": "Link task attachments",
+      "urlEvidence": "Evidence URL",
+      "evidenceItem": "{kind} #{id}",
+      "submit": "Save closure"
+    },
+    "table": {
+      "columns": "Display fields",
+      "columnWidths": "Column widths",
+      "columnWidthHint": "Drag a header edge to resize a column. Use Left and Right arrow keys for fine adjustments.",
+      "resizeColumn": "Resize {column} column",
+      "resetWidths": "Reset column widths",
+      "filterColumn": "Filter {column}",
+      "clearFilter": "Clear",
+      "searchOptions": "Search options",
+      "noOptions": "No matching options",
+      "emptyValue": "Not set",
+      "columnWidthStorageError": "Could not save column widths. Changes will last only on this page.",
+      "reset": "Reset",
+      "hierarchy": "Hierarchy",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "parent": "Parent task",
+      "parentOf": "Parent: {key}",
+      "toggleChildren": "Show or hide subtasks of {title}",
+      "pageHint": "Hierarchy is grouped within this page; parents on another page show their key.",
+      "preview": "Task preview",
+      "openFull": "Open full task",
+      "returnToView": "Back to previous view",
+      "viewStateError": "Could not save or restore the previous view.",
+      "storageError": "Could not save your field display preference."
+    }
   },
   "comments": {
     "placeholder": "Write a comment…",
@@ -435,7 +502,8 @@
     "unscheduledTitle": "Not scheduled",
     "blocked": "{count, plural, one {Blocked by # open task} other {Blocked by # open tasks}}",
     "subtasks": "{done}/{total} subtasks",
-    "logged": "{hours}h logged"
+    "logged": "{hours}h logged",
+    "switcherLabel": "Task views"
   },
   "board": {
     "emptyColumn": "Drop tasks here",
@@ -823,7 +891,14 @@
       "noSpace": "You don't have permission to create pages in any space."
     },
     "notFoundTitle": "Page not found",
-    "notFoundBody": "It may have been deleted, or you may not have access to it."
+    "notFoundBody": "It may have been deleted, or you may not have access to it.",
+    "draftRecoveryTitle": "Recover unsaved page edits?",
+    "draftRecoveryBody": "This tab has unsaved edits to this page. Restore them or discard the draft.",
+    "draftRecoveryChanged": "This page changed since your draft began. Saving a restored draft could replace newer edits.",
+    "draftViewLatest": "View the latest page in a new tab.",
+    "draftRestore": "Restore draft",
+    "draftDiscard": "Discard draft",
+    "draftUnavailable": "This tab cannot keep a recovery draft. Save your changes before leaving this page."
   },
   "handoffs": {
     "title": "Handover",
@@ -937,7 +1012,11 @@
     "seeAll": "See all results for “{q}”",
     "jumpTo": "Go to {key}",
     "moreTasks": "View all {count} matching tasks",
-    "navigate": "Navigate"
+    "navigate": "Navigate",
+    "loadFailed": "Search could not load. Check your connection and try again.",
+    "sessionExpired": "Your session has expired. Sign in to search again.",
+    "retry": "Retry search",
+    "signIn": "Sign in"
   },
   "apiKeys": {
     "title": "API keys",

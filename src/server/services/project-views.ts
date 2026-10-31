@@ -9,7 +9,7 @@ import { labelsForTasks, listLabels } from "./labels";
 import { listMilestones } from "./milestones";
 import { assertCanView } from "./projects";
 import { relationStats } from "./task-relations";
-import { baseQuery, taskIdFor, toDTO, updateTask } from "./tasks";
+import { baseQuery, closureInput, taskIdFor, toDTO, updateTask } from "./tasks";
 import { loggedHoursByTask } from "./work-logs";
 
 const T = schema.tasks;
@@ -94,6 +94,7 @@ export type ViewTask = ProjectTaskView["tasks"][number];
 
 export const moveTaskInput = z.object({
   statusId: z.number().int().positive(),
+  closure: closureInput.optional(),
   /** Full order of task ids in the destination column after the move. */
   orderedIds: z.array(z.number().int().positive()).max(1000).default([]),
 });
@@ -103,7 +104,7 @@ export async function moveTask(actor: Actor, taskRef: string | number, input: z.
   const { id, projectId } = await taskIdFor(actor, taskRef, { edit: true });
   const [project] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId));
   if (project?.status === "archived") throw new ApiError("conflict", "Archived projects are read-only");
-  const task = await updateTask(actor, id, { statusId: input.statusId });
+  const task = await updateTask(actor, id, { statusId: input.statusId, closure: input.closure });
   const ordered = input.orderedIds.includes(id) ? input.orderedIds : [...input.orderedIds, id];
   if (ordered.length) {
     const cases = sql.join(

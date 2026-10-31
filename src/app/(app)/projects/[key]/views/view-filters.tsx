@@ -23,26 +23,25 @@ const ANY = "__any__";
 export function ViewSwitcher({ projectKey, view }: { projectKey: string; view: View }) {
   const t = useTranslations("views");
   return (
-    <div className="inline-flex rounded-lg border bg-muted/50 p-0.5" role="tablist">
+    <nav aria-label={t("switcherLabel")} className="grid w-full grid-cols-2 gap-1 rounded-lg border bg-muted/50 p-1 sm:inline-flex sm:w-auto">
       {VIEWS.map((v) => {
         const Icon = ICONS[v];
         return (
           <Link
             key={v}
-            role="tab"
-            aria-selected={view === v}
+            aria-current={view === v ? "page" : undefined}
             href={`/projects/${projectKey}?tab=tasks${v === "list" ? "" : `&view=${v}`}`}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors",
+              "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               view === v ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="size-3.5" />
-            <span className="hidden sm:inline">{t(v)}</span>
+            <Icon className="size-4" />
+            <span>{t(v)}</span>
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }
 

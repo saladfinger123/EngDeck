@@ -15,6 +15,13 @@
       "when": 1792259879417,
       "tag": "0001_lying_radioactive_man",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792297580224,
+      "tag": "0002_wakeful_gwen_stacy",
+      "breakpoints": true
     }
   ]
 }
