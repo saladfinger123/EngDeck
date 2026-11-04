@@ -41,6 +41,7 @@ import { NotificationBell } from "@/components/inbox/notification-bell";
 import { CountBadge, useUnread } from "@/components/inbox/unread-provider";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { LogoMark } from "@/components/logo-mark";
+import { RefreshButton } from "@/components/refresh-button";
 import { NewTaskProvider, useNewTask } from "@/components/new-task-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserAvatar } from "@/components/user-avatar";
@@ -250,6 +251,7 @@ function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
       </Button>
       <GlobalSearch />
       <div className="ml-auto flex items-center gap-1">
+        <RefreshButton />
         <Button size="sm" className="h-8 gap-1.5" onClick={() => openNewTask()}>
           <Plus />
           <span className="hidden sm:inline">{t("newTask")}</span>
