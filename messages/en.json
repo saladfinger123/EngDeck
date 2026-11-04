@@ -13,6 +13,8 @@
     "close": "Close",
     "search": "Search",
     "loading": "Loading…",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing…",
     "retry": "Try again",
     "none": "None",
     "notSet": "Not set",

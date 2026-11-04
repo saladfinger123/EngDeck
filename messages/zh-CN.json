@@ -13,6 +13,8 @@
     "close": "关闭",
     "search": "搜索",
     "loading": "加载中…",
+    "refresh": "刷新",
+    "refreshing": "刷新中…",
     "retry": "重试",
     "none": "无",
     "notSet": "未设置",
