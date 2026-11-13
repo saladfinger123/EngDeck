@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Sora, Source_Code_Pro } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
+import { MotionRoot } from "@/components/motion/motion-root";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -40,10 +41,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang={locale} suppressHydrationWarning className={`${sora.variable} ${sourceCode.variable} h-full antialiased`}>
       <body className="min-h-full">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <NextIntlClientProvider>
-            <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
-            <Toaster position="bottom-right" richColors closeButton />
-          </NextIntlClientProvider>
+          <MotionRoot>
+            <NextIntlClientProvider>
+              <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+              <Toaster position="bottom-right" richColors closeButton />
+            </NextIntlClientProvider>
+          </MotionRoot>
         </ThemeProvider>
       </body>
     </html>

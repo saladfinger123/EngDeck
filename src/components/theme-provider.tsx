@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 
 const STORAGE_KEY = "vertex.theme";
@@ -27,12 +27,25 @@ migrateThemeKey();
 
 function ThemeReadyClass() {
   const { resolvedTheme } = useTheme();
+  const readyRef = useRef(false);
   useEffect(() => {
-    // Enable token crossfade after first paint so initial theme does not animate.
-    const id = window.requestAnimationFrame(() => {
-      document.documentElement.classList.add("theme-ready");
-    });
-    return () => window.cancelAnimationFrame(id);
+    if (!resolvedTheme) return;
+    const root = document.documentElement;
+    // After first paint only: skip the initial resolved theme so the first frame does not crossfade.
+    if (!readyRef.current) {
+      const id = window.requestAnimationFrame(() => {
+        readyRef.current = true;
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+    root.classList.add("theme-switching");
+    const timeout = window.setTimeout(() => {
+      root.classList.remove("theme-switching");
+    }, 220);
+    return () => {
+      window.clearTimeout(timeout);
+      root.classList.remove("theme-switching");
+    };
   }, [resolvedTheme]);
   return null;
 }
