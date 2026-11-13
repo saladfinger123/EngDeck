@@ -168,7 +168,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
         </div>
         <DragOverlay>
           {active && (
-            <div className="vx-card-lift w-72 rotate-1 cursor-grabbing rounded-lg border border-primary/30 bg-card p-3 shadow-xl">
+            <div className="vx-drag-overlay w-72 cursor-grabbing rounded-lg border border-primary/30 bg-card p-3 shadow-xl">
               <TaskCardBody task={active} />
             </div>
           )}
@@ -293,6 +293,7 @@ function Card({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
         className={cn(
           "vx-card-lift block rounded-lg border border-border/80 bg-card p-3 shadow-xs hover:border-primary/35",
           canEdit && "cursor-grab active:cursor-grabbing",
+          isDragging && "vx-card-lift-dragging",
           task.openBlockers > 0 && "ring-1 ring-destructive/35",
         )}
       >
