@@ -142,6 +142,22 @@
   --grid-line: oklch(0.9 0.02 230 / 0.04);
 }
 
+/* Motion rhythm — DESIGN.md Operate; JS reads the same numbers from src/lib/motion.ts */
+:root {
+  --vx-ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
+  --vx-ease-depart: cubic-bezier(0.4, 0, 1, 1);
+  --vx-duration-feedback: 160ms;
+  --vx-duration-enter: 220ms;
+  --vx-duration-stagger-item: 280ms;
+  --vx-stagger-step: 35ms;
+  --vx-stagger-cap: 340ms;
+  --vx-duration-overlay: 200ms;
+  --vx-duration-exit: 150ms;
+  --vx-duration-theme: 200ms;
+  --vx-rise: 6px;
+  --vx-lift: -2px;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -152,15 +168,15 @@
     scroll-behavior: smooth;
   }
 
-  html.theme-ready,
-  html.theme-ready * {
+  html.theme-switching,
+  html.theme-switching * {
     transition:
-      background-color 200ms ease,
-      border-color 200ms ease,
-      color 200ms ease,
-      fill 200ms ease,
-      stroke 200ms ease,
-      box-shadow 200ms ease;
+      background-color var(--vx-duration-theme) ease,
+      border-color var(--vx-duration-theme) ease,
+      color var(--vx-duration-theme) ease,
+      fill var(--vx-duration-theme) ease,
+      stroke var(--vx-duration-theme) ease,
+      box-shadow var(--vx-duration-theme) ease;
   }
 
   body {
@@ -220,39 +236,49 @@
 }
 
 @utility vx-enter {
-  animation: vx-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  opacity: 1;
+  transform: none;
+  animation: vx-enter var(--vx-duration-enter) var(--vx-ease-arrive) both;
 }
 
 @utility vx-stagger {
   & > * {
-    animation: vx-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    opacity: 1;
+    transform: none;
+    animation: vx-enter var(--vx-duration-stagger-item) var(--vx-ease-arrive) both;
   }
   & > *:nth-child(1) { animation-delay: 0ms; }
-  & > *:nth-child(2) { animation-delay: 35ms; }
-  & > *:nth-child(3) { animation-delay: 70ms; }
-  & > *:nth-child(4) { animation-delay: 105ms; }
-  & > *:nth-child(5) { animation-delay: 140ms; }
-  & > *:nth-child(6) { animation-delay: 175ms; }
-  & > *:nth-child(7) { animation-delay: 210ms; }
-  & > *:nth-child(8) { animation-delay: 245ms; }
-  & > *:nth-child(9) { animation-delay: 280ms; }
-  & > *:nth-child(10) { animation-delay: 315ms; }
-  & > *:nth-child(n+11) { animation-delay: 340ms; }
+  & > *:nth-child(2) { animation-delay: var(--vx-stagger-step); }
+  & > *:nth-child(3) { animation-delay: calc(var(--vx-stagger-step) * 2); }
+  & > *:nth-child(4) { animation-delay: calc(var(--vx-stagger-step) * 3); }
+  & > *:nth-child(5) { animation-delay: calc(var(--vx-stagger-step) * 4); }
+  & > *:nth-child(6) { animation-delay: calc(var(--vx-stagger-step) * 5); }
+  & > *:nth-child(7) { animation-delay: calc(var(--vx-stagger-step) * 6); }
+  & > *:nth-child(8) { animation-delay: calc(var(--vx-stagger-step) * 7); }
+  & > *:nth-child(9) { animation-delay: calc(var(--vx-stagger-step) * 8); }
+  & > *:nth-child(10) { animation-delay: calc(var(--vx-stagger-step) * 9); }
+  & > *:nth-child(n+11) { animation-delay: var(--vx-stagger-cap); }
 }
 
 @utility vx-card-lift {
   transition:
-    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms ease;
+    transform var(--vx-duration-feedback) var(--vx-ease-arrive),
+    box-shadow var(--vx-duration-feedback) var(--vx-ease-arrive),
+    border-color var(--vx-duration-feedback) ease;
   &:hover {
-    transform: translateY(-2px);
+    transform: translateY(var(--vx-lift));
     box-shadow:
       0 8px 20px -8px oklch(0.3 0.05 250 / 0.28),
       0 2px 6px -2px oklch(0.3 0.04 250 / 0.12);
   }
   &:active {
     transform: translateY(0);
+  }
+  &.vx-card-lift-dragging,
+  &.vx-card-lift-dragging:hover,
+  &.vx-card-lift-dragging:active {
+    transform: none;
+    transition-property: box-shadow, border-color;
   }
 }
 
@@ -273,7 +299,7 @@
 @keyframes vx-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(var(--vx-rise));
   }
   to {
     opacity: 1;
@@ -281,19 +307,60 @@
   }
 }
 
+.vx-drag-overlay {
+  /* Static lifted card in DragOverlay; rotate only when motion is not reduced. */
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vx-drag-overlay {
+    transform: rotate(1deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html.theme-ready,
-  html.theme-ready * {
-    transition: none !important;
+  html {
+    scroll-behavior: auto;
   }
   .vx-enter,
   .vx-stagger > * {
-    animation: none !important;
+    animation: none;
   }
-  .vx-card-lift:hover {
+  .vx-card-lift,
+  .vx-card-lift:hover,
+  .vx-card-lift:active {
     transform: none;
   }
+  .vx-drag-overlay {
+    transform: none;
+  }
+  [data-slot="skeleton"],
+  .animate-pulse {
+    animation: none;
+  }
+  [data-slot="dialog-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-content"],
+  [data-slot="sheet-overlay"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="tooltip-content"],
+  [data-slot="select-content"] {
+    --tw-enter-scale: 1;
+    --tw-exit-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-enter-rotate: 0;
+    --tw-exit-rotate: 0;
+    --tw-enter-blur: 0;
+    --tw-exit-blur: 0;
+  }
 }
+
 
 /* One continuous, theme-aware surface for both halves of the sign-in page. */
 .login-scene {
