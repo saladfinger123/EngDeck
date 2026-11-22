@@ -24,10 +24,10 @@ export function initials(name: string) {
 /** Calendar-day difference between a `YYYY-MM-DD` date and today (local). */
 export function daysFromToday(date: string) {
   const [y, m, d] = date.split("-").map(Number);
-  const target = new Date(y, m - 1, d);
   const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target.getTime() - today.getTime()) / 86400_000);
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((targetUtc - todayUtc) / 86400_000);
 }
 
 export const PROJECT_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#ec4899", "#14b8a6", "#64748b"];

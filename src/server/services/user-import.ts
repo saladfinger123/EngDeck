@@ -1,4 +1,5 @@
 import "server-only";
+import { revalidateTag } from "next/cache";
 import ExcelJS from "exceljs";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -6,7 +7,7 @@ import { db, schema } from "@/db";
 import { hashPassword } from "@/lib/password";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden } from "../errors";
-import { logChange } from "./common";
+import { enqueueWebhookEvent } from "../webhooks/dispatch";
 import { listDepartments } from "./departments";
 
 const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#ec4899", "#14b8a6"];
@@ -235,7 +236,15 @@ export async function importUsers(actor: Actor, data: ArrayBuffer, opts: z.infer
   const valid = rows.filter((r) => !r.errors.length);
   let created = 0;
   if (!opts.dryRun && valid.length) {
-    const hashes = await Promise.all(valid.map((r) => hashPassword(r.password)));
+    const hashes: string[] = [];
+    for (let i = 0; i < valid.length; i += 10) {
+      const chunk = valid.slice(i, i + 10);
+      const chunkHashes = await Promise.all(chunk.map((r) => hashPassword(r.password)));
+      hashes.push(...chunkHashes);
+      if (i + 10 < valid.length) {
+        await new Promise<void>((r) => setImmediate(r));
+      }
+    }
     await db.transaction(async (tx) => {
       const inserted = await tx
         .insert(schema.users)
@@ -253,9 +262,38 @@ export async function importUsers(actor: Actor, data: ArrayBuffer, opts: z.infer
           })),
         )
         .returning({ id: schema.users.id });
-      for (const u of inserted) await logChange(tx, actor, { entityType: "user", entityId: u.id, action: "imported" });
+      if (inserted.length) {
+        await tx.insert(schema.changeLogs).values(
+          inserted.map((u) => ({
+            entityType: "user" as const,
+            entityId: u.id,
+            projectId: null,
+            action: "imported",
+            changes: [],
+            actorId: actor.user.id,
+            viaAgent: actor.viaApiKey,
+          })),
+        );
+        await enqueueWebhookEvent(tx, {
+          entityType: "user",
+          entityId: inserted[0].id,
+          projectId: null,
+          action: "imported",
+          changes: [],
+          meta: { count: inserted.length, userIds: inserted.map((u) => u.id) },
+          actor: { id: actor.user.id, username: actor.user.username, displayName: actor.user.displayName },
+          viaAgent: actor.viaApiKey,
+        });
+      }
       created = inserted.length;
     });
+    if (created > 0) {
+      try {
+        revalidateTag("users-picker", { expire: 0 });
+      } catch {
+        // No-op outside Next.js request context
+      }
+    }
   }
   return {
     dryRun: opts.dryRun,

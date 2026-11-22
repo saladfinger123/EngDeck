@@ -533,6 +533,7 @@ function FieldDialog({ field, onClose }: { field: Field | null; onClose: () => v
                   placeholder={tt("optionPlaceholder")}
                   onChange={(e) => setOption(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (e.key === "Enter") {
                       e.preventDefault();
                       addOption();

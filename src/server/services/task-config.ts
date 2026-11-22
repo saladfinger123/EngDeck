@@ -1,9 +1,18 @@
 import "server-only";
+import { revalidateTag } from "next/cache";
 import { and, asc, count, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden, notFound } from "../errors";
+
+function invalidateTaskMeta() {
+  try {
+    revalidateTag("task-meta", { expire: 0 });
+  } catch {
+    // Ignore outside Next.js cache context (e.g. CLI scripts/tests).
+  }
+}
 
 /** Admin configuration of global task statuses, types and priorities. */
 
@@ -116,6 +125,7 @@ export async function createConfig(actor: Actor, kind: ConfigKind, raw: unknown)
     await db.update(P).set({ level: sql`${P.level} + 1` });
     await db.insert(P).values({ name: input.name, color: input.color, key: k, level: Number(min) });
   }
+  invalidateTaskMeta();
   return listConfig(kind);
 }
 
@@ -134,6 +144,7 @@ export async function updateConfig(actor: Actor, kind: ConfigKind, id: number, r
   } else {
     await db.update(schema.taskPriorities).set(input).where(eq(schema.taskPriorities.id, id));
   }
+  invalidateTaskMeta();
   return listConfig(kind);
 }
 
@@ -155,6 +166,7 @@ export async function reorderConfig(actor: Actor, kind: ConfigKind, ids: number[
       else await tx.update(schema.taskPriorities).set({ level: ids.length - i }).where(eq(schema.taskPriorities.id, id));
     }
   });
+  invalidateTaskMeta();
   return listConfig(kind);
 }
 
@@ -194,5 +206,6 @@ export async function deleteConfig(actor: Actor, kind: ConfigKind, id: number, r
     else if (kind === "types") await tx.delete(schema.taskTypes).where(eq(schema.taskTypes.id, id));
     else await tx.delete(schema.taskPriorities).where(eq(schema.taskPriorities.id, id));
   });
+  invalidateTaskMeta();
   return listConfig(kind);
 }

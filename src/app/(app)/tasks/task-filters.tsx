@@ -67,14 +67,23 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
 
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-      <div className="relative w-full lg:max-w-xs">
-        {pending ? (
-          <Loader2 className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-        ) : (
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        )}
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("tasks.searchPlaceholder")} className="h-8 pl-8" />
-      </div>
+      <search className="contents">
+        <div className="relative w-full lg:max-w-xs">
+          {pending ? (
+            <Loader2 className="absolute top-1/2 start-2.5 size-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <Search className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          )}
+          <Input
+            type="search"
+            aria-label={t("tasks.searchPlaceholder")}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("tasks.searchPlaceholder")}
+            className="h-8 ps-8"
+          />
+        </div>
+      </search>
       <div className="flex flex-wrap items-center gap-2">
         {!lockedProject && (
           <FilterSelect value={get("project")} onChange={(v) => update({ project: v })} placeholder={tf("allProjects")}>

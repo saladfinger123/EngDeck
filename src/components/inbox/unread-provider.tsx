@@ -1,13 +1,15 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { api } from "@/lib/api-client";
+import { cn } from "@/lib/utils";
 
 export type UnreadCounts = { notifications: number; messages: number; total: number };
 
 const ZERO: UnreadCounts = { notifications: 0, messages: 0, total: 0 };
 const POLL_MS = 30_000;
+const PATH_THROTTLE_MS = 15_000;
 
 const Ctx = createContext<{ counts: UnreadCounts; refresh: () => void; set: (c: UnreadCounts) => void }>({
   counts: ZERO,
@@ -21,13 +23,22 @@ export const useUnread = () => useContext(Ctx);
 export function UnreadProvider({ initial, children }: { initial?: UnreadCounts; children: React.ReactNode }) {
   const [counts, setCounts] = useState<UnreadCounts>(initial ?? ZERO);
   const pathname = usePathname();
+  const skippedPathRef = useRef<string | null>(initial !== undefined ? pathname : null);
+  const lastFetchedRef = useRef(0);
   const refresh = useCallback(() => {
-    api<UnreadCounts>("/inbox/unread")
+    lastFetchedRef.current = Date.now();
+    api<UnreadCounts>("/inbox/unread", { priority: "low" })
       .then(setCounts)
       .catch(() => undefined);
   }, []);
 
   useEffect(() => {
+    if (skippedPathRef.current === pathname) {
+      lastFetchedRef.current = Date.now();
+      return;
+    }
+    skippedPathRef.current = null;
+    if (Date.now() - lastFetchedRef.current < PATH_THROTTLE_MS) return;
     refresh();
   }, [pathname, refresh]);
 
@@ -48,10 +59,10 @@ export function CountBadge({ count, className }: { count: number; className?: st
   if (!count) return null;
   return (
     <span
-      className={
-        "inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground tabular " +
-        (className ?? "")
-      }
+      className={cn(
+        "inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground tabular",
+        className,
+      )}
     >
       {count > 99 ? "99+" : count}
     </span>

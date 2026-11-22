@@ -39,14 +39,14 @@ export function DocsShell({ data, children }: { data: TreeData; children: React.
   return (
     <DocsCtx.Provider value={ctx}>
       <div className="flex min-h-[calc(100svh-3.5rem)]">
-        <aside className="vx-atmosphere sticky top-14 hidden h-[calc(100svh-3.5rem)] w-64 shrink-0 border-r border-sidebar-border bg-sidebar/50 md:block">
+        <aside className="vx-atmosphere sticky top-14 hidden h-[calc(100svh-3.5rem)] w-64 shrink-0 border-e border-sidebar-border bg-sidebar/50 md:block">
           <div className="vx-atmosphere-layer opacity-50" aria-hidden />
           <div className="relative z-10 h-full">
             <DocTree />
           </div>
         </aside>
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="vx-atmosphere w-72 border-sidebar-border bg-sidebar p-0">
+          <SheetContent side="left" className="vx-atmosphere w-72 overscroll-contain border-sidebar-border bg-sidebar p-0">
             <div className="vx-atmosphere-layer opacity-50" aria-hidden />
             <SheetTitle className="sr-only">{t("tree")}</SheetTitle>
             <div className="relative z-10 h-full">
@@ -123,10 +123,10 @@ function DocTree() {
         <li key={n.id}>
           <div
             className={cn(
-              "group flex h-7 items-center gap-1 rounded-md pr-1 text-sm transition-colors",
+              "group flex min-h-7 items-center gap-1 rounded-md pe-1 text-sm transition-colors",
               n.id === activeId ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground/85 hover:bg-sidebar-accent/60",
             )}
-            style={{ paddingLeft: 4 + depth * 14 }}
+            style={{ paddingInlineStart: 4 + depth * 14 }}
           >
             <button
               type="button"
@@ -137,7 +137,11 @@ function DocTree() {
             >
               <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
             </button>
-            <Link href={`/docs/${n.id}`} className="flex min-w-0 flex-1 items-center gap-1.5">
+            <Link
+              href={`/docs/${n.id}`}
+              aria-current={n.id === activeId ? "page" : undefined}
+              className="flex min-w-0 flex-1 items-center gap-1.5"
+            >
               <FileText className={cn("size-3.5 shrink-0", n.id === activeId ? "text-primary" : "opacity-60")} />
               <span className="truncate">{n.title}</span>
             </Link>
@@ -145,11 +149,11 @@ function DocTree() {
               <button
                 type="button"
                 onClick={() => openCreate({ scope: n.scope, departmentId: n.departmentId, projectId: n.projectId, parentId: n.id })}
-                className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
+                className="flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                 aria-label={t("newSub")}
                 title={t("newSub")}
               >
-                <Plus className="size-3.5" />
+                <Plus className="size-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -163,8 +167,8 @@ function DocTree() {
     const open = isOpen(k);
     return (
       <li key={k}>
-        <div className="group flex h-7 items-center gap-1 rounded-md pr-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent/60">
-          <button type="button" onClick={() => toggle(k)} className="flex min-w-0 flex-1 items-center gap-1.5 pl-1 text-left" aria-expanded={open}>
+        <div className="group flex min-h-7 items-center gap-1 rounded-md pe-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent/60">
+          <button type="button" onClick={() => toggle(k)} className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-start" aria-expanded={open}>
             <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
             {icon}
             <span className="truncate font-medium">{label}</span>
@@ -174,15 +178,15 @@ function DocTree() {
             <button
               type="button"
               onClick={() => openCreate(create)}
-              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
+              className="flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
               aria-label={t("new")}
               title={t("new")}
             >
-              <Plus className="size-3.5" />
+              <Plus className="size-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
-        {open && (roots.length ? <ul className="mt-0.5">{renderNodes(roots, 1, canCreate)}</ul> : <p className="py-1 pl-9 text-xs text-muted-foreground/70">{t("noPages")}</p>)}
+        {open && (roots.length ? <ul className="vx-stagger mt-0.5">{renderNodes(roots, 1, canCreate)}</ul> : <p className="py-1 ps-9 text-xs text-muted-foreground/70">{t("noPages")}</p>)}
       </li>
     );
   };
@@ -198,15 +202,16 @@ function DocTree() {
           <Plus />
         </Button>
       </div>
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1 overscroll-contain [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
         <div className="space-y-5 px-2 pb-6">
           <nav className="space-y-0.5">
             {quick.map((q) => (
               <Link
                 key={q.view}
                 href={q.view === "recent" ? "/docs" : `/docs?view=${q.view}`}
+                aria-current={view === q.view ? "page" : undefined}
                 className={cn(
-                  "flex h-7 items-center gap-2 rounded-md px-2 text-sm transition-colors",
+                  "flex min-h-7 items-center gap-2 rounded-md px-2 text-sm transition-colors",
                   view === q.view ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60",
                 )}
               >

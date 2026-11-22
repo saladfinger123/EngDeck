@@ -22,7 +22,7 @@ const PASS = args.pass || "admin123";
 const RUNS = Number(args.runs || 7);
 
 function median(xs) {
-  const a = [...xs].sort((x, y) => x - y);
+  const a = xs.toSorted((x, y) => x - y);
   if (!a.length) return null;
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;

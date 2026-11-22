@@ -11,7 +11,7 @@ import { listMilestones } from "@/server/services/milestones";
 import { memberWorkload, projectTaskView, projectViewQuery } from "@/server/services/project-views";
 import { projectWorkLogs } from "@/server/services/work-logs";
 import { getProject, listMembers } from "@/server/services/projects";
-import { listTasks, listTasksQuery, statusBreakdown } from "@/server/services/tasks";
+import { listTaskFacetRows, listTasks, listTasksByIds, listTasksQuery, statusBreakdown } from "@/server/services/tasks";
 import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
 import { TaskLine } from "@/components/task-row";
@@ -88,13 +88,17 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   } else if (tab === "reports") {
     tabPanel = <ProjectReports actor={actor} project={project} week={typeof sp.week === "string" ? sp.week : undefined} />;
   } else if (tab === "members") {
-    const { LazyMembersPanel } = await import("./lazy-panels");
+    const [{ LazyMembersPanel }, members, workload] = await Promise.all([
+      import("./lazy-panels"),
+      listMembers(actor, project.id),
+      memberWorkload(actor, project.id),
+    ]);
     tabPanel = (
       <LazyMembersPanel
         projectKey={project.key}
-        members={await listMembers(actor, project.id)}
+        members={members}
         canManage={project.canManage && !archived}
-        workload={await memberWorkload(actor, project.id)}
+        workload={workload}
       />
     );
   } else if (tab === "activity") {
@@ -289,16 +293,32 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
   const listRaw = { ...raw, scope: "all", project: project.key, ...(hierarchy ? { pageSize: "200" } : {}) };
   const parsed = listTasksQuery.safeParse(listRaw);
   const query = parsed.success ? parsed.data : listTasksQuery.parse({ scope: "all", project: project.key });
-  const [fullResult, customFields] = await Promise.all([
-    listTasks(actor, { ...query, page: 1 }, { unpaginated: true }),
-    customFieldsForProject(actor, project.id),
-  ]);
-  const headerFilters = parseHeaderFilters(raw.hf, customFields);
-  const matching = fullResult.items.filter((task) => matchesHeaders(task, headerFilters, customFields));
-  const headerFacets = buildHeaderFacets(fullResult.items, headerFilters, customFields);
-  const pageSize = Math.min(Math.max(query.pageSize ?? 50, 1), 200);
-  const page = Math.min(Math.max(query.page ?? 1, 1), Math.max(1, Math.ceil(matching.length / pageSize)));
-  const result = { items: matching.slice((page - 1) * pageSize, page * pageSize), total: matching.length, page, pageSize };
+  let result: Awaited<ReturnType<typeof listTasks>>;
+  let customFields: Awaited<ReturnType<typeof customFieldsForProject>>;
+  let facetRows: Awaited<ReturnType<typeof listTaskFacetRows>>;
+  let headerFilters: ReturnType<typeof parseHeaderFilters>;
+  let headerFacets: ReturnType<typeof buildHeaderFacets>;
+  if (!raw.hf) {
+    [result, facetRows, customFields] = await Promise.all([
+      listTasks(actor, query),
+      listTaskFacetRows(actor, query),
+      customFieldsForProject(actor, project.id),
+    ]);
+    headerFilters = parseHeaderFilters(raw.hf, customFields);
+    headerFacets = buildHeaderFacets(facetRows, headerFilters, customFields);
+  } else {
+    [facetRows, customFields] = await Promise.all([
+      listTaskFacetRows(actor, query),
+      customFieldsForProject(actor, project.id),
+    ]);
+    headerFilters = parseHeaderFilters(raw.hf, customFields);
+    headerFacets = buildHeaderFacets(facetRows, headerFilters, customFields);
+    const matching = facetRows.filter((task) => matchesHeaders(task, headerFilters, customFields));
+    const pageSize = Math.min(Math.max(query.pageSize ?? 50, 1), 200);
+    const page = Math.min(Math.max(query.page ?? 1, 1), Math.max(1, Math.ceil(matching.length / pageSize)));
+    const pageIds = matching.slice((page - 1) * pageSize, page * pageSize).map((t) => t.id);
+    result = { items: await listTasksByIds(actor, pageIds), total: matching.length, page, pageSize };
+  }
   const hasHeaderFilters = Object.keys(headerFilters).length > 0;
   const filtered = hasHeaderFilters || ["q", "status", "type", "priority", "assignee", "due", "followUp"].some((k) => raw[k]) || (raw.state && raw.state !== "open");
   return (

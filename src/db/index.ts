@@ -12,7 +12,8 @@ function connectionString() {
   throw new Error("DATABASE_URL is not set");
 }
 
-const client = globalForDb.pgClient ?? postgres(connectionString(), { max: 10, onnotice: () => {} });
+const poolMax = Number(process.env.PG_MAX ?? 10);
+const client = globalForDb.pgClient ?? postgres(connectionString(), { max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 10, onnotice: () => {} });
 if (process.env.NODE_ENV !== "production") globalForDb.pgClient = client;
 
 export const db = drizzle(client, { schema });

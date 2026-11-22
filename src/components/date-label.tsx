@@ -40,10 +40,10 @@ export function DueDate({
         ? "text-warning font-medium"
         : "text-muted-foreground";
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-sm tabular", tone, className)}>
-      {showIcon && <CalendarClock className="size-3.5" />}
+    <time dateTime={date} className={cn("inline-flex items-center gap-1 whitespace-nowrap text-sm tabular", tone, className)}>
+      {showIcon && <CalendarClock className="size-3.5" aria-hidden="true" />}
       {label}
-    </span>
+    </time>
   );
 }
 

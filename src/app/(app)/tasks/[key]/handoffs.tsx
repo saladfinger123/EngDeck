@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { useAppData } from "@/components/app-data";
 import { RelativeTime } from "@/components/date-label";
 import { EmptyState } from "@/components/empty-state";
-import { RichTextEditor, RichTextView, type RichValue } from "@/components/rich-text/editor";
+import { LazyRichTextEditor } from "@/components/rich-text/lazy-editor";
+import { RichTextView, type RichValue } from "@/components/rich-text/viewer";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserPicker } from "@/components/user-picker";
 import type { HandoffDTO } from "@/server/services/handoffs";
@@ -44,7 +45,7 @@ export function Handoffs({ taskKey, handoffs, members, canCreate }: { taskKey: s
       {handoffs.length === 0 && !composing && <EmptyState compact icon={ArrowRightLeft} description={t("empty")} />}
       {handoffs.length > 0 && (
         <ol className="relative space-y-4 before:absolute before:top-2 before:bottom-2 before:left-[15px] before:w-px before:bg-border">
-          {[...handoffs].reverse().map((h) => (
+          {handoffs.toReversed().map((h) => (
             <HandoffCard key={h.id} handoff={h} />
           ))}
         </ol>
@@ -195,7 +196,7 @@ function Composer({ taskKey, recipients, onDone }: { taskKey: string; recipients
       </div>
       <div className="grid gap-1.5">
         <Label>{t("content")}</Label>
-        <RichTextEditor content={null} placeholder={t("contentPlaceholder")} onChange={setContent} onSubmit={() => submit()} />
+        <LazyRichTextEditor content={null} placeholder={t("contentPlaceholder")} onChange={setContent} onSubmit={() => submit()} />
       </div>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDone}>

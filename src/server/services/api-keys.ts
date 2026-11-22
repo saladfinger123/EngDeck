@@ -17,30 +17,36 @@ function assertInteractive(actor: Actor) {
 
 export const listApiKeysQuery = z.object({ all: z.enum(["true", "false"]).optional() });
 
+const apiKeyColumns = {
+  id: K.id,
+  name: K.name,
+  prefix: K.prefix,
+  lastUsedAt: K.lastUsedAt,
+  expiresAt: K.expiresAt,
+  revokedAt: K.revokedAt,
+  createdAt: K.createdAt,
+  user: userSummaryColumns,
+};
+
+function toApiKeyDTO<T extends { revokedAt: Date | null; expiresAt: Date | null }>(row: T, now: number) {
+  return {
+    ...row,
+    status: row.revokedAt ? ("revoked" as const) : row.expiresAt && row.expiresAt.getTime() <= now ? ("expired" as const) : ("active" as const),
+  };
+}
+
 export async function listApiKeys(actor: Actor, opts: { all?: boolean } = {}) {
   assertInteractive(actor);
   const showAll = opts.all && isAdmin(actor);
   const rows = await db
-    .select({
-      id: K.id,
-      name: K.name,
-      prefix: K.prefix,
-      lastUsedAt: K.lastUsedAt,
-      expiresAt: K.expiresAt,
-      revokedAt: K.revokedAt,
-      createdAt: K.createdAt,
-      user: userSummaryColumns,
-    })
+    .select(apiKeyColumns)
     .from(K)
     .innerJoin(schema.users, eq(schema.users.id, K.userId))
     .where(showAll ? undefined : eq(K.userId, actor.user.id))
     .orderBy(isNull(K.revokedAt), desc(K.createdAt));
   const now = Date.now();
   return rows
-    .map((r) => ({
-      ...r,
-      status: r.revokedAt ? ("revoked" as const) : r.expiresAt && r.expiresAt.getTime() <= now ? ("expired" as const) : ("active" as const),
-    }))
+    .map((r) => toApiKeyDTO(r, now))
     .sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active"));
 }
 
@@ -74,7 +80,12 @@ export async function createApiKey(actor: Actor, input: z.infer<typeof createApi
       expiresAt: input.expiresInDays ? new Date(Date.now() + input.expiresInDays * 86400_000) : null,
     })
     .returning({ id: K.id });
-  const key = (await listApiKeys(actor, { all: true })).find((k) => k.id === row.id)!;
+  const [createdRow] = await db
+    .select(apiKeyColumns)
+    .from(K)
+    .innerJoin(schema.users, eq(schema.users.id, K.userId))
+    .where(eq(K.id, row.id));
+  const key = toApiKeyDTO(createdRow, Date.now());
   // The plaintext secret is only ever returned here.
   return { ...key, secret };
 }

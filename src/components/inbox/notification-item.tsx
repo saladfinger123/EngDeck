@@ -51,7 +51,7 @@ export function NotificationItem({
       <span className="relative mt-0.5 shrink-0">
         <UserAvatar user={item.actor} size="md" />
         <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full border-2 border-popover bg-muted text-muted-foreground">
-          <Icon className="size-2.5" />
+          <Icon className="size-2.5" aria-hidden="true" />
         </span>
       </span>
       <span className="min-w-0 flex-1 text-sm leading-snug">

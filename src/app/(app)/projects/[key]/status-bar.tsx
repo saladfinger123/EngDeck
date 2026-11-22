@@ -9,7 +9,7 @@ export function StatusBar({ segments, total }: { segments: Segment[]; total: num
   const t = useTranslations();
   return (
     <div className="mt-4 space-y-3">
-      <div className="flex h-2.5 overflow-hidden rounded-full bg-muted">
+      <div className="flex h-2.5 overflow-hidden rounded-full bg-muted forced-colors:border forced-colors:border-[CanvasText]">
         {total > 0 &&
           segments
             .filter((s) => s.count > 0)
@@ -18,7 +18,7 @@ export function StatusBar({ segments, total }: { segments: Segment[]; total: num
       <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
         {segments.map((s) => (
           <li key={s.id} className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="size-2 rounded-full" style={{ backgroundColor: s.color }} />
+            <span aria-hidden="true" className="size-2 rounded-full forced-colors:border forced-colors:border-[CanvasText]" style={{ backgroundColor: s.color }} />
             {metaLabel(t, "status", s)}
             <span className="font-medium text-foreground tabular">{s.count}</span>
           </li>

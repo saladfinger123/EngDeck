@@ -47,7 +47,7 @@ export function FeedFilters({ projects }: { projects: { id: number; key: string;
           <SelectItem value="all">{t("allProjects")}</SelectItem>
           {projects.map((p) => (
             <SelectItem key={p.id} value={String(p.id)}>
-              <span className="size-2 rounded-full" style={{ backgroundColor: p.color ?? "#6366f1" }} />
+              <span className="size-2 rounded-full" style={{ backgroundColor: p.color ?? "#6366f1" }} aria-hidden="true" />
               {p.name}
             </SelectItem>
           ))}
@@ -101,17 +101,23 @@ export function FeedList({ initial, query, pageSize }: { initial: ActivityDTO[];
     if (g?.key === k) g.items.push(item);
     else groups.push({ key: k, date: new Date(item.createdAt), items: [item] });
   }
-  const today = dayKey(new Date());
-  const yesterday = dayKey(new Date(new Date().getTime() - 86400_000));
+  const todayDate = new Date();
+  const today = dayKey(todayDate);
+  const yest = new Date(todayDate);
+  yest.setDate(yest.getDate() - 1);
+  const yesterday = dayKey(yest);
 
   return (
     <div className="space-y-6">
-      {groups.map((g) => (
+      {groups.map((g, idx) => (
         <section key={g.key}>
           <h2 className="sticky top-14 z-10 -mx-1 mb-3 bg-background/90 px-1 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur">
             {g.key === today ? tc("today") : g.key === yesterday ? tc("yesterday") : format.dateTime(g.date, { dateStyle: "full" })}
           </h2>
-          <div className="rounded-xl border bg-card p-4 sm:p-5">
+          <div
+            className="rounded-xl border bg-card p-4 sm:p-5"
+            style={idx >= 2 ? { contentVisibility: "auto", containIntrinsicBlockSize: "auto 12rem" } : undefined}
+          >
             <ActivityFeed items={g.items} withTarget />
           </div>
         </section>
@@ -121,7 +127,7 @@ export function FeedList({ initial, query, pageSize }: { initial: ActivityDTO[];
           <p className="text-sm text-muted-foreground">{t("end")}</p>
         ) : (
           <Button variant="outline" size="sm" onClick={more} disabled={loading}>
-            {loading && <Loader2 className="animate-spin" />}
+            {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
             {t("loadMore")}
           </Button>
         )}

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -126,12 +127,11 @@ export const listTasksQuery = z.object({
 
 export type ListTasksQuery = z.infer<typeof listTasksQuery>;
 
-export async function listTasks(actor: Actor, query: ListTasksQuery, options?: { unpaginated?: boolean }) {
-  const { limit, offset, page, pageSize } = pageParams(query.page, query.pageSize);
+export async function buildListTasksWhere(actor: Actor, query: ListTasksQuery): Promise<SQL[] | null> {
   const where: SQL[] = [isNull(T.deletedAt)];
   const visible = await visibleProjectIds(actor);
   if (visible) {
-    if (visible.length === 0) return { items: [], total: 0, page, pageSize };
+    if (visible.length === 0) return null;
     where.push(inArray(T.projectId, visible));
   }
   const me = actor.user.id;
@@ -169,7 +169,10 @@ export async function listTasks(actor: Actor, query: ListTasksQuery, options?: {
   if (query.followUp === "today") where.push(eq(T.nextFollowUpDate, isoDate()), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "week") where.push(gte(T.nextFollowUpDate, isoDate()), lte(T.nextFollowUpDate, isoDate(7)), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "none") where.push(isNull(T.nextFollowUpDate));
+  return where;
+}
 
+function buildListTasksOrderBy(query: ListTasksQuery) {
   const dir = query.order ?? (query.sort === "due" || query.sort === "followUp" || query.sort === "key" ? "asc" : "desc");
   const by = dir === "asc" ? asc : desc;
   const dueOrder = dir === "asc" ? sql`${T.dueDate} asc nulls last` : sql`${T.dueDate} desc nulls last`;
@@ -180,11 +183,10 @@ export async function listTasks(actor: Actor, query: ListTasksQuery, options?: {
     dir === "asc"
       ? sql`${schema.taskPriorities.level} asc nulls last`
       : sql`${schema.taskPriorities.level} desc nulls last`;
-  const orderBy =
-    query.sort === "due"
-      ? [dueOrder, desc(T.id)]
-      : query.sort === "followUp"
-        ? [followUpOrder, desc(T.id)]
+  return query.sort === "due"
+    ? [dueOrder, desc(T.id)]
+    : query.sort === "followUp"
+      ? [followUpOrder, desc(T.id)]
       : query.sort === "priority"
         ? [priorityOrder, desc(T.updatedAt)]
         : query.sort === "created"
@@ -192,6 +194,13 @@ export async function listTasks(actor: Actor, query: ListTasksQuery, options?: {
           : query.sort === "key"
             ? [by(schema.projects.key), by(T.number)]
             : [by(T.updatedAt)];
+}
+
+export async function listTasks(actor: Actor, query: ListTasksQuery, options?: { unpaginated?: boolean }) {
+  const { limit, offset, page, pageSize } = pageParams(query.page, query.pageSize);
+  const where = await buildListTasksWhere(actor, query);
+  if (!where) return { items: [], total: 0, page, pageSize };
+  const orderBy = buildListTasksOrderBy(query);
 
   const [rows, [{ total }]] = await Promise.all([
     baseQuery()
@@ -210,6 +219,99 @@ export async function listTasks(actor: Actor, query: ListTasksQuery, options?: {
   return { items: rows.map(toDTO), total, page, pageSize };
 }
 
+const taskFacetSelection = {
+  task: {
+    id: T.id,
+    number: T.number,
+    title: T.title,
+    parentId: T.parentId,
+    startDate: T.startDate,
+    dueDate: T.dueDate,
+    waitingSince: T.waitingSince,
+    nextFollowUpDate: T.nextFollowUpDate,
+    customFields: T.customFields,
+    completedAt: T.completedAt,
+    createdAt: T.createdAt,
+    updatedAt: T.updatedAt,
+  },
+  project: taskSelection.project,
+  status: taskSelection.status,
+  type: taskSelection.type,
+  priority: taskSelection.priority,
+  milestone: taskSelection.milestone,
+  parent: taskSelection.parent,
+  assignee: taskSelection.assignee,
+  reviewer: taskSelection.reviewer,
+};
+
+/** Lean task rows for header facets and in-memory header filtering (omits heavy text columns and creator join). */
+export async function listTaskFacetRows(actor: Actor, query: ListTasksQuery): Promise<TaskDTO[]> {
+  const where = await buildListTasksWhere(actor, query);
+  if (!where) return [];
+  const orderBy = buildListTasksOrderBy(query);
+  const rows = await db
+    .select(taskFacetSelection)
+    .from(T)
+    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+    .innerJoin(S, eq(S.id, T.statusId))
+    .leftJoin(schema.taskTypes, eq(schema.taskTypes.id, T.typeId))
+    .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
+    .leftJoin(schema.milestones, eq(schema.milestones.id, T.milestoneId))
+    .leftJoin(parentTask, eq(parentTask.id, T.parentId))
+    .leftJoin(assignee, eq(assignee.id, T.assigneeId))
+    .leftJoin(reviewer, eq(reviewer.id, T.reviewerId))
+    .where(and(...where))
+    .orderBy(...orderBy);
+  const today = isoDate();
+  return rows.map((r): TaskDTO => {
+    const { task } = r;
+    const isClosed = (CLOSED as readonly string[]).includes(r.status.category);
+    return {
+      id: task.id,
+      key: `${r.project.key}-${task.number}`,
+      number: task.number,
+      title: task.title,
+      description: null,
+      project: r.project,
+      status: r.status,
+      type: r.type,
+      priority: r.priority,
+      milestone: r.milestone,
+      assignee: r.assignee,
+      reviewer: r.reviewer,
+      creator: null,
+      parentId: task.parentId,
+      parent: r.parent ? { id: r.parent.id, key: `${r.project.key}-${r.parent.number}`, title: r.parent.title } : null,
+      startDate: task.startDate,
+      dueDate: task.dueDate,
+      waitingSince: task.waitingSince,
+      nextFollowUpDate: task.nextFollowUpDate,
+      nextAction: null,
+      waitingOn: null,
+      completionCriteria: null,
+      latestProgress: null,
+      estimateHours: null,
+      customFields: task.customFields,
+      isOverdue: !isClosed && !!task.dueDate && task.dueDate < today,
+      completedAt: task.completedAt,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+    };
+  });
+}
+
+/** Fetches full TaskDTOs for an ordered list of task ids visible to the actor. */
+export async function listTasksByIds(actor: Actor, ids: number[]): Promise<TaskDTO[]> {
+  if (!ids.length) return [];
+  const visible = await visibleProjectIds(actor);
+  if (visible && visible.length === 0) return [];
+  const where: SQL[] = [isNull(T.deletedAt), inArray(T.id, ids)];
+  if (visible) where.push(inArray(T.projectId, visible));
+  const rows = await baseQuery().where(and(...where));
+  const byId = new Map(rows.map((r) => [r.task.id, toDTO(r)]));
+  return ids.map((id) => byId.get(id)).filter((t): t is TaskDTO => t !== undefined);
+}
+
 /** Resolves `PJ-12` or a numeric id. */
 async function resolveTaskId(ref: string | number) {
   if (typeof ref === "number" || /^\d+$/.test(ref)) return Number(ref);
@@ -224,7 +326,7 @@ async function resolveTaskId(ref: string | number) {
   return row.id;
 }
 
-export async function getTask(actor: Actor, ref: string | number) {
+async function loadTask(actor: Actor, ref: string | number) {
   const id = await resolveTaskId(ref);
   const [row] = await baseQuery().where(and(eq(T.id, id), isNull(T.deletedAt)));
   if (!row) throw notFound("Task");
@@ -232,6 +334,8 @@ export async function getTask(actor: Actor, ref: string | number) {
   const role = isAdmin(actor) ? "admin" : await memberRole(row.project.id, actor.user.id);
   return { ...toDTO(row), canEdit: role != null && role !== "viewer" };
 }
+
+export const getTask = cache(loadTask);
 
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD").nullish();
 const optId = z.number().int().positive().nullish();
@@ -397,7 +501,7 @@ export async function createTask(actor: Actor, input: z.infer<typeof createTaskI
     await notifyTaskPeople(tx, actor, row.id, input);
     return row.id;
   });
-  return getTask(actor, id);
+  return loadTask(actor, id);
 }
 
 type RefLabel = { id: number; label: string; key?: string } | null;
@@ -478,7 +582,7 @@ export async function updateTask(actor: Actor, ref: string | number, input: z.in
   else if (input.closure) throw new ApiError("validation_failed", "Closure requires a transition into a closed status");
   const closure = input.closure ? closureInput.parse(input.closure) : null;
   const evidence = closure ? await normalizeClosureEvidence(actor, id, closure) : [];
-  if (!changes.length) return getTask(actor, id);
+  if (!changes.length) return loadTask(actor, id);
 
   if (patch.statusId) patch.completedAt = targetStatus.category === "done" ? new Date() : null;
   await db.transaction(async (tx) => {
@@ -503,7 +607,7 @@ export async function updateTask(actor: Actor, ref: string | number, input: z.in
     }
     await notifyTaskPeople(tx, actor, id, { assigneeId: patch.assigneeId, reviewerId: patch.reviewerId });
   });
-  return getTask(actor, id);
+  return loadTask(actor, id);
 }
 
 export async function deleteTask(actor: Actor, ref: string | number) {

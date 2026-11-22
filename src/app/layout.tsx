@@ -1,12 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Sora, Source_Code_Pro } from "next/font/google";
-import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
-import { MotionRoot } from "@/components/motion/motion-root";
+import { IntlScope, ROOT_NAMESPACES } from "@/i18n/scope";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+};
 
 const sora = Sora({
   variable: "--font-sora",
@@ -41,12 +44,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang={locale} suppressHydrationWarning className={`${sora.variable} ${sourceCode.variable} h-full antialiased`}>
       <body className="min-h-full">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <MotionRoot>
-            <NextIntlClientProvider>
-              <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
-              <Toaster position="bottom-right" richColors closeButton />
-            </NextIntlClientProvider>
-          </MotionRoot>
+          <IntlScope namespaces={ROOT_NAMESPACES}>
+            <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+            <Toaster position="bottom-right" richColors closeButton />
+          </IntlScope>
         </ThemeProvider>
       </body>
     </html>

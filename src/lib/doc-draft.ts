@@ -1,4 +1,4 @@
-import type { RichValue } from "@/components/rich-text/editor";
+import type { RichValue } from "@/components/rich-text/viewer";
 
 const PREFIX = "vertex:doc-draft:v1:";
 
@@ -11,7 +11,12 @@ export type DocDraft = {
 export const docDraftKey = (userId: number, docId: number) => `${PREFIX}${userId}:${docId}`;
 
 export function readDocDraft(storage: Storage, key: string): DocDraft | null {
-  const raw = storage.getItem(key);
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(key);
+  } catch {
+    return null;
+  }
   if (!raw) return null;
   try {
     const draft: unknown = JSON.parse(raw);
@@ -25,15 +30,23 @@ export function readDocDraft(storage: Storage, key: string): DocDraft | null {
     }
     return value as DocDraft;
   } catch {
-    storage.removeItem(key);
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Ignore storage access errors in private/restricted contexts.
+    }
     return null;
   }
 }
 
 export function clearUserDocDrafts(storage: Storage, userId: number) {
-  const prefix = `${PREFIX}${userId}:`;
-  for (let i = storage.length - 1; i >= 0; i--) {
-    const key = storage.key(i);
-    if (key?.startsWith(prefix)) storage.removeItem(key);
+  try {
+    const prefix = `${PREFIX}${userId}:`;
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) storage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors in private/restricted contexts.
   }
 }

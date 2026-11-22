@@ -94,7 +94,7 @@ function NotificationList({ initial, onCounts }: { initial: NotificationDTO[]; o
         </Button>
       </div>
       {shown.length ? (
-        <div className="space-y-0.5 rounded-xl border bg-card p-1.5">
+        <div className="vx-stagger space-y-0.5 rounded-xl border bg-card p-1.5">
           {shown.map((n) => (
             <NotificationItem key={n.id} item={n} onOpen={(x) => !x.readAt && void markRead({ ids: [x.id] })} />
           ))}

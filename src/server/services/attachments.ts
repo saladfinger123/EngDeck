@@ -93,18 +93,45 @@ async function storeFile(actor: Actor, file: File, values: { taskId?: number; do
   }
 }
 
+/** Estimates decoded byte length of a base64 string without allocating a decoded Buffer. */
+export function estimateBase64Bytes(b64: string): number {
+  let len = 0;
+  let last1 = "";
+  let last2 = "";
+  for (let i = 0; i < b64.length; i++) {
+    const ch = b64[i];
+    if (ch === " " || ch === "\n" || ch === "\r" || ch === "\t") continue;
+    len++;
+    last2 = last1;
+    last1 = ch;
+  }
+  if (len === 0) return 0;
+  const padding = last1 === "=" ? (last2 === "=" ? 2 : 1) : 0;
+  return Math.max(0, Math.floor((len * 3) / 4) - padding);
+}
+
 /** Build a File from base64 (MCP / API clients that cannot send multipart). */
 export function fileFromBase64(filename: string, contentBase64: string, mimeType?: string | null) {
-  let bytes: Uint8Array;
+  const maxBytes = maxAttachmentBytes();
+  const estimated = estimateBase64Bytes(contentBase64);
+  if (estimated === 0) throw new ApiError("bad_request", "The file is empty");
+  if (estimated > maxBytes) {
+    throw new ApiError("bad_request", `Files may be at most ${Math.round(maxBytes / 1048576)} MB`, { code: "too_large" });
+  }
+  let buf: Buffer;
   try {
-    bytes = Uint8Array.from(Buffer.from(contentBase64, "base64"));
+    buf = Buffer.from(contentBase64, "base64");
   } catch {
     throw new ApiError("bad_request", "Invalid base64 content");
   }
-  if (!bytes.byteLength) throw new ApiError("bad_request", "The file is empty");
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return new File([copy], safeFilename(filename), { type: (mimeType || "application/octet-stream").slice(0, 120) });
+  if (!buf.byteLength) throw new ApiError("bad_request", "The file is empty");
+  if (buf.byteLength > maxBytes) {
+    throw new ApiError("bad_request", `Files may be at most ${Math.round(maxBytes / 1048576)} MB`, { code: "too_large" });
+  }
+  const view = new Uint8Array(buf.buffer as ArrayBuffer, buf.byteOffset, buf.byteLength);
+  return new File([view], safeFilename(filename), {
+    type: (mimeType || "application/octet-stream").slice(0, 120),
+  });
 }
 
 export async function addAttachment(actor: Actor, taskRef: string | number, file: File) {
