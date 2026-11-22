@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache, revalidateTag } from "next/cache";
 import { and, asc, count, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -6,6 +7,14 @@ import { hashPassword, verifyPassword } from "@/lib/password";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
 import { logChange } from "./common";
+
+function invalidateUsersPicker() {
+  try {
+    revalidateTag("users-picker", { expire: 0 });
+  } catch {
+    // Ignore outside Next.js cache context (e.g. CLI scripts/tests).
+  }
+}
 
 const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#ec4899", "#14b8a6"];
 
@@ -52,6 +61,28 @@ export async function listUsers(actor: Actor, query: z.infer<typeof listUsersQue
     .leftJoin(schema.departments, eq(schema.departments.id, schema.users.departmentId))
     .where(and(...filters))
     .orderBy(asc(schema.users.id));
+}
+
+const loadUserPickerSummary = unstable_cache(
+  async () =>
+    db
+      .select({
+        id: schema.users.id,
+        username: schema.users.username,
+        displayName: schema.users.displayName,
+        avatarColor: schema.users.avatarColor,
+        departmentName: schema.departments.name,
+      })
+      .from(schema.users)
+      .leftJoin(schema.departments, eq(schema.departments.id, schema.users.departmentId))
+      .where(eq(schema.users.isActive, true))
+      .orderBy(asc(schema.users.id)),
+  ["users-picker"],
+  { tags: ["users-picker"], revalidate: 120 },
+);
+
+export async function listUserPickerSummary() {
+  return loadUserPickerSummary();
 }
 
 export async function getUser(id: number) {
@@ -105,6 +136,7 @@ export async function createUser(actor: Actor, input: z.infer<typeof createUserI
     })
     .returning({ id: schema.users.id });
   await logChange(db, actor, { entityType: "user", entityId: row.id, action: "created" });
+  invalidateUsersPicker();
   return getUser(row.id);
 }
 
@@ -134,6 +166,7 @@ export async function updateUser(actor: Actor, id: number, input: z.infer<typeof
     .filter(([k, v]) => v !== undefined && (before as Record<string, unknown>)[k] !== v)
     .map(([field, to]) => ({ field, from: (before as Record<string, unknown>)[field] ?? null, to }));
   if (changes.length) await logChange(db, actor, { entityType: "user", entityId: id, action: "updated", changes });
+  invalidateUsersPicker();
   return getUser(id);
 }
 
@@ -160,6 +193,7 @@ export async function updateMe(actor: Actor, input: z.infer<typeof updateMeInput
     .update(schema.users)
     .set({ ...input, ...(input.email !== undefined && { email: input.email || null }) })
     .where(eq(schema.users.id, actor.user.id));
+  invalidateUsersPicker();
   return getUser(actor.user.id);
 }
 

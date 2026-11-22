@@ -4,8 +4,18 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations, type DateTimeFormatOptions } from "next-intl";
-import { Clock, Plus, Trash2 } from "lucide-react";
+import { Clock, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,6 +55,8 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
   const apiError = useApiError();
   const { params, update, pending } = useUrlState();
   const [open, setOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectWorkLogs["items"][number] | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const { summary, items } = data;
   const fmtDay = (d: string, opts: DateTimeFormatOptions = { month: "short", day: "numeric" }) => {
     const [y, m, day] = d.split("-").map(Number);
@@ -53,12 +65,15 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
 
   const days = (() => {
     if (!from || !to) return summary.byDay;
-    const start = Date.parse(`${from}T00:00:00Z`) / DAY;
-    const end = Date.parse(`${to}T00:00:00Z`) / DAY;
-    if (end - start > 62) return summary.byDay;
+    const [fy, fm, fd] = from.split("-").map(Number);
+    const [ty, tm, td] = to.split("-").map(Number);
+    const start = Date.UTC(fy, fm - 1, fd) / DAY;
+    const end = Date.UTC(ty, tm - 1, td) / DAY;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 62) return summary.byDay;
     const map = new Map(summary.byDay.map((d) => [d.date, d.hours]));
     return Array.from({ length: end - start + 1 }, (_, i) => {
-      const date = new Date((start + i) * DAY).toISOString().slice(0, 10);
+      const d = new Date(Date.UTC(fy, fm - 1, fd + i));
+      const date = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
       return { date, hours: map.get(date) ?? 0 };
     });
   })();
@@ -66,14 +81,18 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
   const maxUser = Math.max(1, ...summary.byUser.map((u) => u.hours));
   const maxTask = Math.max(1, ...summary.byTask.map((u) => u.hours));
 
-  async function remove(id: number) {
-    if (!window.confirm(t("deleteConfirm"))) return;
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api(`/work-logs/${id}`, { method: "DELETE" });
+      await api(`/work-logs/${deleteTarget.id}`, { method: "DELETE" });
       toast.success(t("deleted"));
+      setDeleteTarget(null);
       router.refresh();
     } catch (err) {
       apiError.show(err);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -85,6 +104,7 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
             <button
               key={r}
               type="button"
+              aria-pressed={range === r}
               onClick={() => update({ range: r === "month" ? null : r, from: null, to: null })}
               className={cn("h-7 rounded-md px-2.5 text-sm", range === r ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
             >
@@ -125,7 +145,7 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
         </div>
         {canEdit && (
           <Button className="lg:ml-auto" onClick={() => setOpen(true)}>
-            <Plus />
+            <Plus aria-hidden="true" />
             {t("log")}
           </Button>
         )}
@@ -176,6 +196,7 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
                         <span className="font-medium tabular">{u.hours}h</span>
                       </div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <progress value={u.hours} max={maxUser} aria-label={`${u.user.displayName}: ${u.hours}h`} className="sr-only" />
                         <div className="h-full rounded-full bg-chart-2" style={{ width: `${(u.hours / maxUser) * 100}%` }} />
                       </div>
                     </div>
@@ -200,6 +221,12 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
                       <span className="shrink-0 font-medium tabular">{x.hours}h</span>
                     </div>
                     <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+                      <progress
+                        value={x.hours}
+                        max={maxTask}
+                        aria-label={`${x.task ? `${x.task.key} ${x.task.title}` : t("noTask")}: ${x.hours}h`}
+                        className="sr-only"
+                      />
                       <div className="h-full rounded-full bg-chart-3" style={{ width: `${(x.hours / maxTask) * 100}%` }} />
                     </div>
                   </li>
@@ -246,8 +273,8 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
                     <TableCell className="text-right font-medium tabular">{i.hours}h</TableCell>
                     <TableCell className="pr-4">
                       {(i.user.id === me.id || canManage) && canEdit && (
-                        <Button variant="ghost" size="icon-sm" aria-label={tc("delete")} onClick={() => remove(i.id)}>
-                          <Trash2 />
+                        <Button variant="ghost" size="icon-sm" aria-label={tc("delete")} onClick={() => setDeleteTarget(i)}>
+                          <Trash2 aria-hidden="true" />
                         </Button>
                       )}
                     </TableCell>
@@ -259,6 +286,35 @@ export function HoursPanel({ projectKey, data, range, from, to, members, tasks, 
         </>
       )}
       {open && <WorkLogDialog open={open} onOpenChange={setOpen} projectKey={projectKey} tasks={tasks} />}
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deleteConfirm")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget ? `${fmtDay(deleteTarget.workDate, { dateStyle: "medium" })} · ${deleteTarget.user.displayName} · ${deleteTarget.hours}h` : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDelete();
+              }}
+            >
+              {deleting && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {deleting ? tc("deleting") : tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

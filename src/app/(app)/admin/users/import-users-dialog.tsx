@@ -37,12 +37,23 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
   const locale = useLocale();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const dropzoneRef = useRef<HTMLButtonElement>(null);
+  const pwRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [defaultPassword, setDefaultPassword] = useState("");
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [pending, setPending] = useState<"check" | "import" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [pwTouched, setPwTouched] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  function closeDialog() {
+    setPwTouched(false);
+    setSubmitted(false);
+    setError(null);
+    onClose();
+  }
 
   async function send(dryRun: boolean) {
     if (!file) return null;
@@ -60,6 +71,16 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function check() {
+    setSubmitted(true);
+    if (!file) {
+      setError(t("drop"));
+      dropzoneRef.current?.focus();
+      return;
+    }
+    if (passwordTooShort) {
+      pwRef.current?.focus();
+      return;
+    }
     setPending("check");
     setError(null);
     try {
@@ -77,7 +98,7 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
     try {
       const res = await send(false);
       toast.success(t("done", { count: res?.created ?? 0 }));
-      onClose();
+      closeDialog();
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -94,9 +115,10 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
   }
 
   const passwordTooShort = defaultPassword.length > 0 && defaultPassword.length < 6;
+  const showPwError = (pwTouched || submitted) && passwordTooShort;
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && closeDialog()}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
@@ -105,7 +127,10 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
 
         <div className="grid gap-4 md:grid-cols-[1fr_16rem]">
           <button
+            ref={dropzoneRef}
+            id="imp-file"
             type="button"
+            aria-describedby={error && !file ? "imp-error" : undefined}
             onClick={() => inputRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
@@ -152,27 +177,48 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
             <div className="grid gap-1.5">
               <Label htmlFor="imp-pw">{t("defaultPassword")}</Label>
               <Input
+                ref={pwRef}
                 id="imp-pw"
                 type="text"
                 autoComplete="off"
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="none"
                 value={defaultPassword}
-                aria-invalid={passwordTooShort}
+                aria-invalid={showPwError ? true : false}
+                aria-describedby={showPwError ? "imp-pw-error imp-pw-hint" : "imp-pw-hint"}
+                onBlur={() => setPwTouched(true)}
                 onChange={(e) => {
                   setDefaultPassword(e.target.value);
                   setPreview(null);
                 }}
               />
-              <p className="text-xs text-muted-foreground">{t("defaultPasswordHint")}</p>
+              {showPwError && (
+                <p id="imp-pw-error" className="text-xs text-destructive">
+                  {t("errors.password_short")}
+                </p>
+              )}
+              <p id="imp-pw-hint" className="text-xs text-muted-foreground">{t("defaultPasswordHint")}</p>
             </div>
           </div>
         </div>
 
-        {error && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            {error}
-          </div>
-        )}
+        <div
+          id="imp-error"
+          role="alert"
+          className={
+            error
+              ? "flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+              : "sr-only"
+          }
+        >
+          {error ? (
+            <>
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{error}</span>
+            </>
+          ) : null}
+        </div>
 
         {preview && (
           <div className="space-y-2">
@@ -228,7 +274,7 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={closeDialog}>
             {tc("cancel")}
           </Button>
           {preview && preview.valid > 0 ? (
@@ -237,7 +283,7 @@ function ImportUsersDialog({ onClose }: { onClose: () => void }) {
               {pending === "import" ? t("importing") : t("importN", { count: preview.valid })}
             </Button>
           ) : (
-            <Button onClick={check} disabled={!file || passwordTooShort || pending !== null}>
+            <Button onClick={check} disabled={pending !== null}>
               {pending === "check" && <Loader2 className="animate-spin" />}
               {pending === "check" ? t("validating") : t("validate")}
             </Button>

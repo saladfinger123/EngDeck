@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
 import { getActor } from "@/server/auth";
 import { ApiError } from "@/server/errors";
 import { getDoc, recordDocVisit } from "@/server/services/docs";
@@ -12,8 +13,7 @@ async function load(raw: string) {
   if (!Number.isInteger(id) || id <= 0) notFound();
   try {
     const [doc, tasks] = await Promise.all([getDoc(actor, id), listDocTasks(actor, id)]);
-    await recordDocVisit(actor, id);
-    return { doc, tasks };
+    return { actor, doc, tasks };
   } catch (err) {
     if (err instanceof ApiError && err.code === "not_found") notFound();
     throw err;
@@ -30,6 +30,7 @@ export async function generateMetadata({ params }: PageProps<"/docs/[id]">) {
 export default async function DocPage({ params, searchParams }: PageProps<"/docs/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  const { doc, tasks } = await load(id);
+  const { actor, doc, tasks } = await load(id);
+  after(() => recordDocVisit(actor, doc.id).catch(() => undefined));
   return <DocView key={`${doc.id}-${doc.updatedAt.toString()}`} doc={doc} tasks={tasks} startEditing={sp.edit === "1" && doc.canEdit} />;
 }

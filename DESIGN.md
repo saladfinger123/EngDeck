@@ -17,7 +17,7 @@ Restrained strategy with a committed shell tint.
 | `--primary` | ribbon cyan | brighter cyan | Primary actions |
 | `--course` / violet | ribbon violet | luminous violet | Active course only |
 | `--sidebar` | misted cyan-violet tint | deeper matte with cyan wash | Shell rail |
-| `--specimen-*` | bordered plates | bordered plates | Status / priority / type color quarantine |
+| `--specimen-*` / `.specimen-plate` | bordered plates (`@utility specimen-plate` in `src/app/globals.css`) | bordered plates | Status / priority / type color quarantine |
 | Semantic | destructive / warning / success | same jobs | State only |
 
 Atmosphere: soft radial cyan↔violet washes + hairline grid texture on shell and login — never flat single-color voids. Do not use purple as the default primary CTA on white; cyan owns actions, violet owns selection.
@@ -38,7 +38,7 @@ Atmosphere: soft radial cyan↔violet washes + hairline grid texture on shell an
 ## Components
 
 - shadcn/ui primitives restyled via CSS variables.
-- **Specimen plate:** small bordered color chip for status/priority/type (color never as left-border callouts).
+- **Specimen plate:** small bordered color chip via the `.specimen-plate` utility in `src/app/globals.css` alongside `--specimen-*` tokens for status/priority/type (color never as left-border callouts).
 - **Ribbon course:** 2px cyan→violet gradient edge on active nav / selected column.
 - Buttons, inputs, tabs share one radius (`--radius`) and focus ring vocabulary.
 - Empty: teach next action. Loading: skeletons with stagger. Error: problem + recovery.
@@ -56,7 +56,7 @@ Respect `prefers-reduced-motion`.
 
 ## Brand assets
 
-Official ribbon-V mark: `public/vertex-icon-light.svg` / `vertex-icon-dark.svg` (and PNG/ICO). Theme swaps mark with tokens. Product name always **Vertex**.
+Official ribbon-V mark: `LogoMark` (`src/components/logo-mark.tsx`) renders `/icon-192.png`, while theme-variant SVG/PNG and favicon icon assets (`vertex-icon-light.svg`/`.png`, `vertex-icon-dark.svg`/`.png`, `vertex-favicon-v2.ico`, `icon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) live in `public/`. Product name always **Vertex**.
 
 ## Anti-references
 

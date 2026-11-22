@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ChevronRight, Eye, EyeOff, FilePlus2, FileText, Link2, ListChecks, Loader2, Lock, MoreHorizontal, Pencil, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { JSONContent } from "@tiptap/react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,7 +20,8 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RelativeTime } from "@/components/date-label";
 import { DocSpaceLabel } from "@/components/docs/doc-list-row";
-import { RichTextEditor, RichTextView, isRichEmpty, type RichValue } from "@/components/rich-text/editor";
+import { LazyRichTextEditor } from "@/components/rich-text/lazy-editor";
+import { RichTextView, isRichEmpty, type JSONContent, type RichValue } from "@/components/rich-text/viewer";
 import { StatusBadge } from "@/components/task-badges";
 import { UserAvatar } from "@/components/user-avatar";
 import type { DocDTO } from "@/server/services/docs";
@@ -379,7 +379,7 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
       <div className="mt-6">
         {editReady ? (
           <>
-            <RichTextEditor
+            <LazyRichTextEditor
               key={editorVersion}
               content={draft?.json ?? doc.content}
               size="lg"

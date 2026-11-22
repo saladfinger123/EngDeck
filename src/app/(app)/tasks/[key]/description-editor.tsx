@@ -5,7 +5,8 @@ import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { RichTextEditor, RichTextView, isRichEmpty, type RichValue } from "@/components/rich-text/editor";
+import { LazyRichTextEditor } from "@/components/rich-text/lazy-editor";
+import { RichTextView, isRichEmpty, type RichValue } from "@/components/rich-text/viewer";
 
 /** Task description stored as HTML (older plain-text descriptions still render). */
 export function DescriptionEditor({
@@ -54,7 +55,7 @@ export function DescriptionEditor({
   if (editing) {
     return (
       <div className="space-y-2">
-        <RichTextEditor
+        <LazyRichTextEditor
           content={description}
           autoFocus
           placeholder={t("fields.descriptionPlaceholder")}

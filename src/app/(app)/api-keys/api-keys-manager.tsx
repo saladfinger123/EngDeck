@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { AlertTriangle, Bot, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
@@ -51,7 +51,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
         description={t("subtitle")}
         actions={
           <Button onClick={() => setCreating(true)}>
-            <Plus />
+            <Plus aria-hidden="true" />
             {t("new")}
           </Button>
         }
@@ -62,6 +62,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
             <button
               key={s}
               type="button"
+              aria-pressed={(s === "all") === showAll}
               onClick={() => update({ scope: s === "all" ? "all" : null })}
               className={cn(
                 "rounded-md px-3 py-1 text-sm transition-colors",
@@ -80,7 +81,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
           description={t("empty")}
           action={
             <Button variant="outline" onClick={() => setCreating(true)}>
-              <Plus />
+              <Plus aria-hidden="true" />
               {t("new")}
             </Button>
           }
@@ -162,7 +163,7 @@ function KeyRow({ k, showOwner, onRevoke }: { k: ApiKeyDTO; showOwner: boolean; 
       <TableCell className="pr-4 text-right">
         {k.status !== "revoked" && (
           <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={onRevoke}>
-            <Trash2 />
+            <Trash2 aria-hidden="true" />
             <span className="hidden sm:inline">{t("revoke")}</span>
           </Button>
         )}
@@ -197,6 +198,23 @@ function CreateKeyDialog({
   const [pending, setPending] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    };
+  }, []);
+
+  function handleCopyResult(ok: boolean) {
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    setCopyStatus(ok ? "copied" : "failed");
+    statusTimerRef.current = setTimeout(() => {
+      setCopyStatus(null);
+      statusTimerRef.current = null;
+    }, 2000);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -228,18 +246,28 @@ function CreateKeyDialog({
             <DialogTitle>{t("created.title")}</DialogTitle>
           </DialogHeader>
           <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
             <p>{t("created.warning")}</p>
           </div>
           <div className="flex items-center gap-2 rounded-lg border bg-muted/50 p-2 pl-3">
             <code className="min-w-0 flex-1 font-mono text-sm break-all select-all">{secret}</code>
-            <CopyButton value={secret} label={t("created.copy")} variant="outline" />
+            <CopyButton value={secret} label={tc("copy")} showToast={false} onCopy={handleCopyResult} variant="outline" />
           </div>
-          <p className="text-xs text-muted-foreground">{tm("agentPromptWithKey")}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">{tm("agentPromptWithKey")}</p>
+            <span
+              role="status"
+              className={cn("shrink-0 text-xs font-medium", copyStatus === "failed" ? "text-destructive" : "text-success")}
+            >
+              {copyStatus === "copied" ? tc("copied") : copyStatus === "failed" ? tc("copyFailed") : ""}
+            </span>
+          </div>
           <DialogFooter>
             <CopyButton
               value={tm("agentPrompt", { endpoint: `${origin}/api/mcp`, key: secret })}
               label={tm("copyAgentPrompt")}
+              showToast={false}
+              onCopy={handleCopyResult}
               variant="outline"
             />
             <Button onClick={onClose}>{t("created.done")}</Button>
@@ -273,9 +301,9 @@ function CreateKeyDialog({
             />
           </div>
           <div className="grid gap-2">
-            <Label>{t("form.expiry")}</Label>
+            <Label htmlFor="key-expiry">{t("form.expiry")}</Label>
             <Select value={expiry} onValueChange={setExpiry}>
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="key-expiry" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -288,8 +316,8 @@ function CreateKeyDialog({
           </div>
           {isAdmin && (
             <div className="grid gap-2">
-              <Label>{t("form.owner")}</Label>
-              <UserPicker users={users} value={userId} allowNone={false} onChange={(v) => v && setUserId(v)} className="w-full justify-between" />
+              <Label htmlFor="key-owner">{t("form.owner")}</Label>
+              <UserPicker id="key-owner" users={users} value={userId} allowNone={false} onChange={(v) => v && setUserId(v)} className="w-full justify-between" />
               <p className="text-xs text-muted-foreground">{t("form.ownerHint")}</p>
             </div>
           )}
@@ -299,7 +327,7 @@ function CreateKeyDialog({
             {tc("cancel")}
           </Button>
           <Button type="submit" form="key-form" disabled={pending}>
-            {pending && <Loader2 className="animate-spin" />}
+            {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
             {t("form.submit")}
           </Button>
         </DialogFooter>
@@ -338,7 +366,7 @@ function RevokeDialog({ k, onClose }: { k: ApiKeyDTO; onClose: () => void }) {
         <AlertDialogFooter>
           <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction onClick={revoke} disabled={pending} className="bg-destructive text-white hover:bg-destructive/90">
-            {pending && <Loader2 className="animate-spin" />}
+            {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
             {t("revoke")}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -372,7 +400,7 @@ function McpSetup({ origin, secret }: { origin: string; secret: string | null })
     <section className="space-y-4 rounded-xl border bg-card p-5">
       <div className="flex items-start gap-3">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Bot className="size-5" />
+          <Bot className="size-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 space-y-1">
           <h2 className="font-medium">{t("title")}</h2>

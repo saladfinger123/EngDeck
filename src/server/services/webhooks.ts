@@ -4,8 +4,9 @@ import { and, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { isAdmin, type Actor } from "../auth";
-import { forbidden, notFound } from "../errors";
+import { forbidden, notFound, ApiError } from "../errors";
 import { deliver, type WebhookPayload } from "../webhooks/dispatch";
+import { isWebhookUrlSyntaxAllowed, resolveSafeWebhookAddress } from "../webhooks/url-guard";
 
 const W = schema.webhooks;
 const D = schema.webhookDeliveries;
@@ -52,21 +53,6 @@ export type WebhookDTO = Awaited<ReturnType<typeof listWebhooks>>[number];
 
 const eventName = z.string().regex(/^(\*|[a-z_]+\.[a-z_]+)$/, "Use entity.action or *");
 
-function webhookUrlAllowed(raw: string) {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-  const host = u.hostname.toLowerCase();
-  if (host === "169.254.169.254" || host === "metadata.google.internal" || host.endsWith(".metadata.google.internal")) {
-    return false;
-  }
-  return true;
-}
-
 export const webhookInput = z.object({
   name: z.string().trim().min(1).max(120),
   url: z
@@ -74,21 +60,60 @@ export const webhookInput = z.object({
     .trim()
     .url()
     .refine((u) => /^https?:\/\//i.test(u), "Only http(s) URLs are supported")
-    .refine(webhookUrlAllowed, "This webhook URL host is not allowed"),
+    .refine(isWebhookUrlSyntaxAllowed, "This webhook URL host is not allowed"),
   events: z.array(eventName).min(1, "Select at least one event"),
   projectId: z.number().int().positive().nullish(),
   isActive: z.boolean().default(true),
 });
 
-export async function getWebhook(actor: Actor, id: number) {
+async function assertSafeWebhookUrl(url: string) {
+  try {
+    await resolveSafeWebhookAddress(url);
+  } catch {
+    throw new ApiError("validation_failed", "This webhook URL resolves to a disallowed private address");
+  }
+}
+
+export async function getWebhook(actor: Actor, id: number): Promise<WebhookDTO> {
   requireAdminActor(actor);
-  const hook = (await listWebhooks(actor)).find((h) => h.id === id);
-  if (!hook) throw notFound("Webhook");
-  return hook;
+  const stats = db
+    .select({
+      webhookId: D.webhookId,
+      total: count().as("total"),
+      failed: sql<number>`count(*) filter (where ${D.deliveredAt} is null and ${D.nextAttemptAt} is null and ${D.attempt} > 0)`.as("failed"),
+      lastAt: sql<Date | null>`max(${D.createdAt})`.as("last_at"),
+    })
+    .from(D)
+    .where(and(eq(D.webhookId, id), sql`${D.createdAt} > now() - interval '7 days'`))
+    .groupBy(D.webhookId)
+    .as("st");
+  const [row] = await db
+    .select({
+      hook: W,
+      project: { id: schema.projects.id, key: schema.projects.key, name: schema.projects.name },
+      total: stats.total,
+      failed: stats.failed,
+      lastAt: stats.lastAt,
+    })
+    .from(W)
+    .leftJoin(schema.projects, eq(schema.projects.id, W.projectId))
+    .leftJoin(stats, eq(stats.webhookId, W.id))
+    .where(eq(W.id, id));
+  if (!row) throw notFound("Webhook");
+  return {
+    ...row.hook,
+    project: row.project,
+    stats: {
+      total: Number(row.total ?? 0),
+      failed: Number(row.failed ?? 0),
+      lastAt: row.lastAt ? new Date(row.lastAt) : null,
+    },
+  };
 }
 
 export async function createWebhook(actor: Actor, input: z.infer<typeof webhookInput>) {
   requireAdminActor(actor);
+  await assertSafeWebhookUrl(input.url);
   const [row] = await db
     .insert(W)
     .values({ ...input, events: [...new Set(input.events)], secret: newSecret(), createdById: actor.user.id })
@@ -101,6 +126,9 @@ export const updateWebhookInput = webhookInput.partial().extend({ rotateSecret: 
 export async function updateWebhook(actor: Actor, id: number, input: z.infer<typeof updateWebhookInput>) {
   requireAdminActor(actor);
   const { rotateSecret, ...rest } = input;
+  if (rest.url) {
+    await assertSafeWebhookUrl(rest.url);
+  }
   const [row] = await db
     .update(W)
     .set({

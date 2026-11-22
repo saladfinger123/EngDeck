@@ -49,6 +49,7 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
   const apiError = useApiError();
   const [zoom, setZoom] = useState<Zoom>("day");
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const [overrides, setOverrides] = useState<Record<number, { startDate: string | null; dueDate: string | null }>>({});
   const [source, setSource] = useState(data.tasks);
   if (source !== data.tasks) {
@@ -120,25 +121,29 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
     return out;
   }, [range, format]);
 
-  function effective(task: ViewTask, span: Span): Span {
-    if (!drag || drag.id !== task.id) return span;
-    if (drag.mode === "move") return { start: span.start + drag.delta, end: span.end + drag.delta };
-    if (drag.mode === "start") return { start: Math.min(span.start + drag.delta, span.end), end: span.end };
-    return { start: span.start, end: Math.max(span.end + drag.delta, span.start) };
+  function applyDelta(span: Span, mode: Drag["mode"], delta: number): Span {
+    if (mode === "move") return { start: span.start + delta, end: span.end + delta };
+    if (mode === "start") return { start: Math.min(span.start + delta, span.end), end: span.end };
+    return { start: span.start, end: Math.max(span.end + delta, span.start) };
   }
 
-  async function commit(task: ViewTask, d: Drag) {
+  function effective(task: ViewTask, span: Span): Span {
+    return drag && drag.id === task.id ? applyDelta(span, drag.mode, drag.delta) : span;
+  }
+
+  async function commitDelta(task: ViewTask, mode: Drag["mode"], delta: number) {
     const span = spanOf(task)!;
-    const next = effective(task, span);
+    const next = applyDelta(span, mode, delta);
     const body: Record<string, string> = {};
-    if (d.mode === "move") {
+    if (mode === "move") {
       if (task.startDate) body.startDate = fromDay(next.start);
       if (task.dueDate) body.dueDate = fromDay(next.end);
-    } else if (d.mode === "start") body.startDate = fromDay(next.start);
+    } else if (mode === "start") body.startDate = fromDay(next.start);
     else body.dueDate = fromDay(next.end);
     const patch = { startDate: body.startDate ?? task.startDate, dueDate: body.dueDate ?? task.dueDate };
     if (patch.startDate === task.startDate && patch.dueDate === task.dueDate) return;
     setOverrides((o) => ({ ...o, [task.id]: patch }));
+    setAnnouncement(`${t("views.rescheduled", { key: task.key })} ${patch.startDate ?? ""} ${patch.dueDate ?? ""}`.trim());
     try {
       await api(`/tasks/${task.key}`, { method: "PATCH", body });
       toast.success(t("views.rescheduled", { key: task.key }));
@@ -165,19 +170,23 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
     const delta = Math.round(dx / px);
     if (delta !== drag.delta || (!drag.moved && Math.abs(dx) > 3)) setDrag({ ...drag, delta, moved: drag.moved || Math.abs(dx) > 3 });
   }
-  function endDrag(task: ViewTask) {
+  function endDrag(e: React.PointerEvent, task: ViewTask) {
+    if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    }
     const d = drag;
     setDrag(null);
     if (!d) return;
     if (!d.moved) {
-      router.push(`/tasks/${task.key}`);
+      if (d.mode === "move") router.push(`/tasks/${task.key}`);
       return;
     }
-    if (d.delta !== 0) void commit(task, d);
+    if (d.delta !== 0) void commitDelta(task, d.mode, d.delta);
   }
 
   function scrollToToday() {
-    scroller.current?.scrollTo({ left: Math.max(0, x(today) - 200), behavior: "smooth" });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroller.current?.scrollTo({ left: Math.max(0, x(today) - 200), behavior: reduced ? "auto" : "smooth" });
   }
 
   const todayOffset = Math.max(0, (today - range.start) * px - 200);
@@ -205,12 +214,16 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
 
   return (
     <div className="space-y-3">
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg border bg-muted/50 p-0.5">
           {(Object.keys(ZOOM) as Zoom[]).map((z) => (
             <button
               key={z}
               type="button"
+              aria-pressed={zoom === z}
               onClick={() => setZoom(z)}
               className={cn("h-7 rounded-md px-2.5 text-sm", zoom === z ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
             >
@@ -229,7 +242,7 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
         )}
       </div>
 
-      <div ref={scroller} className="relative max-h-[70vh] overflow-auto rounded-xl border bg-card select-none">
+      <div ref={scroller} tabIndex={0} role="region" aria-label="Timeline" className="relative max-h-[70vh] overflow-auto rounded-xl border bg-card focus-visible:outline-2 focus-visible:outline-ring">
         <div style={{ width: LEFT + width }} className="relative">
           <div className="sticky top-0 z-20 flex border-b bg-card">
             <div className="sticky left-0 z-30 flex shrink-0 items-end border-r bg-card px-3 pb-1.5 text-xs font-medium text-muted-foreground" style={{ width: LEFT }}>
@@ -312,7 +325,9 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
                   dragging={drag?.id === r.task.id}
                   onPointerDown={startDrag}
                   onPointerMove={moveDrag}
-                  onPointerUp={() => endDrag(r.task)}
+                  onPointerUp={(e) => endDrag(e, r.task)}
+                  onActivate={() => router.push(`/tasks/${r.task.key}`)}
+                  onKeyboardAdjust={(mode, delta) => void commitDelta(r.task, mode, delta)}
                 />
               ),
             )}
@@ -382,6 +397,8 @@ function TaskRow({
   onPointerDown,
   onPointerMove,
   onPointerUp,
+  onActivate,
+  onKeyboardAdjust,
 }: {
   task: ViewTask;
   span: Span;
@@ -392,7 +409,9 @@ function TaskRow({
   dragging: boolean;
   onPointerDown: (e: React.PointerEvent, task: ViewTask, mode: Drag["mode"]) => void;
   onPointerMove: (e: React.PointerEvent) => void;
-  onPointerUp: () => void;
+  onPointerUp: (e: React.PointerEvent) => void;
+  onActivate: () => void;
+  onKeyboardAdjust: (mode: Drag["mode"], delta: number) => void;
 }) {
   const closed = isClosed(task);
   const barWidth = Math.max((span.end - span.start + 1) * px, 6);
@@ -402,7 +421,7 @@ function TaskRow({
     <div className="group flex border-b last:border-b-0 hover:bg-muted/30" style={{ height: ROW }}>
       <Link
         href={`/tasks/${task.key}`}
-        className="sticky left-0 z-[15] flex shrink-0 items-center gap-2 border-r bg-card px-3 text-sm group-hover:bg-muted"
+        className="sticky start-0 z-[15] flex shrink-0 items-center gap-2 border-e bg-card px-3 text-sm group-hover:bg-muted"
         style={{ width: LEFT }}
       >
         <StatusIcon status={task.status} />
@@ -412,30 +431,75 @@ function TaskRow({
       </Link>
       <div className="relative" style={{ width }}>
         <div
-          role="button"
-          tabIndex={-1}
-          title={`${task.key} ${task.title}`}
           className={cn(
             "absolute top-1/2 z-10 flex h-6 -translate-y-1/2 items-center overflow-hidden rounded-md text-[11px] font-medium text-white shadow-sm",
-            canEdit ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
             closed && "opacity-60",
             dragging && "ring-2 ring-primary ring-offset-1 ring-offset-card",
             single && "border border-dashed border-white/50",
           )}
           style={{ left: x(span.start), width: barWidth, backgroundColor: task.status.color }}
-          onPointerDown={(e) => onPointerDown(e, task, "move")}
-          {...handlers}
         >
           {canEdit && (
-            <span className="absolute inset-y-0 left-0 w-2 cursor-ew-resize hover:bg-black/15" onPointerDown={(e) => onPointerDown(e, task, "start")} {...handlers} />
+            <button
+              type="button"
+              aria-label="Resize start"
+              aria-keyshortcuts="ArrowLeft ArrowRight"
+              className="absolute inset-y-0 start-0 z-20 w-2 min-w-3 cursor-ew-resize touch-none select-none hover:bg-black/15 focus-visible:bg-black/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+              onPointerDown={(e) => onPointerDown(e, task, "start")}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onKeyboardAdjust("start", e.key === "ArrowRight" ? 1 : -1);
+                }
+              }}
+              {...handlers}
+            />
           )}
-          <span className="truncate px-2.5 drop-shadow-sm">{barWidth > 60 ? task.title : ""}</span>
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={`${task.key} ${task.title}`}
+            aria-keyshortcuts={canEdit ? "Enter ArrowLeft ArrowRight" : "Enter"}
+            title={`${task.key} ${task.title}`}
+            className={cn(
+              "flex h-full w-full items-center touch-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white",
+              canEdit ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
+            )}
+            onPointerDown={(e) => onPointerDown(e, task, "move")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onActivate();
+              } else if (canEdit && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+                e.preventDefault();
+                onKeyboardAdjust("move", e.key === "ArrowRight" ? 1 : -1);
+              }
+            }}
+            {...handlers}
+          >
+            <span className="truncate px-2.5 drop-shadow-sm">{barWidth > 60 ? task.title : ""}</span>
+          </div>
           {canEdit && (
-            <span className="absolute inset-y-0 right-0 w-2 cursor-ew-resize hover:bg-black/15" onPointerDown={(e) => onPointerDown(e, task, "end")} {...handlers} />
+            <button
+              type="button"
+              aria-label="Resize end"
+              aria-keyshortcuts="ArrowLeft ArrowRight"
+              className="absolute inset-y-0 end-0 z-20 w-2 min-w-3 cursor-ew-resize touch-none select-none hover:bg-black/15 focus-visible:bg-black/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+              onPointerDown={(e) => onPointerDown(e, task, "end")}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onKeyboardAdjust("end", e.key === "ArrowRight" ? 1 : -1);
+                }
+              }}
+              {...handlers}
+            />
           )}
         </div>
         {barWidth <= 60 && (
-          <span className="pointer-events-none absolute top-1/2 -translate-y-1/2 truncate pl-1.5 text-[11px] text-muted-foreground" style={{ left: x(span.start) + barWidth, maxWidth: 220 }}>
+          <span className="pointer-events-none absolute top-1/2 -translate-y-1/2 truncate ps-1.5 text-[11px] text-muted-foreground" style={{ left: x(span.start) + barWidth, maxWidth: 220 }}>
             {task.title}
           </span>
         )}

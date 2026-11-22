@@ -20,7 +20,7 @@ export function TaskCardBody({ task }: { task: ViewTask }) {
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <TypeIcon type={task.type} />
         <span className="font-mono">{task.key}</span>
-        <span className="ml-auto">
+        <span className="ms-auto">
           <PriorityIcon priority={task.priority} />
         </span>
       </div>
@@ -30,23 +30,26 @@ export function TaskCardBody({ task }: { task: ViewTask }) {
         {task.dueDate && <DueDate date={task.dueDate} closed={closed} showIcon className="text-xs" />}
         {task.subtasks && (
           <span className="inline-flex items-center gap-1 tabular" title={t("subtasks", task.subtasks)}>
-            <ListTree className="size-3.5" />
-            {task.subtasks.done}/{task.subtasks.total}
+            <ListTree className="size-3.5" aria-hidden="true" />
+            <span aria-hidden="true">{task.subtasks.done}/{task.subtasks.total}</span>
+            <span className="sr-only">{t("subtasks", task.subtasks)}</span>
           </span>
         )}
         {task.openBlockers > 0 && !closed && (
           <span className="inline-flex items-center gap-1 text-destructive" title={t("blocked", { count: task.openBlockers })}>
-            <Ban className="size-3.5" />
-            {task.openBlockers}
+            <Ban className="size-3.5" aria-hidden="true" />
+            <span aria-hidden="true">{task.openBlockers}</span>
+            <span className="sr-only">{t("blocked", { count: task.openBlockers })}</span>
           </span>
         )}
         {task.loggedHours > 0 && (
           <span className="inline-flex items-center gap-1 tabular" title={t("logged", { hours: task.loggedHours })}>
-            <Clock className="size-3.5" />
-            {task.loggedHours}h
+            <Clock className="size-3.5" aria-hidden="true" />
+            <span aria-hidden="true">{task.loggedHours}h</span>
+            <span className="sr-only">{t("logged", { hours: task.loggedHours })}</span>
           </span>
         )}
-        <UserAvatar user={task.assignee} size="xs" className="ml-auto" />
+        <UserAvatar user={task.assignee} size="xs" className="ms-auto" />
       </div>
     </>
   );

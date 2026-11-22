@@ -12,9 +12,9 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", className)}>
+    <div className={cn("flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between @sm:flex-row @sm:items-center @sm:justify-between", className)}>
       <div className="min-w-0 space-y-1.5">
-        <h1 className="font-heading truncate text-xl font-semibold tracking-[-0.03em] sm:text-2xl">{title}</h1>
+        <h1 className="font-heading text-xl font-semibold tracking-[-0.03em] text-balance break-words sm:text-2xl">{title}</h1>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}

@@ -55,6 +55,8 @@
 
 /* Daylight cabinet — cool mist, cyan actions, violet course */
 :root {
+  color-scheme: light dark;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 45%, var(--background)) transparent;
   --background: oklch(0.975 0.012 220);
   --foreground: oklch(0.22 0.028 250);
   --card: oklch(0.995 0.004 220);
@@ -98,8 +100,13 @@
   --grid-line: oklch(0.35 0.04 250 / 0.045);
 }
 
+.light {
+  color-scheme: light;
+}
+
 /* Evening mineral case — matte black, vitreous cyan/violet */
 .dark {
+  color-scheme: dark;
   --background: oklch(0.16 0.018 250);
   --foreground: oklch(0.94 0.01 230);
   --card: oklch(0.195 0.02 250);
@@ -142,7 +149,80 @@
   --grid-line: oklch(0.9 0.02 230 / 0.04);
 }
 
-/* Motion rhythm — DESIGN.md Operate; JS reads the same numbers from src/lib/motion.ts */
+/* Pre-hydration system-dark fallback before next-themes applies .light or .dark */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) {
+    color-scheme: dark;
+    --background: oklch(0.16 0.018 250);
+    --foreground: oklch(0.94 0.01 230);
+    --card: oklch(0.195 0.02 250);
+    --card-foreground: oklch(0.94 0.01 230);
+    --popover: oklch(0.2 0.022 250);
+    --popover-foreground: oklch(0.94 0.01 230);
+    --primary: oklch(0.72 0.11 205);
+    --primary-foreground: oklch(0.18 0.03 250);
+    --secondary: oklch(0.24 0.025 250);
+    --secondary-foreground: oklch(0.92 0.012 230);
+    --muted: oklch(0.23 0.022 250);
+    --muted-foreground: oklch(0.7 0.02 240);
+    --accent: oklch(0.26 0.045 295);
+    --accent-foreground: oklch(0.88 0.05 295);
+    --destructive: oklch(0.68 0.17 22);
+    --success: oklch(0.7 0.12 165);
+    --warning: oklch(0.78 0.12 75);
+    --course: oklch(0.72 0.14 295);
+    --course-foreground: oklch(0.16 0.03 295);
+    --atmosphere: oklch(0.45 0.1 280 / 0.22);
+    --border: oklch(1 0 0 / 9%);
+    --input: oklch(1 0 0 / 12%);
+    --ring: oklch(0.65 0.1 205);
+    --chart-1: oklch(0.72 0.11 205);
+    --chart-2: oklch(0.72 0.14 295);
+    --chart-3: oklch(0.72 0.12 165);
+    --chart-4: oklch(0.78 0.12 75);
+    --chart-5: oklch(0.7 0.16 22);
+    --sidebar: oklch(0.14 0.022 255);
+    --sidebar-foreground: oklch(0.86 0.015 230);
+    --sidebar-primary: oklch(0.72 0.11 205);
+    --sidebar-primary-foreground: oklch(0.18 0.03 250);
+    --sidebar-accent: oklch(0.24 0.04 290);
+    --sidebar-accent-foreground: oklch(0.94 0.02 290);
+    --sidebar-border: oklch(1 0 0 / 7%);
+    --sidebar-ring: oklch(0.65 0.1 205);
+    --ribbon: linear-gradient(135deg, oklch(0.72 0.12 205), oklch(0.7 0.16 295));
+    --shell-glow-a: oklch(0.55 0.12 210 / 0.28);
+    --shell-glow-b: oklch(0.5 0.14 295 / 0.25);
+    --grid-line: oklch(0.9 0.02 230 / 0.04);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted-foreground: oklch(0.32 0.03 250);
+    --border: oklch(0.58 0.025 230);
+    --input: oklch(0.56 0.025 230);
+    --sidebar-border: oklch(0.58 0.025 240);
+    scrollbar-color: var(--foreground) transparent;
+  }
+
+  .dark {
+    --muted-foreground: oklch(0.84 0.018 240);
+    --border: oklch(0.64 0.015 240);
+    --input: oklch(0.66 0.015 240);
+    --sidebar-border: oklch(0.64 0.015 240);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) {
+    --muted-foreground: oklch(0.84 0.018 240);
+    --border: oklch(0.64 0.015 240);
+    --input: oklch(0.66 0.015 240);
+    --sidebar-border: oklch(0.64 0.015 240);
+  }
+}
+
+/* Motion rhythm — DESIGN.md Operate */
 :root {
   --vx-ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
   --vx-ease-depart: cubic-bezier(0.4, 0, 1, 1);
@@ -159,24 +239,23 @@
 }
 
 @layer base {
-  * {
+  :where(*, *::before, *::after) {
     @apply border-border outline-ring/50;
   }
 
   html {
     @apply font-sans;
-    scroll-behavior: smooth;
   }
 
-  html.theme-switching,
-  html.theme-switching * {
-    transition:
-      background-color var(--vx-duration-theme) ease,
-      border-color var(--vx-duration-theme) ease,
-      color var(--vx-duration-theme) ease,
-      fill var(--vx-duration-theme) ease,
-      stroke var(--vx-duration-theme) ease,
-      box-shadow var(--vx-duration-theme) ease;
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
   }
 
   body {
@@ -186,11 +265,10 @@
       radial-gradient(120% 80% at 0% 0%, var(--shell-glow-a), transparent 55%),
       radial-gradient(90% 70% at 100% 0%, var(--shell-glow-b), transparent 50%),
       linear-gradient(to bottom, transparent, var(--background));
-    background-attachment: fixed;
   }
 
   ::selection {
-    background: color-mix(in oklch, var(--primary) 35%, transparent);
+    background: color-mix(in oklab, var(--primary) 35%, transparent);
     color: var(--foreground);
   }
 
@@ -238,26 +316,32 @@
 @utility vx-enter {
   opacity: 1;
   transform: none;
-  animation: vx-enter var(--vx-duration-enter) var(--vx-ease-arrive) both;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: vx-enter var(--vx-duration-enter) var(--vx-ease-arrive) both;
+  }
 }
 
 @utility vx-stagger {
   & > * {
     opacity: 1;
     transform: none;
-    animation: vx-enter var(--vx-duration-stagger-item) var(--vx-ease-arrive) both;
+    @media (prefers-reduced-motion: no-preference) {
+      animation: vx-enter var(--vx-duration-stagger-item) var(--vx-ease-arrive) both;
+    }
   }
-  & > *:nth-child(1) { animation-delay: 0ms; }
-  & > *:nth-child(2) { animation-delay: var(--vx-stagger-step); }
-  & > *:nth-child(3) { animation-delay: calc(var(--vx-stagger-step) * 2); }
-  & > *:nth-child(4) { animation-delay: calc(var(--vx-stagger-step) * 3); }
-  & > *:nth-child(5) { animation-delay: calc(var(--vx-stagger-step) * 4); }
-  & > *:nth-child(6) { animation-delay: calc(var(--vx-stagger-step) * 5); }
-  & > *:nth-child(7) { animation-delay: calc(var(--vx-stagger-step) * 6); }
-  & > *:nth-child(8) { animation-delay: calc(var(--vx-stagger-step) * 7); }
-  & > *:nth-child(9) { animation-delay: calc(var(--vx-stagger-step) * 8); }
-  & > *:nth-child(10) { animation-delay: calc(var(--vx-stagger-step) * 9); }
-  & > *:nth-child(n+11) { animation-delay: var(--vx-stagger-cap); }
+  @media (prefers-reduced-motion: no-preference) {
+    & > *:nth-child(1) { animation-delay: 0ms; }
+    & > *:nth-child(2) { animation-delay: var(--vx-stagger-step); }
+    & > *:nth-child(3) { animation-delay: calc(var(--vx-stagger-step) * 2); }
+    & > *:nth-child(4) { animation-delay: calc(var(--vx-stagger-step) * 3); }
+    & > *:nth-child(5) { animation-delay: calc(var(--vx-stagger-step) * 4); }
+    & > *:nth-child(6) { animation-delay: calc(var(--vx-stagger-step) * 5); }
+    & > *:nth-child(7) { animation-delay: calc(var(--vx-stagger-step) * 6); }
+    & > *:nth-child(8) { animation-delay: calc(var(--vx-stagger-step) * 7); }
+    & > *:nth-child(9) { animation-delay: calc(var(--vx-stagger-step) * 8); }
+    & > *:nth-child(10) { animation-delay: calc(var(--vx-stagger-step) * 9); }
+    & > *:nth-child(n+11) { animation-delay: var(--vx-stagger-cap); }
+  }
 }
 
 @utility vx-card-lift {
@@ -287,8 +371,8 @@
   align-items: center;
   gap: 0.35rem;
   border-radius: calc(var(--radius) * 0.55);
-  border: 1px solid color-mix(in oklch, currentColor 35%, transparent);
-  background: color-mix(in oklch, currentColor 12%, transparent);
+  border: 1px solid color-mix(in oklab, currentColor 35%, transparent);
+  background: color-mix(in oklab, currentColor 12%, transparent);
   padding: 0.1rem 0.4rem;
   font-size: 0.7rem;
   font-weight: 500;
@@ -318,19 +402,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  .vx-enter,
-  .vx-stagger > * {
-    animation: none;
-  }
   .vx-card-lift,
   .vx-card-lift:hover,
   .vx-card-lift:active {
-    transform: none;
-  }
-  .vx-drag-overlay {
     transform: none;
   }
   [data-slot="skeleton"],
@@ -361,6 +435,42 @@
   }
 }
 
+@media (forced-colors: active) {
+  [data-state="active"],
+  [aria-current="page"],
+  [data-slot="tabs-trigger"][data-state="active"] {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  [data-slot="switch"] {
+    border-color: CanvasText;
+  }
+
+  [data-slot="switch"] [data-slot="switch-thumb"] {
+    border: 1px solid CanvasText;
+  }
+
+  [data-slot="switch"][data-state="checked"] {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+
+  [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+    border-color: Highlight;
+  }
+
+  [data-slot="scroll-area-thumb"],
+  .specimen-plate {
+    border: 1px solid CanvasText;
+  }
+
+  .vx-ribbon {
+    border-inline-start: 2px solid Highlight;
+  }
+}
 
 /* One continuous, theme-aware surface for both halves of the sign-in page. */
 .login-scene {
@@ -368,9 +478,9 @@
   isolation: isolate;
   background-color: var(--background);
   background-image:
-    radial-gradient(ellipse 72% 72% at 18% 18%, color-mix(in oklch, var(--primary) 12%, transparent), transparent 78%),
-    radial-gradient(ellipse 52% 75% at 94% 82%, color-mix(in oklch, var(--course) 6%, transparent), transparent 78%),
-    linear-gradient(110deg, color-mix(in oklch, var(--background) 97%, var(--primary)), var(--background) 58%, color-mix(in oklch, var(--background) 98%, var(--course)));
+    radial-gradient(ellipse 72% 72% at 18% 18%, color-mix(in oklab, var(--primary) 12%, transparent), transparent 78%),
+    radial-gradient(ellipse 52% 75% at 94% 82%, color-mix(in oklab, var(--course) 6%, transparent), transparent 78%),
+    linear-gradient(110deg, color-mix(in oklab, var(--background) 97%, var(--primary)), var(--background) 58%, color-mix(in oklab, var(--background) 98%, var(--course)));
 }
 
 .login-scene-accent {

@@ -54,7 +54,7 @@ export function ProjectDocs({ projectId, nodes, canCreate }: { projectId: number
         )}
       </div>
       {top.length ? (
-        <ul className="rounded-xl border bg-card p-1.5">{render(top, 0)}</ul>
+        <ul className="vx-stagger rounded-xl border bg-card p-1.5">{render(top, 0)}</ul>
       ) : (
         <EmptyState icon={FileText} description={t("empty")} />
       )}

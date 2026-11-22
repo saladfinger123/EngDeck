@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
@@ -34,14 +34,27 @@ export function CreateDocDialog({
 }) {
   const t = useTranslations("docs");
   const tc = useTranslations("common");
+  const tcf = useTranslations("customFields");
   const router = useRouter();
   const apiError = useApiError();
+  const titleRef = useRef<HTMLInputElement>(null);
   const [fetched, setFetched] = useState<TreeData | null>(null);
   const tree = data ?? fetched;
   const [space, setSpace] = useState(defaults ? spaceKey(defaults) : "org");
   const [parentId, setParentId] = useState<number | null>(defaults?.parentId ?? null);
   const [title, setTitle] = useState("");
   const [pending, setPending] = useState(false);
+  const [titleTouched, setTitleTouched] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const showTitleError = (titleTouched || submitted) && !title.trim();
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      setTitleTouched(false);
+      setSubmitted(false);
+    }
+    onOpenChange(nextOpen);
+  }
 
   useEffect(() => {
     if (!open || data || fetched) return;
@@ -75,13 +88,17 @@ export function CreateDocDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) return;
+    setSubmitted(true);
+    if (!title.trim()) {
+      titleRef.current?.focus();
+      return;
+    }
     setPending(true);
     try {
       const ref = parseSpaceKey(space);
       const doc = await api<{ id: number }>("/docs", { body: { title: title.trim(), ...ref, parentId } });
       toast.success(t("create.created"));
-      onOpenChange(false);
+      handleOpenChange(false);
       if (onCreated) await onCreated(doc.id);
       else router.push(`/docs/${doc.id}?edit=1`);
       router.refresh();
@@ -95,7 +112,7 @@ export function CreateDocDialog({
   const groupLabel = { org: t("spaces.org"), department: t("spaces.department"), project: t("spaces.project") };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{defaults?.parentId ? t("newSub") : t("create.title")}</DialogTitle>
@@ -106,13 +123,29 @@ export function CreateDocDialog({
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <form id="create-doc" onSubmit={submit} className="grid gap-4">
+          <form id="create-doc" onSubmit={submit} noValidate className="grid gap-4">
             <div className="grid gap-2">
               <Label htmlFor="doc-title">{t("create.titleLabel")}</Label>
-              <Input id="doc-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("create.titlePlaceholder")} maxLength={300} />
+              <Input
+                ref={titleRef}
+                id="doc-title"
+                autoFocus
+                value={title}
+                aria-invalid={showTitleError ? true : false}
+                aria-describedby={showTitleError ? "doc-title-error" : undefined}
+                onBlur={() => setTitleTouched(true)}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t("create.titlePlaceholder")}
+                maxLength={300}
+              />
+              {showTitleError && (
+                <p id="doc-title-error" className="text-xs text-destructive">
+                  {tcf("requiredMissing", { name: t("create.titleLabel") })}
+                </p>
+              )}
             </div>
             <div className="grid gap-2">
-              <Label>{t("create.space")}</Label>
+              <Label htmlFor="doc-space">{t("create.space")}</Label>
               <Select
                 value={space}
                 onValueChange={(v) => {
@@ -120,7 +153,7 @@ export function CreateDocDialog({
                   setParentId(null);
                 }}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="doc-space" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -142,9 +175,9 @@ export function CreateDocDialog({
               </Select>
             </div>
             <div className="grid gap-2">
-              <Label>{t("create.parent")}</Label>
+              <Label htmlFor="doc-parent">{t("create.parent")}</Label>
               <Select value={parentId ? String(parentId) : "none"} onValueChange={(v) => setParentId(v === "none" ? null : Number(v))}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="doc-parent" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -162,10 +195,10 @@ export function CreateDocDialog({
           </form>
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)}>
             {tc("cancel")}
           </Button>
-          <Button type="submit" form="create-doc" disabled={pending || !title.trim() || !tree}>
+          <Button type="submit" form="create-doc" disabled={pending || !tree}>
             {pending && <Loader2 className="animate-spin" />}
             {pending ? tc("creating") : tc("create")}
           </Button>

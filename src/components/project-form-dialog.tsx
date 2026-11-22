@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Check, Loader2, Users } from "lucide-react";
@@ -27,9 +27,17 @@ function suggestKey(name: string) {
   return key.toUpperCase().slice(0, 10);
 }
 
-export function ColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+export function ColorPicker({
+  value,
+  onChange,
+  ariaLabelledBy,
+}: {
+  value: string;
+  onChange: (c: string) => void;
+  ariaLabelledBy?: string;
+}) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div role="group" aria-labelledby={ariaLabelledBy} className="flex flex-wrap gap-2">
       {PROJECT_COLORS.map((c) => (
         <button
           key={c}
@@ -53,13 +61,20 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (c: 
 export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
   const t = useTranslations("projects.form");
   const tc = useTranslations("common");
+  const te = useTranslations("errors");
+  const tcf = useTranslations("customFields");
   const { users, me } = useAppData();
   const router = useRouter();
   const apiError = useApiError();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const keyRef = useRef<HTMLInputElement>(null);
+  const endDateRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [keyTouched, setKeyTouched] = useState(false);
-  const [errors, setErrors] = useState<Record<string, boolean>>({});
+  const [touched, setTouched] = useState<{ name?: boolean; key?: boolean; endDate?: boolean }>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [keyConflict, setKeyConflict] = useState(false);
   const blank = {
     name: "",
     key: "",
@@ -74,15 +89,37 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
   const isAdmin = me.role === "super_admin";
 
+  const nameInvalid = !form.name.trim();
+  const keyInvalid = !/^[A-Za-z][A-Za-z0-9]{1,9}$/.test(form.key);
+  const endDateInvalid = !!form.startDate && !!form.endDate && form.startDate > form.endDate;
+  const showNameErr = (touched.name || submitted) && nameInvalid;
+  const showKeyErr = keyConflict || ((touched.key || submitted) && keyInvalid);
+  const showEndDateErr = (touched.endDate || submitted) && endDateInvalid;
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      setTouched({});
+      setSubmitted(false);
+      setKeyConflict(false);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const errs = {
-      name: !form.name.trim(),
-      key: !/^[A-Za-z][A-Za-z0-9]{1,9}$/.test(form.key),
-      endDate: !!form.startDate && !!form.endDate && form.startDate > form.endDate,
-    };
-    setErrors(errs);
-    if (Object.values(errs).some(Boolean)) return;
+    setSubmitted(true);
+    if (nameInvalid) {
+      nameRef.current?.focus();
+      return;
+    }
+    if (keyInvalid) {
+      keyRef.current?.focus();
+      return;
+    }
+    if (endDateInvalid) {
+      endDateRef.current?.focus();
+      return;
+    }
     setPending(true);
     try {
       const project = await api<{ key: string }>("/projects", {
@@ -98,13 +135,16 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
         },
       });
       toast.success(t("created", { key: project.key }));
-      setOpen(false);
+      handleOpenChange(false);
       setForm(blank);
       setKeyTouched(false);
       router.push(`/projects/${project.key}`);
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === "conflict") setErrors((x) => ({ ...x, key: true }));
+      if (err instanceof ApiClientError && err.code === "conflict") {
+        setKeyConflict(true);
+        keyRef.current?.focus();
+      }
       apiError.show(err);
     } finally {
       setPending(false);
@@ -114,45 +154,66 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
   const selectedMembers = users.filter((u) => form.memberIds.includes(u.id));
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("createTitle")}</DialogTitle>
           <DialogDescription>{t("createDescription")}</DialogDescription>
         </DialogHeader>
-        <form id="project-form" onSubmit={submit} className="grid gap-4">
+        <form id="project-form" onSubmit={submit} noValidate className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
             <div className="grid gap-2">
               <Label htmlFor="pf-name">{t("name")}</Label>
               <Input
+                ref={nameRef}
                 id="pf-name"
                 autoFocus
                 value={form.name}
-                aria-invalid={errors.name}
+                aria-invalid={showNameErr ? true : false}
+                aria-describedby={showNameErr ? "pf-name-error" : undefined}
                 placeholder={t("namePlaceholder")}
+                onBlur={() => setTouched((x) => ({ ...x, name: true }))}
                 onChange={(e) => {
                   const name = e.target.value;
+                  setKeyConflict(false);
                   setForm((f) => ({ ...f, name, key: keyTouched ? f.key : suggestKey(name) }));
                 }}
               />
+              {showNameErr && (
+                <p id="pf-name-error" className="text-xs text-destructive">
+                  {tcf("requiredMissing", { name: t("name") })}
+                </p>
+              )}
             </div>
             <div className="grid gap-2">
               <Label htmlFor="pf-key">{t("key")}</Label>
               <Input
+                ref={keyRef}
                 id="pf-key"
                 value={form.key}
-                aria-invalid={errors.key}
+                aria-invalid={showKeyErr ? true : false}
+                aria-describedby={keyConflict ? "pf-key-error pf-key-hint" : "pf-key-hint"}
                 maxLength={10}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="none"
                 className="font-mono uppercase"
+                onBlur={() => setTouched((x) => ({ ...x, key: true }))}
                 onChange={(e) => {
                   setKeyTouched(true);
+                  setKeyConflict(false);
                   set("key", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
                 }}
               />
             </div>
           </div>
-          <p className={cn("-mt-2 text-xs", errors.key ? "text-destructive" : "text-muted-foreground")}>{t("keyHint")}</p>
+          <p id="pf-key-hint" className={cn("-mt-2 text-xs", showKeyErr ? "text-destructive" : "text-muted-foreground")}>{t("keyHint")}</p>
+          {keyConflict && (
+            <p id="pf-key-error" className="-mt-2 text-xs text-destructive">
+              {te("conflict")}
+            </p>
+          )}
           <div className="grid gap-2">
             <Label htmlFor="pf-desc">{t("description")}</Label>
             <Textarea
@@ -164,21 +225,23 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
             />
           </div>
           <div className="grid gap-2">
-            <Label>{t("color")}</Label>
-            <ColorPicker value={form.color} onChange={(c) => set("color", c)} />
+            <span id="pf-color-label" data-slot="label" className="flex items-center gap-2 text-sm leading-none font-medium select-none">
+              {t("color")}
+            </span>
+            <ColorPicker ariaLabelledBy="pf-color-label" value={form.color} onChange={(c) => set("color", c)} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {isAdmin && (
               <div className="grid gap-2">
-                <Label>{t("owner")}</Label>
-                <UserPicker users={users} value={form.ownerId} onChange={(v) => set("ownerId", v)} allowNone={false} />
+                <Label htmlFor="pf-owner">{t("owner")}</Label>
+                <UserPicker id="pf-owner" users={users} value={form.ownerId} onChange={(v) => set("ownerId", v)} allowNone={false} />
               </div>
             )}
             <div className={cn("grid gap-2", !isAdmin && "sm:col-span-2")}>
-              <Label>{t("members")}</Label>
+              <Label htmlFor="pf-members">{t("members")}</Label>
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button type="button" variant="outline" className="w-full justify-start gap-2 px-2.5 font-normal">
+                  <Button id="pf-members" type="button" variant="outline" className="w-full justify-start gap-2 px-2.5 font-normal">
                     <Users className="size-4 text-muted-foreground" />
                     {selectedMembers.length ? (
                       <span className="flex -space-x-1.5">
@@ -224,22 +287,30 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="pf-start">{t("startDate")}</Label>
-              <Input id="pf-start" type="date" value={form.startDate} onChange={(e) => set("startDate", e.target.value)} />
+              <Input id="pf-start" type="date" value={form.startDate} onBlur={() => setTouched((x) => ({ ...x, endDate: true }))} onChange={(e) => set("startDate", e.target.value)} />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="pf-end">{t("endDate")}</Label>
               <Input
+                ref={endDateRef}
                 id="pf-end"
                 type="date"
                 value={form.endDate}
-                aria-invalid={errors.endDate}
+                aria-invalid={showEndDateErr ? true : false}
+                aria-describedby={showEndDateErr ? "pf-end-error" : undefined}
+                onBlur={() => setTouched((x) => ({ ...x, endDate: true }))}
                 onChange={(e) => set("endDate", e.target.value)}
               />
+              {showEndDateErr && (
+                <p id="pf-end-error" className="text-xs text-destructive">
+                  {te("validation")}
+                </p>
+              )}
             </div>
           </div>
         </form>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)}>
             {tc("cancel")}
           </Button>
           <Button type="submit" form="project-form" disabled={pending}>

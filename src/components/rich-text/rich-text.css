@@ -17,6 +17,12 @@
   letter-spacing: -0.01em;
   line-height: 1.35;
   color: var(--foreground);
+  text-wrap: balance;
+}
+.rich-text p,
+.rich-text li,
+.rich-text blockquote {
+  text-wrap: pretty;
 }
 .rich-text h1 {
   font-size: 1.45em;
@@ -35,7 +41,7 @@
 }
 .rich-text ul,
 .rich-text ol {
-  padding-left: 1.4em;
+  padding-inline-start: 1.4em;
 }
 .rich-text ul {
   list-style: disc;
@@ -51,7 +57,7 @@
 }
 .rich-text ul[data-type="taskList"] {
   list-style: none;
-  padding-left: 0.1em;
+  padding-inline-start: 0.1em;
 }
 .rich-text ul[data-type="taskList"] li {
   display: flex;
@@ -64,8 +70,14 @@
 }
 .rich-text ul[data-type="taskList"] li > label input {
   accent-color: var(--primary);
-  width: 0.95em;
-  height: 0.95em;
+  min-width: 1.15rem;
+  min-height: 1.15rem;
+}
+@media (pointer: coarse) {
+  .rich-text ul[data-type="taskList"] li > label input {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+  }
 }
 .rich-text ul[data-type="taskList"] li > div {
   flex: 1;
@@ -76,8 +88,8 @@
   text-decoration: line-through;
 }
 .rich-text blockquote {
-  border-left: 3px solid var(--border);
-  padding-left: 0.9em;
+  border-inline-start: 3px solid var(--border);
+  padding-inline-start: 0.9em;
   color: var(--muted-foreground);
 }
 .rich-text a {
@@ -119,7 +131,7 @@
 }
 .rich-text p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
-  float: left;
+  float: inline-start;
   height: 0;
   pointer-events: none;
   color: var(--muted-foreground);

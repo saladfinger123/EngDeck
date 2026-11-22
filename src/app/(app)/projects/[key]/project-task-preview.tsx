@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ArrowUpRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { RichTextView, isRichEmpty } from "@/components/rich-text/editor";
+import { RichTextView, isRichEmpty } from "@/components/rich-text/viewer";
 import { PriorityIcon, StatusBadge } from "@/components/task-badges";
 import { metaLabel } from "@/lib/labels";
 import type { TaskDTO } from "@/server/services/tasks";
@@ -23,7 +23,7 @@ export function ProjectTaskPreview({ task, returnHref, onClose, onExpand }: Prop
   const locale = useLocale();
   return (
     <Sheet open={!!task} onOpenChange={(open) => { if (!open) onClose(); }}>
-      {task && <SheetContent side="right" showCloseButton={false} className="gap-0 p-0" style={{ width: "min(100vw, 42rem)", maxWidth: "100vw" }}>
+      {task && <SheetContent side="right" showCloseButton={false} className="gap-0 overscroll-contain p-0" style={{ width: "min(100vw, 42rem)", maxWidth: "100vw" }}>
         <SheetHeader className="border-b px-5 py-4">
           <div className="flex items-center justify-between gap-3">
             <span className="font-mono text-xs text-muted-foreground">{task.key}</span>
@@ -35,7 +35,7 @@ export function ProjectTaskPreview({ task, returnHref, onClose, onExpand }: Prop
             <Link href={"/tasks/" + task.key + "?from=" + encodeURIComponent(returnHref)} onClick={onExpand}><ArrowUpRight className="size-4" />{t("tasks.table.openFull")}</Link>
           </Button>
         </SheetHeader>
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
           <div className="flex flex-wrap items-center gap-3">
             <StatusBadge status={task.status} />
             {task.priority && <span className="inline-flex items-center gap-1.5 text-sm"><PriorityIcon priority={task.priority} />{metaLabel(t, "priority", task.priority)}</span>}

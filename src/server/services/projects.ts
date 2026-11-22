@@ -138,9 +138,25 @@ function toProjectDTO(r: {
 
 export type ProjectDTO = ReturnType<typeof toProjectDTO>;
 
+export async function listProjectNav(actor: Actor) {
+  const ids = await visibleProjectIds(actor);
+  if (ids && ids.length === 0) return [];
+  const filters = [eq(schema.projects.status, "active")];
+  if (ids) filters.push(inArray(schema.projects.id, ids));
+  return db
+    .select({
+      id: schema.projects.id,
+      key: schema.projects.key,
+      name: schema.projects.name,
+      color: schema.projects.color,
+    })
+    .from(schema.projects)
+    .where(and(...filters))
+    .orderBy(desc(schema.projects.updatedAt))
+    .limit(50);
+}
+
 export const getProject = cache(async function getProject(actor: Actor, idOrKey: string | number) {
-  const ts = taskStats();
-  const mc = memberCounts();
   const where =
     typeof idOrKey === "number" || /^\d+$/.test(idOrKey)
       ? eq(schema.projects.id, Number(idOrKey))
@@ -149,20 +165,40 @@ export const getProject = cache(async function getProject(actor: Actor, idOrKey:
     .select({
       project: schema.projects,
       owner: userSummaryColumns,
-      total: ts.total,
-      done: ts.done,
-      overdue: ts.overdue,
-      memberCount: mc.n,
     })
     .from(schema.projects)
     .leftJoin(schema.users, eq(schema.users.id, schema.projects.ownerId))
-    .leftJoin(ts, eq(ts.projectId, schema.projects.id))
-    .leftJoin(mc, eq(mc.projectId, schema.projects.id))
     .where(where);
   if (!row) throw notFound("Project");
   await assertCanView(actor, row.project.id);
-  const myRole = await memberRole(row.project.id, actor.user.id);
-  return { ...toProjectDTO(row), myRole, canManage: isAdmin(actor) || myRole === "owner" || myRole === "admin" };
+  const [[stats], [mc], myRole] = await Promise.all([
+    db
+      .select({
+        total: count(),
+        done: sql<number>`count(*) filter (where ${schema.taskStatuses.category} in ('done','cancelled'))`,
+        overdue: sql<number>`count(*) filter (where ${schema.taskStatuses.category} not in ('done','cancelled') and ${schema.tasks.dueDate} < current_date)`,
+      })
+      .from(schema.tasks)
+      .innerJoin(schema.taskStatuses, eq(schema.taskStatuses.id, schema.tasks.statusId))
+      .where(and(eq(schema.tasks.projectId, row.project.id), isNull(schema.tasks.deletedAt))),
+    db
+      .select({ n: count() })
+      .from(schema.projectMembers)
+      .where(eq(schema.projectMembers.projectId, row.project.id)),
+    memberRole(row.project.id, actor.user.id),
+  ]);
+  return {
+    ...toProjectDTO({
+      project: row.project,
+      owner: row.owner,
+      total: stats?.total ?? 0,
+      done: stats?.done ?? 0,
+      overdue: stats?.overdue ?? 0,
+      memberCount: mc?.n ?? 0,
+    }),
+    myRole,
+    canManage: isAdmin(actor) || myRole === "owner" || myRole === "admin",
+  };
 });
 
 const projectKey = z

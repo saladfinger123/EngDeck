@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
@@ -34,14 +34,16 @@ function Segmented<T extends string>({
   options,
   onChange,
   disabled,
+  ariaLabelledBy,
 }: {
   value: T;
   options: { value: T; label: string; icon?: typeof Sun }[];
   onChange: (v: T) => void;
   disabled?: boolean;
+  ariaLabelledBy?: string;
 }) {
   return (
-    <div className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+    <div role="group" aria-labelledby={ariaLabelledBy} className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -67,21 +69,40 @@ export function SettingsForms({ user }: { user: UserDTO }) {
   const tt = useTranslations("topbar");
   const tu = useTranslations("users");
   const tc = useTranslations("common");
+  const te = useTranslations("errors");
   const router = useRouter();
   const locale = useLocale();
   const { theme, setTheme } = useTheme();
   const apiError = useApiError();
   const [localePending, startLocale] = useTransition();
+  const displayNameRef = useRef<HTMLInputElement>(null);
+  const pwCurrentRef = useRef<HTMLInputElement>(null);
+  const pwNewRef = useRef<HTMLInputElement>(null);
+  const pwConfirmRef = useRef<HTMLInputElement>(null);
   const [profile, setProfile] = useState({
     displayName: user.displayName,
     email: user.email ?? "",
     title: user.title ?? "",
     phone: user.phone ?? "",
   });
+  const [profileNameTouched, setProfileNameTouched] = useState(false);
+  const [profileSubmitted, setProfileSubmitted] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirm: "" });
-  const [pwErrors, setPwErrors] = useState<Record<string, string | null>>({});
+  const [pwTouched, setPwTouched] = useState<{ currentPassword?: boolean; newPassword?: boolean; confirm?: boolean }>({});
+  const [pwSubmitted, setPwSubmitted] = useState(false);
+  const [pwServerError, setPwServerError] = useState<string | null>(null);
   const [savingPw, setSavingPw] = useState(false);
+
+  const showNameErr = (profileNameTouched || profileSubmitted) && !profile.displayName.trim();
+  const pwErrors = {
+    currentPassword: !pw.currentPassword ? te("validation") : pwServerError,
+    newPassword: pw.newPassword.length < 6 ? t("securityBody") : null,
+    confirm: pw.newPassword !== pw.confirm ? t("mismatch") : null,
+  };
+  const showCurrentErr = Boolean((pwTouched.currentPassword || pwSubmitted || pwServerError) && pwErrors.currentPassword);
+  const showNewErr = Boolean((pwTouched.newPassword || pwSubmitted) && pwErrors.newPassword);
+  const showConfirmErr = Boolean((pwTouched.confirm || pwSubmitted) && pwErrors.confirm);
 
   return (
     <div className="space-y-6">
@@ -90,7 +111,11 @@ export function SettingsForms({ user }: { user: UserDTO }) {
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!profile.displayName.trim()) return;
+            setProfileSubmitted(true);
+            if (!profile.displayName.trim()) {
+              displayNameRef.current?.focus();
+              return;
+            }
             setSavingProfile(true);
             try {
               await api("/me", {
@@ -103,6 +128,8 @@ export function SettingsForms({ user }: { user: UserDTO }) {
                 },
               });
               toast.success(tc("saved"));
+              setProfileNameTouched(false);
+              setProfileSubmitted(false);
               router.refresh();
             } catch (err) {
               apiError.show(err);
@@ -123,19 +150,38 @@ export function SettingsForms({ user }: { user: UserDTO }) {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="s-name">{tu("form.displayName")}</Label>
-            <Input id="s-name" value={profile.displayName} aria-invalid={!profile.displayName.trim()} onChange={(e) => setProfile({ ...profile, displayName: e.target.value })} />
+            <Input
+              ref={displayNameRef}
+              id="s-name"
+              autoComplete="name"
+              value={profile.displayName}
+              aria-invalid={showNameErr ? true : false}
+              aria-describedby={showNameErr ? "s-name-error" : undefined}
+              onBlur={() => setProfileNameTouched(true)}
+              onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
+            />
+            {showNameErr && <p id="s-name-error" className="text-xs text-destructive">{te("validation")}</p>}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="s-title">{tu("form.title")}</Label>
-            <Input id="s-title" value={profile.title} onChange={(e) => setProfile({ ...profile, title: e.target.value })} />
+            <Input id="s-title" autoComplete="organization-title" value={profile.title} onChange={(e) => setProfile({ ...profile, title: e.target.value })} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="s-email">{tu("form.email")}</Label>
-            <Input id="s-email" type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
+            <Input
+              id="s-email"
+              type="email"
+              autoComplete="email"
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="none"
+              value={profile.email}
+              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+            />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="s-phone">{tu("form.phone")}</Label>
-            <Input id="s-phone" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
+            <Input id="s-phone" type="tel" autoComplete="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
           </div>
           <div className="flex justify-end sm:col-span-2">
             <Button type="submit" disabled={savingProfile}>
@@ -149,9 +195,12 @@ export function SettingsForms({ user }: { user: UserDTO }) {
       <Section title={t("preferences")} description={t("preferencesBody")}>
         <div className="space-y-5">
           <div className="space-y-2">
-            <Label>{t("language")}</Label>
+            <span id="s-lang-label" data-slot="label" className="flex items-center gap-2 text-sm leading-none font-medium select-none">
+              {t("language")}
+            </span>
             <div className="flex items-center gap-2">
               <Segmented
+                ariaLabelledBy="s-lang-label"
                 value={locale as Locale}
                 disabled={localePending}
                 options={(Object.keys(LOCALE_NAMES) as Locale[]).map((l) => ({ value: l, label: LOCALE_NAMES[l] }))}
@@ -166,8 +215,11 @@ export function SettingsForms({ user }: { user: UserDTO }) {
             </div>
           </div>
           <div className="space-y-2">
-            <Label>{t("theme")}</Label>
+            <span id="s-theme-label" data-slot="label" className="flex items-center gap-2 text-sm leading-none font-medium select-none">
+              {t("theme")}
+            </span>
             <Segmented
+              ariaLabelledBy="s-theme-label"
               value={(theme ?? "system") as "light" | "dark" | "system"}
               options={[
                 { value: "light", label: tt("light"), icon: Sun },
@@ -185,22 +237,36 @@ export function SettingsForms({ user }: { user: UserDTO }) {
 
       <Section title={t("security")} description={t("securityBody")}>
         <form
+          noValidate
           className="grid gap-4"
           onSubmit={async (e) => {
             e.preventDefault();
-            const errs: Record<string, string | null> = {
-              newPassword: pw.newPassword.length < 6 ? t("securityBody") : null,
-              confirm: pw.newPassword !== pw.confirm ? t("mismatch") : null,
-            };
-            setPwErrors(errs);
-            if (Object.values(errs).some(Boolean) || !pw.currentPassword) return;
+            setPwSubmitted(true);
+            if (!pw.currentPassword) {
+              pwCurrentRef.current?.focus();
+              return;
+            }
+            if (pw.newPassword.length < 6) {
+              pwNewRef.current?.focus();
+              return;
+            }
+            if (pw.newPassword !== pw.confirm) {
+              pwConfirmRef.current?.focus();
+              return;
+            }
             setSavingPw(true);
             try {
               await api("/me/password", { body: { currentPassword: pw.currentPassword, newPassword: pw.newPassword } });
               toast.success(t("passwordChanged"));
               setPw({ currentPassword: "", newPassword: "", confirm: "" });
+              setPwTouched({});
+              setPwSubmitted(false);
+              setPwServerError(null);
             } catch (err) {
-              if (err instanceof ApiClientError && err.status === 400) setPwErrors({ currentPassword: "invalid" });
+              if (err instanceof ApiClientError && err.status === 400) {
+                setPwServerError(te("validation"));
+                pwCurrentRef.current?.focus();
+              }
               apiError.show(err);
             } finally {
               setSavingPw(false);
@@ -209,21 +275,56 @@ export function SettingsForms({ user }: { user: UserDTO }) {
         >
           <div className="grid gap-2">
             <Label htmlFor="pw-current">{t("currentPassword")}</Label>
-            <Input id="pw-current" type="password" autoComplete="current-password" value={pw.currentPassword} aria-invalid={!!pwErrors.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
+            <Input
+              ref={pwCurrentRef}
+              id="pw-current"
+              type="password"
+              autoComplete="current-password"
+              value={pw.currentPassword}
+              aria-invalid={showCurrentErr ? true : false}
+              aria-describedby={showCurrentErr ? "pw-current-error" : undefined}
+              onBlur={() => setPwTouched((x) => ({ ...x, currentPassword: true }))}
+              onChange={(e) => {
+                setPw({ ...pw, currentPassword: e.target.value });
+                setPwServerError(null);
+              }}
+            />
+            {showCurrentErr && <p id="pw-current-error" className="text-xs text-destructive">{pwErrors.currentPassword}</p>}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2">
               <Label htmlFor="pw-new">{t("newPassword")}</Label>
-              <Input id="pw-new" type="password" autoComplete="new-password" value={pw.newPassword} aria-invalid={!!pwErrors.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
+              <Input
+                ref={pwNewRef}
+                id="pw-new"
+                type="password"
+                autoComplete="new-password"
+                value={pw.newPassword}
+                aria-invalid={showNewErr ? true : false}
+                aria-describedby={showNewErr ? "pw-new-error" : undefined}
+                onBlur={() => setPwTouched((x) => ({ ...x, newPassword: true }))}
+                onChange={(e) => setPw({ ...pw, newPassword: e.target.value })}
+              />
+              {showNewErr && <p id="pw-new-error" className="text-xs text-destructive">{pwErrors.newPassword}</p>}
             </div>
             <div className="grid gap-2">
               <Label htmlFor="pw-confirm">{t("confirmPassword")}</Label>
-              <Input id="pw-confirm" type="password" autoComplete="new-password" value={pw.confirm} aria-invalid={!!pwErrors.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
-              {pwErrors.confirm && <p className="text-xs text-destructive">{pwErrors.confirm}</p>}
+              <Input
+                ref={pwConfirmRef}
+                id="pw-confirm"
+                type="password"
+                autoComplete="new-password"
+                value={pw.confirm}
+                aria-invalid={showConfirmErr ? true : false}
+                aria-describedby={showConfirmErr ? "pw-confirm-error" : undefined}
+                onBlur={() => setPwTouched((x) => ({ ...x, confirm: true }))}
+                onChange={(e) => setPw({ ...pw, confirm: e.target.value })}
+              />
+              {showConfirmErr && <p id="pw-confirm-error" className="text-xs text-destructive">{pwErrors.confirm}</p>}
             </div>
           </div>
           <div className="flex justify-end">
-            <Button type="submit" disabled={savingPw || !pw.currentPassword || !pw.newPassword}>
+            <Button type="submit" disabled={savingPw}>
               {savingPw && <Loader2 className="animate-spin" />}
               {t("changePassword")}
             </Button>

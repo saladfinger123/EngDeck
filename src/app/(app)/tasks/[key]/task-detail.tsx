@@ -47,51 +47,41 @@ import { Comments } from "./comments";
 import { Dependencies } from "./dependencies";
 import { DescriptionEditor } from "./description-editor";
 import { Handoffs } from "./handoffs";
-import { LinkedDocs } from "./linked-docs";
 import { Subtasks } from "./subtasks";
 import { CustomFieldsCard, LabelsField, MilestoneField, ParentLink, TimeSummary, WorkLogList } from "./task-extras";
 import { TaskAttachments } from "./task-attachments";
 import { useAppData } from "@/components/app-data";
 
-type Member = { id: number; username: string; displayName: string; avatarColor: string | null };
-type FollowUp = { id: number; summary: string; detail: string | null; createdAt: Date | string; author: Member | null };
-type Closure = { id: number; category: string; result: string; evidence: ClosureEvidence[]; createdAt: Date | string; actor: Member | null };
+export type TaskMember = { id: number; username: string; displayName: string; avatarColor: string | null };
+export type TaskFollowUp = { id: number; summary: string; detail: string | null; createdAt: Date | string; author: TaskMember | null };
+export type TaskClosure = { id: number; category: string; result: string; evidence: ClosureEvidence[]; createdAt: Date | string; actor: TaskMember | null };
 type ClosureEvidence = { kind: "doc" | "attachment" | "url"; id?: number; url?: string; label?: string };
 type Props = {
   task: TaskDTO & { canEdit: boolean };
-  comments: CommentDTO[];
-  activity: ActivityDTO[];
-  members: Member[];
-  handoffs: HandoffDTO[];
-  linkedDocs: LinkedDoc[];
-  followUps: FollowUp[];
-  closures: Closure[];
+  members: TaskMember[];
   extras: {
-    subtasks: TaskDTO[];
-    dependencies: DependenciesDTO;
     labels: LabelDTO[];
     projectLabels: LabelDTO[];
-    workLogs: { items: WorkLogDTO[]; totalHours: number };
     customFields: CustomFieldDef[];
     milestones: MilestoneDTO[];
     canManage: boolean;
     parent: { key: string; title: string } | null;
   };
+  secondarySlot: React.ReactNode;
+  timeSlot: React.ReactNode;
+  linkedDocsSlot: React.ReactNode;
 };
 
-export function TaskDetail({ task, comments, activity, members, handoffs, linkedDocs, followUps, closures, extras }: Props) {
+export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, linkedDocsSlot }: Props) {
   const t = useTranslations("tasks");
   const tc = useTranslations("common");
   const tl = useTranslations("labels");
-  const th = useTranslations("handoffs");
   const router = useRouter();
   const { meta } = useAppData();
   const searchParams = useSearchParams();
-  const requestedTab = searchParams.get("tab");
   const returnView = searchParams.get("from");
   const projectPath = "/projects/" + encodeURIComponent(task.project.key);
   const backHref = returnView && (returnView === projectPath || returnView.startsWith(projectPath + "?")) ? returnView : null;
-  const initialTab = requestedTab === "handoffs" || requestedTab === "followUps" || requestedTab === "closures" ? requestedTab : "comments";
   const apiError = useApiError();
   const archived = task.project.status === "archived";
   const editable = task.canEdit && !archived;
@@ -171,49 +161,7 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
             onSave={async (description) => { await patch("description", { description }); }}
           />
           <TaskPlan task={task} editable={editable} onSave={(field, value) => { void patch(field, { [field]: value }); }} />
-          <Subtasks taskKey={task.key} subtasks={extras.subtasks} editable={editable} />
-          <Dependencies task={task} deps={extras.dependencies} editable={editable} />
-
-          <Tabs defaultValue={initialTab}>
-            <TabsList>
-              <TabsTrigger value="comments">
-                {t("detail.comments")}
-                {comments.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{comments.length}</span>}
-              </TabsTrigger>
-              <TabsTrigger value="handoffs">
-                {th("title")}
-                {handoffs.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{handoffs.length}</span>}
-              </TabsTrigger>
-              <TabsTrigger value="followUps">
-                {t("followUps.title")}
-                {followUps.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{followUps.length}</span>}
-              </TabsTrigger>
-              <TabsTrigger value="closures">
-                {t("closures.title")}
-                {closures.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{closures.length}</span>}
-              </TabsTrigger>
-              <TabsTrigger value="history">{t("detail.history")}</TabsTrigger>
-            </TabsList>
-            <TabsContent value="comments" className="pt-4">
-              <Comments taskKey={task.key} comments={comments} canComment={editable} />
-            </TabsContent>
-            <TabsContent value="handoffs" className="pt-4">
-              <Handoffs taskKey={task.key} handoffs={handoffs} members={members} canCreate={editable} />
-            </TabsContent>
-            <TabsContent value="followUps" className="pt-4">
-              <FollowUps taskKey={task.key} items={followUps} editable={editable} taskFields={{ nextAction: task.nextAction, waitingOn: task.waitingOn, nextFollowUpDate: task.nextFollowUpDate }} />
-            </TabsContent>
-            <TabsContent value="closures" className="pt-4">
-              <ClosureHistory items={closures} />
-            </TabsContent>
-            <TabsContent value="history" className="pt-4">
-              {activity.length ? (
-                <ActivityFeed items={activity} />
-              ) : (
-                <EmptyState compact description={tc("none")} />
-              )}
-            </TabsContent>
-          </Tabs>
+          {secondarySlot}
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
@@ -273,12 +221,11 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
                   <EstimateField value={task.estimateHours} disabled={!editable} onChange={(v) => patch("estimate", { estimateHours: v })} />
                 </Field>
               </dl>
-              <TimeSummary taskKey={task.key} logged={extras.workLogs.totalHours} estimate={task.estimateHours} editable={editable} />
-              <WorkLogList items={extras.workLogs.items} canManage={extras.canManage && editable} />
+              {timeSlot}
             </div>
           </details>
           <CustomFieldsCard taskKey={task.key} defs={extras.customFields} values={task.customFields} members={members} editable={editable} />
-          <LinkedDocs taskKey={task.key} projectId={task.project.id} docs={linkedDocs} editable={editable} />
+          {linkedDocsSlot}
           <TaskAttachments taskKey={task.key} editable={editable} />
           <MetaFooter task={task} />
         </aside>
@@ -287,7 +234,6 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
         open
         taskKey={task.key}
         category={closeCategory}
-        docs={linkedDocs}
         pending={saving === "status"}
         onCancel={() => setClosureStatus(null)}
         onSubmit={async (closure) => {
@@ -295,6 +241,105 @@ export function TaskDetail({ task, comments, activity, members, handoffs, linked
         }}
       />}
     </div>
+  );
+}
+
+export function TaskSecondaryMainClient({
+  task,
+  members,
+  editable,
+  subtasks,
+  dependencies,
+  comments,
+  handoffs,
+  followUps,
+  closures,
+  activity,
+}: {
+  task: TaskDTO;
+  members: TaskMember[];
+  editable: boolean;
+  subtasks: TaskDTO[];
+  dependencies: DependenciesDTO;
+  comments: CommentDTO[];
+  handoffs: HandoffDTO[];
+  followUps: TaskFollowUp[];
+  closures: TaskClosure[];
+  activity: ActivityDTO[];
+}) {
+  const t = useTranslations("tasks");
+  const tc = useTranslations("common");
+  const th = useTranslations("handoffs");
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab = requestedTab === "handoffs" || requestedTab === "followUps" || requestedTab === "closures" ? requestedTab : "comments";
+  return (
+    <>
+      <Subtasks taskKey={task.key} subtasks={subtasks} editable={editable} />
+      <Dependencies task={task} deps={dependencies} editable={editable} />
+
+      <Tabs defaultValue={initialTab}>
+        <TabsList>
+          <TabsTrigger value="comments">
+            {t("detail.comments")}
+            {comments.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{comments.length}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="handoffs">
+            {th("title")}
+            {handoffs.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{handoffs.length}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="followUps">
+            {t("followUps.title")}
+            {followUps.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{followUps.length}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="closures">
+            {t("closures.title")}
+            {closures.length > 0 && <span className="ml-1 text-xs text-muted-foreground tabular">{closures.length}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="history">{t("detail.history")}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="comments" className="pt-4">
+          <Comments taskKey={task.key} comments={comments} canComment={editable} />
+        </TabsContent>
+        <TabsContent value="handoffs" className="pt-4">
+          <Handoffs taskKey={task.key} handoffs={handoffs} members={members} canCreate={editable} />
+        </TabsContent>
+        <TabsContent value="followUps" className="pt-4">
+          <FollowUps taskKey={task.key} items={followUps} editable={editable} taskFields={{ nextAction: task.nextAction, waitingOn: task.waitingOn, nextFollowUpDate: task.nextFollowUpDate }} />
+        </TabsContent>
+        <TabsContent value="closures" className="pt-4">
+          <ClosureHistory items={closures} />
+        </TabsContent>
+        <TabsContent value="history" className="pt-4">
+          {activity.length ? (
+            <ActivityFeed items={activity} />
+          ) : (
+            <EmptyState compact description={tc("none")} />
+          )}
+        </TabsContent>
+      </Tabs>
+    </>
+  );
+}
+
+export function TaskTimeDetailsClient({
+  taskKey,
+  estimateHours,
+  editable,
+  canManage,
+  workLogs,
+}: {
+  taskKey: string;
+  estimateHours: number | null;
+  editable: boolean;
+  canManage: boolean;
+  workLogs: { items: WorkLogDTO[]; totalHours: number };
+}) {
+  return (
+    <>
+      <TimeSummary taskKey={taskKey} logged={workLogs.totalHours} estimate={estimateHours} editable={editable} />
+      <WorkLogList items={workLogs.items} canManage={canManage && editable} />
+    </>
   );
 }
 
@@ -341,7 +386,7 @@ function TaskPlan({ task, editable, onSave }: { task: TaskDTO; editable: boolean
   );
 }
 
-function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; items: FollowUp[]; editable: boolean; taskFields: { nextAction: string | null; waitingOn: string | null; nextFollowUpDate: string | null } }) {
+function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; items: TaskFollowUp[]; editable: boolean; taskFields: { nextAction: string | null; waitingOn: string | null; nextFollowUpDate: string | null } }) {
   const t = useTranslations("tasks.followUps");
   const format = useFormatter();
   const router = useRouter();
@@ -396,7 +441,7 @@ function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; 
   );
 }
 
-function ClosureHistory({ items }: { items: Closure[] }) {
+function ClosureHistory({ items }: { items: TaskClosure[] }) {
   const t = useTranslations("tasks.closures");
   const format = useFormatter();
   if (!items.length) return <EmptyState compact description={t("empty")} />;
@@ -408,16 +453,18 @@ function ClosureHistory({ items }: { items: Closure[] }) {
   </li>)}</ol>;
 }
 
-function ClosureDialog({ open, taskKey, category, docs, pending, onCancel, onSubmit }: { open: boolean; taskKey: string; category: string | null; docs: LinkedDoc[]; pending: boolean; onCancel: () => void; onSubmit: (value: { result: string; evidence: ClosureEvidence[] }) => void }) {
+function ClosureDialog({ open, taskKey, category, pending, onCancel, onSubmit }: { open: boolean; taskKey: string; category: string | null; pending: boolean; onCancel: () => void; onSubmit: (value: { result: string; evidence: ClosureEvidence[] }) => void }) {
   const t = useTranslations("tasks.closures");
   const tc = useTranslations("common");
   const [result, setResult] = useState("");
+  const [docs, setDocs] = useState<LinkedDoc[]>([]);
   const [docIds, setDocIds] = useState<number[]>([]);
   const [attachments, setAttachments] = useState<AttachmentDTO[]>([]);
   const [attachmentIds, setAttachmentIds] = useState<number[]>([]);
   const [url, setUrl] = useState("");
   useEffect(() => {
     if (!open) return;
+    api<LinkedDoc[]>(`/tasks/${taskKey}/docs`).then(setDocs).catch(() => setDocs([]));
     api<AttachmentDTO[]>(`/tasks/${taskKey}/attachments`).then(setAttachments).catch(() => setAttachments([]));
   }, [open, taskKey]);
   const title = category === "cancelled" ? t("cancelTitle") : t("doneTitle");
@@ -564,6 +611,7 @@ function TitleEditor({ task, editable, onSave }: { task: TaskDTO; editable: bool
         onChange={(e) => setValue(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter") {
             e.preventDefault();
             commit();

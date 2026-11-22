@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -20,13 +20,12 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Plus } from "lucide-react";
+import { GripVertical, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2 } from "lucide-react";
 import { useAppData } from "@/components/app-data";
 import { useNewTask } from "@/components/new-task-dialog";
 import { StatusIcon } from "@/components/task-badges";
@@ -64,6 +63,8 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
   const [closureResult, setClosureResult] = useState("");
   const [closureUrl, setClosureUrl] = useState("");
   const [closurePending, setClosurePending] = useState(false);
+  const closureResultId = useId();
+  const closureUrlId = useId();
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -154,7 +155,12 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
           setColumns(group(tasks, statusIds));
         }}
       >
-        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Board"
+          className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-3 focus-visible:outline-2 focus-visible:outline-ring sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        >
           {meta.statuses.map((status) => (
             <Column
               key={status.id}
@@ -187,8 +193,14 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
             <DialogDescription>{t("tasks.closures.description")}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
-            <div className="grid gap-1.5"><Label>{t("tasks.closures.result")}</Label><Textarea value={closureResult} onChange={(e) => setClosureResult(e.target.value)} rows={4} autoFocus /></div>
-            <div className="grid gap-1.5"><Label>{t("tasks.closures.urlEvidence")}</Label><input type="url" className="h-9 rounded-md border bg-transparent px-3 text-sm" value={closureUrl} onChange={(e) => setClosureUrl(e.target.value)} placeholder="https://" /></div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={closureResultId}>{t("tasks.closures.result")}</Label>
+              <Textarea id={closureResultId} value={closureResult} onChange={(e) => setClosureResult(e.target.value)} rows={4} autoFocus />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={closureUrlId}>{t("tasks.closures.urlEvidence")}</Label>
+              <input id={closureUrlId} type="url" className="h-9 rounded-md border bg-transparent px-3 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" value={closureUrl} onChange={(e) => setClosureUrl(e.target.value)} placeholder="https://" />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" disabled={closurePending} onClick={() => { setClosureMove(null); setColumns(group(tasks, statusIds)); }}>{t("common.cancel")}</Button>
@@ -237,13 +249,13 @@ function Column({
         isOver && "border-course/40",
       )}
     >
-      {isOver && <span aria-hidden className="vx-ribbon absolute inset-y-3 left-0 w-0.5 rounded-full" />}
+      {isOver && <span aria-hidden className="vx-ribbon absolute inset-y-3 start-0 w-0.5 rounded-full" />}
       <header className="flex items-center gap-2 px-3 pt-3 pb-2">
         <StatusIcon status={status} />
         <h3 className="truncate text-sm font-medium">{metaLabel(t, "status", status)}</h3>
         <span className="specimen-plate text-muted-foreground tabular">{tasks.length}</span>
         <span
-          className="ml-auto size-2.5 rounded-[3px] ring-1 ring-black/10 dark:ring-white/15"
+          className="ms-auto size-2.5 rounded-[3px] ring-1 ring-black/10 dark:ring-white/15"
           style={{ backgroundColor: status.color }}
           aria-hidden
         />
@@ -283,23 +295,33 @@ function Card({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      {...attributes}
-      {...listeners}
-      className={cn("touch-manipulation", isDragging && "opacity-40")}
+      className={cn(
+        "vx-card-lift rounded-lg border border-border/80 bg-card p-3 shadow-xs hover:border-primary/35",
+        isDragging && "vx-card-lift-dragging opacity-40",
+        task.openBlockers > 0 && "ring-1 ring-destructive/35",
+      )}
     >
-      <Link
-        href={`/tasks/${task.key}`}
-        draggable={false}
-        className={cn(
-          "vx-card-lift block rounded-lg border border-border/80 bg-card p-3 shadow-xs hover:border-primary/35",
-          canEdit && "cursor-grab active:cursor-grabbing",
-          isDragging && "vx-card-lift-dragging",
-          task.openBlockers > 0 && "ring-1 ring-destructive/35",
+      <div className="flex items-start gap-1">
+        {canEdit && (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            aria-label={task.key}
+            className="-ms-1 mt-0.5 inline-flex size-6 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded text-muted-foreground/70 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:cursor-grabbing"
+          >
+            <GripVertical className="size-3.5" aria-hidden="true" />
+          </button>
         )}
-      >
-        <TaskCardBody task={task} />
-        {task.latestProgress && <p className="mt-2 line-clamp-2 border-t pt-2 text-xs text-muted-foreground">{task.latestProgress.summary}</p>}
-      </Link>
+        <Link
+          href={`/tasks/${task.key}`}
+          draggable={false}
+          className="block min-w-0 flex-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <TaskCardBody task={task} />
+          {task.latestProgress && <p className="mt-2 line-clamp-2 border-t pt-2 text-xs text-muted-foreground">{task.latestProgress.summary}</p>}
+        </Link>
+      </div>
     </div>
   );
 }

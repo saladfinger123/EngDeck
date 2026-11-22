@@ -4,6 +4,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Bot, Loader2, MessageSquare, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
@@ -56,6 +66,7 @@ export function Comments({ taskKey, comments, canComment }: { taskKey: string; c
             <Textarea
               value={body}
               rows={3}
+              aria-label={t("placeholder")}
               onChange={(e) => setBody(e.target.value)}
               placeholder={t("placeholder")}
               onKeyDown={(e) => {
@@ -87,6 +98,8 @@ function CommentItem({ comment }: { comment: CommentDTO }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(comment.body);
   const [pending, setPending] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   async function save() {
     setPending(true);
@@ -102,12 +115,15 @@ function CommentItem({ comment }: { comment: CommentDTO }) {
   }
 
   async function remove() {
-    if (!window.confirm(t("deleteConfirm"))) return;
+    setDeleting(true);
     try {
       await api(`/comments/${comment.id}`, { method: "DELETE" });
+      setConfirmDelete(false);
       router.refresh();
     } catch (err) {
       apiError.show(err);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -140,7 +156,7 @@ function CommentItem({ comment }: { comment: CommentDTO }) {
                   </DropdownMenuItem>
                 )}
                 {comment.canDelete && (
-                  <DropdownMenuItem variant="destructive" onSelect={remove}>
+                  <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
                     <Trash2 />
                     {tc("delete")}
                   </DropdownMenuItem>
@@ -151,7 +167,7 @@ function CommentItem({ comment }: { comment: CommentDTO }) {
         </div>
         {editing ? (
           <div className="mt-2 space-y-2">
-            <Textarea autoFocus rows={3} value={value} onChange={(e) => setValue(e.target.value)} />
+            <Textarea autoFocus rows={3} aria-label={tc("edit")} value={value} onChange={(e) => setValue(e.target.value)} />
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={() => (setEditing(false), setValue(comment.body))}>
                 {tc("cancel")}
@@ -165,6 +181,28 @@ function CommentItem({ comment }: { comment: CommentDTO }) {
           <div className="mt-1 rounded-lg rounded-tl-sm bg-muted/50 px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap">{comment.body}</div>
         )}
       </div>
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deleteConfirm")}</AlertDialogTitle>
+            <AlertDialogDescription className="sr-only">{t("deleteConfirm")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void remove();
+              }}
+            >
+              {deleting && <Loader2 className="animate-spin" />}
+              {deleting ? tc("deleting") : tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </li>
   );
 }

@@ -49,6 +49,22 @@ export function excerpt(text: string | null | undefined, max = 160) {
   return v.length > max ? `${v.slice(0, max)}…` : v;
 }
 
+const ALLOWED_HREF_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+/** Allow only relative paths (`/` or `#`, excluding `//`) and http(s)/mailto URLs. */
+export function sanitizeLinkHref(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  if (trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.startsWith("\\")) return null;
+  if (trimmed.startsWith("/") || trimmed.startsWith("#")) return trimmed;
+  try {
+    const parsed = new URL(trimmed, "https://local.invalid");
+    return ALLOWED_HREF_PROTOCOLS.has(parsed.protocol) ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 function textNode(text: string, marks?: Mark[]): Node {
   return marks?.length ? { type: "text", text, marks } : { type: "text", text };
 }
@@ -67,7 +83,8 @@ function parseInline(raw: string): Node[] {
     else if (token.startsWith("`")) out.push(textNode(token.slice(1, -1), [{ type: "code" }]));
     else {
       const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)!;
-      out.push(textNode(link[1], [{ type: "link", attrs: { href: link[2] } }]));
+      const href = sanitizeLinkHref(link[2]);
+      out.push(href ? textNode(link[1], [{ type: "link", attrs: { href } }]) : textNode(link[1]));
     }
     last = m.index + token.length;
   }
@@ -234,7 +251,7 @@ function marksToMd(text: string, marks?: Mark[]): string {
   if (types.has("bold")) out = `**${out}**`;
   if (types.has("italic")) out = `*${out}*`;
   const link = marks.find((m) => m.type === "link");
-  if (link?.attrs?.href) out = `[${text}](${String(link.attrs.href)})`;
+  if (link?.attrs?.href) out = `[${out}](${String(link.attrs.href)})`;
   return out;
 }
 
@@ -316,6 +333,44 @@ export function tiptapToMarkdown(doc: unknown): string {
   return out.join("\n\n").trim();
 }
 
+function sanitizeTiptapNode(node: Node): Node | null {
+  if (node.type === "image") {
+    const src = typeof node.attrs?.src === "string" ? sanitizeLinkHref(node.attrs.src) : null;
+    if (!src) return null;
+    return { ...node, attrs: { ...node.attrs, src } };
+  }
+
+  let marks: Mark[] | undefined;
+  if (Array.isArray(node.marks)) {
+    const cleaned: Mark[] = [];
+    for (const mark of node.marks) {
+      if (!mark || typeof mark !== "object") continue;
+      if (mark.type === "link") {
+        const href = typeof mark.attrs?.href === "string" ? sanitizeLinkHref(mark.attrs.href) : null;
+        if (!href) continue;
+        cleaned.push({ ...mark, attrs: { ...mark.attrs, href } });
+      } else {
+        cleaned.push(mark);
+      }
+    }
+    marks = cleaned.length ? cleaned : undefined;
+  }
+
+  const content = Array.isArray(node.content)
+    ? node.content.flatMap((child) => {
+        if (!child || typeof child !== "object") return [];
+        const sanitized = sanitizeTiptapNode(child);
+        return sanitized ? [sanitized] : [];
+      })
+    : undefined;
+
+  const out: Node = { ...node };
+  if (marks !== undefined) out.marks = marks;
+  else delete out.marks;
+  if (content !== undefined) out.content = content;
+  return out;
+}
+
 /** Accept TipTap JSON, Markdown, or plain text and return a TipTap doc (or null). */
 export function coerceTiptapContent(input: {
   content?: unknown;
@@ -325,7 +380,12 @@ export function coerceTiptapContent(input: {
   if (input.content !== undefined) {
     if (input.content === null) return null;
     if (input.content && typeof input.content === "object" && (input.content as Node).type === "doc") {
-      return input.content as { type: "doc"; content: Node[] };
+      const sanitized = sanitizeTiptapNode(input.content as Node);
+      return {
+        ...(sanitized ?? {}),
+        type: "doc",
+        content: Array.isArray(sanitized?.content) ? sanitized.content : [],
+      };
     }
     throw new Error("content must be a TipTap doc ({ type: \"doc\", ... })");
   }

@@ -1,8 +1,12 @@
 // Imported by instrumentation.ts, so this module must not import "server-only".
 import { createHmac, randomUUID } from "node:crypto";
+import http from "node:http";
+import https from "node:https";
+import net, { type LookupFunction } from "node:net";
 import { and, arrayContains, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import type { FieldChange } from "@/db/schema";
+import { resolveSafeWebhookAddress, type SafeWebhookAddress } from "./url-guard";
 
 const D = schema.webhookDeliveries;
 const W = schema.webhooks;
@@ -97,6 +101,93 @@ export function sign(secret: string, timestamp: number, body: string) {
   return "sha256=" + createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
 }
 
+const MAX_RESPONSE_CHARS = 2000;
+
+function sendPinnedWebhook(
+  resolved: SafeWebhookAddress,
+  body: string,
+  headers: Record<string, string>,
+): Promise<{ status: number; responseBody: string }> {
+  const { url, address, family } = resolved;
+  const isHttps = url.protocol === "https:";
+  const transport = isHttps ? https : http;
+  const hostWithoutBrackets = url.hostname.replace(/^\[|\]$/g, "");
+
+  const pinnedLookup: LookupFunction = (_hostname, optsOrCb, maybeCb) => {
+    const cb = typeof optsOrCb === "function" ? optsOrCb : maybeCb;
+    const opts = typeof optsOrCb === "function" ? {} : optsOrCb;
+    if (opts?.all) {
+      (cb as (err: NodeJS.ErrnoException | null, addresses: { address: string; family: number }[]) => void)(
+        null,
+        [{ address, family }],
+      );
+    } else {
+      (cb as (err: NodeJS.ErrnoException | null, addr: string, fam: number) => void)(null, address, family);
+    }
+  };
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      fn();
+    };
+
+    const req = transport.request(
+      url,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          host: url.host,
+          "content-length": String(Buffer.byteLength(body)),
+        },
+        lookup: pinnedLookup,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        ...(isHttps && !net.isIP(hostWithoutBrackets) ? { servername: url.hostname } : {}),
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          if (settled) return;
+          text += chunk;
+          if (text.length >= MAX_RESPONSE_CHARS) {
+            const capped = text.slice(0, MAX_RESPONSE_CHARS);
+            res.destroy();
+            finish(() => resolve({ status: statusCode, responseBody: capped }));
+          }
+        });
+        res.on("end", () => {
+          finish(() => resolve({ status: statusCode, responseBody: text.slice(0, MAX_RESPONSE_CHARS) }));
+        });
+        res.on("close", () => {
+          finish(() => resolve({ status: statusCode, responseBody: text.slice(0, MAX_RESPONSE_CHARS) }));
+        });
+        res.on("error", (err) => {
+          finish(() => reject(err));
+        });
+      },
+    );
+
+    req.on("error", (err) => {
+      finish(() => reject(err));
+    });
+
+    req.write(body);
+    req.end();
+  });
+}
+
+function isTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err.name === "TimeoutError") return true;
+  if (err.name === "AbortError" && err.cause instanceof Error && err.cause.name === "TimeoutError") return true;
+  return false;
+}
+
 /** Sends one delivery attempt and records the outcome. */
 export async function deliver(deliveryId: number) {
   const [row] = await db
@@ -117,24 +208,19 @@ export async function deliver(deliveryId: number) {
   let status: number | null = null;
   let responseBody: string;
   try {
-    const res = await fetch(hook.url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "user-agent": "Vertex-Webhook/1.0",
-        "x-vertex-event": delivery.event,
-        "x-vertex-delivery": String(deliveryId),
-        "x-vertex-timestamp": String(timestamp),
-        "x-vertex-signature": sign(hook.secret, timestamp, body),
-      },
-      body,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      redirect: "manual",
+    const resolved = await resolveSafeWebhookAddress(hook.url);
+    const res = await sendPinnedWebhook(resolved, body, {
+      "content-type": "application/json",
+      "user-agent": "Vertex-Webhook/1.0",
+      "x-vertex-event": delivery.event,
+      "x-vertex-delivery": String(deliveryId),
+      "x-vertex-timestamp": String(timestamp),
+      "x-vertex-signature": sign(hook.secret, timestamp, body),
     });
     status = res.status;
-    responseBody = (await res.text().catch(() => "")).slice(0, 2000);
+    responseBody = res.responseBody;
   } catch (err) {
-    responseBody = err instanceof Error ? (err.name === "TimeoutError" ? `Timed out after ${TIMEOUT_MS / 1000}s` : err.message) : String(err);
+    responseBody = err instanceof Error ? (isTimeoutError(err) ? `Timed out after ${TIMEOUT_MS / 1000}s` : err.message) : String(err);
   }
 
   const success = status != null && status >= 200 && status < 300;

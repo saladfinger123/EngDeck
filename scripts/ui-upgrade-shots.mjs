@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 const OUT = "/cursor/stores/bc-ac4df339-fecc-4923-a190-29b16cfb4362/media/ui-upgrade";
 const BASE = "http://127.0.0.1:4317";
@@ -28,6 +28,7 @@ async function setTheme(page, theme) {
   await page.evaluate((t) => {
     localStorage.setItem("vertex.theme", t);
     document.documentElement.classList.toggle("dark", t === "dark");
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", t === "dark" ? "dark" : "light");
     document.documentElement.classList.add("theme-ready");
   }, theme);
   await page.reload({ waitUntil: "networkidle" });

@@ -9,13 +9,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RelativeTime } from "@/components/date-label";
 import { EmptyState } from "@/components/empty-state";
-import { RichTextEditor, RichTextView, type RichValue } from "@/components/rich-text/editor";
+import { LazyRichTextEditor } from "@/components/rich-text/lazy-editor";
+import { RichTextView, type JSONContent, type RichContent, type RichValue } from "@/components/rich-text/viewer";
 import { UserAvatar } from "@/components/user-avatar";
 import type { WeeklyReportDraft, WeeklyReportsDTO } from "@/server/services/weekly-reports";
 import { api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 function shiftWeek(week: string, weeks: number) {
   const [y, m, d] = week.split("-").map(Number);
@@ -53,16 +55,16 @@ export function WeeklyReports({
         <div className="flex items-center rounded-lg border bg-card">
           <Button variant="ghost" size="icon-sm" asChild aria-label={t("prev")} title={t("prev")}>
             <Link href={href(shiftWeek(data.weekStart, -1))} scroll={false}>
-              <ChevronLeft />
+              <ChevronLeft aria-hidden="true" />
             </Link>
           </Button>
           <span className="flex items-center gap-2 px-2 text-sm font-medium tabular">
-            <CalendarDays className="size-4 text-muted-foreground" />
+            <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
             {range}
           </span>
           <Button variant="ghost" size="icon-sm" asChild aria-label={t("next")} title={t("next")}>
             <Link href={href(shiftWeek(data.weekStart, 1))} scroll={false}>
-              <ChevronRight />
+              <ChevronRight aria-hidden="true" />
             </Link>
           </Button>
         </div>
@@ -83,8 +85,12 @@ export function WeeklyReports({
           ) : (
             <p className="rounded-lg border border-dashed bg-muted/40 px-3 py-2 text-sm text-muted-foreground">{t("readOnly")}</p>
           )}
-          {others.map((r) => (
-            <article key={r.id} className="rounded-xl border bg-card">
+          {others.map((r, idx) => (
+            <article
+              key={r.id}
+              className="rounded-xl border bg-card"
+              style={idx >= 3 ? { contentVisibility: "auto", containIntrinsicBlockSize: "auto 14rem" } : undefined}
+            >
               <header className="flex items-center gap-2.5 border-b px-4 py-2.5">
                 <UserAvatar user={r.user} size="md" />
                 <span className="text-sm font-medium">{r.user.displayName}</span>
@@ -110,7 +116,7 @@ export function WeeklyReports({
             </ul>
           ) : (
             <p className="flex items-center gap-2 rounded-xl border bg-card p-3 text-sm text-muted-foreground">
-              <CheckCheck className="size-4 text-emerald-500" />
+              <CheckCheck className="size-4 text-emerald-500" aria-hidden="true" />
               {t("allSubmitted")}
             </p>
           )}
@@ -127,7 +133,11 @@ function MyReport({ projectKey, week, report }: { projectKey: string; week: stri
   const router = useRouter();
   const apiError = useApiError();
   const [editing, setEditing] = useState(false);
-  const [seed, setSeed] = useState<{ html: string | null; nonce: number }>({ html: report?.content ?? null, nonce: 0 });
+  const [seed, setSeed] = useState<{ content: RichContent; html: string | null; nonce: number }>({
+    content: report?.content ?? null,
+    html: report?.content ?? null,
+    nonce: 0,
+  });
   const [value, setValue] = useState<RichValue | null>(null);
   const [busy, setBusy] = useState<"save" | "draft" | null>(null);
 
@@ -137,7 +147,7 @@ function MyReport({ projectKey, week, report }: { projectKey: string; week: stri
       const d = await api<WeeklyReportDraft>(`/projects/${projectKey}/weekly-reports/draft?week=${week}`);
       const list = (items: WeeklyReportDraft["done"]) =>
         items.length
-          ? `<ul>${items.map((i) => `<li><p><a href="/tasks/${esc(i.key)}">${esc(i.key)}</a> ${esc(i.title)}</p></li>`).join("")}</ul>`
+          ? `<ul>${items.map((i) => `<li><p><a href="/tasks/${esc(encodeURIComponent(i.key))}">${esc(i.key)}</a> ${esc(i.title)}</p></li>`).join("")}</ul>`
           : "<p></p>";
       const html = [
         `<h3>${esc(t("draft.done"))}</h3>${list(d.done)}`,
@@ -145,7 +155,44 @@ function MyReport({ projectKey, week, report }: { projectKey: string; week: stri
         `<h3>${esc(t("draft.upcoming"))}</h3>${list(d.upcoming)}`,
         `<h3>${esc(t("draft.risks"))}</h3><p></p>`,
       ].join("");
-      setSeed((s) => ({ html, nonce: s.nonce + 1 }));
+
+      const section = (heading: string, items: WeeklyReportDraft["done"]): JSONContent[] => [
+        { type: "heading", attrs: { level: 3 }, content: heading ? [{ type: "text", text: heading }] : undefined },
+        items.length
+          ? {
+              type: "bulletList",
+              content: items.map((i) => ({
+                type: "listItem",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [
+                      {
+                        type: "text",
+                        text: i.key,
+                        marks: [{ type: "link", attrs: { href: `/tasks/${encodeURIComponent(i.key)}` } }],
+                      },
+                      { type: "text", text: ` ${i.title}` },
+                    ],
+                  },
+                ],
+              })),
+            }
+          : { type: "paragraph" },
+      ];
+
+      const doc: JSONContent = {
+        type: "doc",
+        content: [
+          ...section(t("draft.done"), d.done),
+          ...section(t("draft.inProgress"), d.inProgress),
+          ...section(t("draft.upcoming"), d.upcoming),
+          { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: t("draft.risks") }] },
+          { type: "paragraph" },
+        ],
+      };
+
+      setSeed((s) => ({ content: doc, html, nonce: s.nonce + 1 }));
       setValue(null);
     } catch (err) {
       apiError.show(err);
@@ -176,18 +223,18 @@ function MyReport({ projectKey, week, report }: { projectKey: string; week: stri
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-medium">{t("mine")}</h3>
           <Button variant="outline" size="sm" onClick={fill} disabled={!!busy}>
-            {busy === "draft" ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {busy === "draft" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
             {t("fillFromTasks")}
           </Button>
         </div>
-        <RichTextEditor key={seed.nonce} content={seed.html} autoFocus placeholder={t("placeholder")} onChange={setValue} onSubmit={(v) => save(v)} />
+        <LazyRichTextEditor key={seed.nonce} content={seed.content} autoFocus placeholder={t("placeholder")} onChange={setValue} onSubmit={(v) => save(v)} />
         <div className="flex items-center justify-end gap-2">
           <span className="mr-auto text-xs text-muted-foreground">{te("saveHint")}</span>
           <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
             {tc("cancel")}
           </Button>
           <Button size="sm" onClick={() => save()} disabled={!!busy}>
-            {busy === "save" && <Loader2 className="animate-spin" />}
+            {busy === "save" && <Loader2 className="animate-spin" aria-hidden="true" />}
             {tc("save")}
           </Button>
         </div>
@@ -202,7 +249,7 @@ function MyReport({ projectKey, week, report }: { projectKey: string; week: stri
         onClick={() => setEditing(true)}
         className="flex w-full items-center gap-3 rounded-xl border border-dashed px-4 py-5 text-left text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
       >
-        <NotebookPen className="size-5 text-primary" />
+        <NotebookPen className="size-5 text-primary" aria-hidden="true" />
         {t("write")}
       </button>
     );
@@ -215,7 +262,7 @@ function MyReport({ projectKey, week, report }: { projectKey: string; week: stri
         <span className="text-sm font-medium">{t("mine")}</span>
         <RelativeTime date={report.updatedAt} className="text-xs text-muted-foreground" />
         <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setEditing(true)}>
-          <Pencil />
+          <Pencil aria-hidden="true" />
           {t("edit")}
         </Button>
       </header>

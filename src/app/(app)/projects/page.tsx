@@ -69,7 +69,7 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
           <EmptyState icon={FolderKanban} description={t("empty")} action={newButton} />
         )
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="vx-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {projects.map((p) => {
             const pct = p.stats.total ? Math.round((p.stats.done / p.stats.total) * 100) : 0;
             return (

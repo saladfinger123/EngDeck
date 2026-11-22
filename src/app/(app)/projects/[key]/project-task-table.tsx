@@ -237,7 +237,6 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
   const rows = useMemo(() => arrangeTasks(tasks, hierarchy, collapsed), [tasks, hierarchy, collapsed]);
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
-  const hasCustomWidths = Object.keys(columnWidths).length > 0;
   const tableWidth = visible.reduce((width, column) => width + (columnWidths[column.id] ?? defaultColumnWidth(column.id)), 0);
 
   function setHeaderFilter(id: string, value: string | null) {
@@ -328,9 +327,9 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
             </button>
           ) : <span className="w-7 shrink-0" aria-hidden="true" />)}
           <TypeIcon type={task.type} />
-          <button type="button" onClick={() => setPreview(task)} className={cn("min-w-0 truncate text-left font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring", closed && "text-muted-foreground line-through decoration-1")} title={task.title}>{task.title}</button>
+          <button type="button" onClick={() => setPreview(task)} className={cn("min-w-0 truncate text-start font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring", closed && "text-muted-foreground line-through decoration-1")} title={task.title}>{task.title}</button>
         </div>
-        {hierarchy && row.parentMissing && task.parent && <p className="pl-7 text-xs text-muted-foreground">{t("tasks.table.parentOf", { key: task.parent.key })}</p>}
+        {hierarchy && row.parentMissing && task.parent && <p className="ps-7 text-xs text-muted-foreground">{t("tasks.table.parentOf", { key: task.parent.key })}</p>}
         {task.latestProgress && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground" title={task.latestProgress.summary}>{t("tasks.plan.latestProgress")}: {task.latestProgress.summary}</p>}
       </div>
     );
@@ -365,12 +364,12 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
               <span className="font-medium">{t("tasks.table.columns")}</span>
               <button type="button" onClick={() => setSelected(DEFAULT_COLUMNS)} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"><RotateCcw className="size-3" />{t("tasks.table.reset")}</button>
             </div>
-            <div className="max-h-72 overflow-y-auto">
+            <div className="max-h-72 overflow-y-auto overscroll-contain">
               {available.map((column) => (
                 <label key={column.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded px-2 hover:bg-muted">
                   <input type="checkbox" checked={column.id === "title" || selected.includes(column.id)} disabled={column.id === "title"} onChange={() => toggleColumn(column.id)} className="size-4 accent-primary" />
                   <span className="min-w-0 truncate">{column.label}</span>
-                  {column.id === "title" && <Check className="ml-auto size-3 text-muted-foreground" />}
+                  {column.id === "title" && <Check className="ms-auto size-3 text-muted-foreground" />}
                 </label>
               ))}
             </div>
@@ -386,7 +385,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
           </PopoverContent>
         </Popover>
         <Button variant={hierarchy ? "secondary" : "outline"} size="sm" className="min-h-11 gap-2" aria-pressed={hierarchy} onClick={() => update({ hierarchy: hierarchy ? null : "1" })}><ListTree className="size-4" />{t("tasks.table.hierarchy")}</Button>
-        {hierarchy && <Button variant="outline" size="sm" className="min-h-11" disabled={branchIds.length === 0} onClick={() => setCollapsed(allExpanded ? new Set(branchIds) : new Set<number>())}>
+        {hierarchy && <Button variant="outline" size="sm" className="min-h-11" aria-expanded={allExpanded} disabled={branchIds.length === 0} onClick={() => setCollapsed(allExpanded ? new Set(branchIds) : new Set<number>())}>
           {t(allExpanded ? "tasks.table.collapseAll" : "tasks.table.expandAll")}
         </Button>}
         {hierarchy && total > pageSize && <span className="text-xs text-muted-foreground">{t("tasks.table.pageHint")}</span>}
@@ -395,22 +394,22 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
         {viewStateError && <span role="status" className="text-xs text-destructive">{t("tasks.table.viewStateError")}</span>}
       </div>
       {tasks.length === 0 && !hasHeaderFilters ? <EmptyState icon={filtered ? SearchX : Inbox} title={filtered ? t("tasks.empty.filtered") : undefined} description={filtered ? undefined : t("tasks.empty.all")} /> : (
-        <div ref={tableViewport} className="overflow-x-auto rounded-xl border bg-card">
-          <Table className={cn("min-w-full", hasCustomWidths ? "table-fixed" : "w-max")} style={hasCustomWidths ? { width: tableWidth } : undefined}>
-            {hasCustomWidths && <colgroup>{visible.map((column) => <col key={column.id} style={{ width: columnWidths[column.id] ?? defaultColumnWidth(column.id) }} />)}</colgroup>}
+        <div ref={tableViewport} className="overflow-hidden rounded-xl border bg-card">
+          <Table className="min-w-full table-fixed" style={{ width: tableWidth }}>
+            <colgroup>{visible.map((column) => <col key={column.id} style={{ width: columnWidths[column.id] ?? defaultColumnWidth(column.id) }} />)}</colgroup>
             <TableHeader><TableRow className="hover:bg-transparent">
-              {visible.map((column) => <TableHead key={column.id} className={cn("group relative whitespace-nowrap pr-14", !hasCustomWidths && "min-w-28", !hasCustomWidths && column.id === "title" && "min-w-80", !hasCustomWidths && column.id === "key" && "min-w-24", column.id === "key" && "pl-4")}>
+              {visible.map((column) => <TableHead key={column.id} className={cn("group relative whitespace-nowrap pe-14", column.id === "key" && "ps-4")}>
                 <span className="block truncate">{column.label}</span>
                 <ProjectTaskHeaderMenu column={column.label} options={headerFacets[column.id] ?? []} selected={activeHeaderFilters[column.id] ?? []} onToggle={(value) => setHeaderFilter(column.id, value)} onClear={() => setHeaderFilter(column.id, null)} />
-                <button type="button" aria-label={t("tasks.table.resizeColumn", { column: column.label })} title={t("tasks.table.columnWidthHint")} aria-keyshortcuts="ArrowLeft ArrowRight" onPointerDown={(event) => startResize(event, column.id)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={(event) => resizeWithKeyboard(event, column.id)} className="absolute inset-y-0 right-0 z-10 flex w-6 touch-none cursor-col-resize items-center justify-center rounded-sm hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring">
+                <button type="button" aria-label={t("tasks.table.resizeColumn", { column: column.label })} title={t("tasks.table.columnWidthHint")} aria-keyshortcuts="ArrowLeft ArrowRight" onPointerDown={(event) => startResize(event, column.id)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={(event) => resizeWithKeyboard(event, column.id)} className="absolute inset-y-0 end-0 z-10 flex w-6 touch-none cursor-col-resize items-center justify-center rounded-sm hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring">
                   <span aria-hidden className="h-5 w-px bg-border group-hover:bg-primary" />
                 </button>
               </TableHead>)}
             </TableRow></TableHeader>
-            <TableBody>
+            <TableBody className="vx-stagger">
               {rows.length === 0 && <TableRow><TableCell colSpan={visible.length} className="py-8 text-center text-muted-foreground">{t("tasks.empty.filtered")}</TableCell></TableRow>}
               {rows.map((row) => <TableRow key={row.task.id} className="cursor-pointer" onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
-                {visible.map((column) => <TableCell key={column.id} className={cn("truncate", !hasCustomWidths && "max-w-72", !hasCustomWidths && column.id === "title" && "max-w-xl", column.id === "key" && "pl-4")}>{cell(row, column.id)}</TableCell>)}
+                {visible.map((column) => <TableCell key={column.id} className={cn("truncate", column.id === "key" && "ps-4")}>{cell(row, column.id)}</TableCell>)}
               </TableRow>)}
             </TableBody>
           </Table>

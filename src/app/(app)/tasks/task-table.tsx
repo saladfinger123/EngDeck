@@ -45,20 +45,20 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
 
   return (
     <div className={cn("space-y-3 transition-opacity", pending && "opacity-60")}>
-      <div className="overflow-hidden rounded-xl border bg-card">
+      <div className="@container overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="w-24 pl-4">{t("tasks.columns.key")}</TableHead>
+              <TableHead className="w-24 ps-4">{t("tasks.columns.key")}</TableHead>
               <TableHead>{t("tasks.columns.title")}</TableHead>
               <TableHead className="hidden w-36 md:table-cell">{t("tasks.columns.status")}</TableHead>
               <TableHead className="hidden w-28 lg:table-cell">{t("tasks.columns.priority")}</TableHead>
               <TableHead className="hidden w-36 sm:table-cell">{t("tasks.columns.assignee")}</TableHead>
               <TableHead className="w-24">{t("tasks.columns.due")}</TableHead>
-              <TableHead className="hidden w-32 pr-4 lg:table-cell">{t("tasks.columns.followUp")}</TableHead>
+              <TableHead className="hidden w-32 pe-4 lg:table-cell">{t("tasks.columns.followUp")}</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="vx-stagger">
             {tasks.map((task) => {
               const closed = task.status.category === "done" || task.status.category === "cancelled";
               return (
@@ -70,7 +70,7 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
                     router.push(`/tasks/${task.key}`);
                   }}
                 >
-                  <TableCell className="pl-4 font-mono text-xs text-muted-foreground">{task.key}</TableCell>
+                  <TableCell className="ps-4 font-mono text-xs text-muted-foreground">{task.key}</TableCell>
                   <TableCell className="max-w-0">
                     <div className="flex min-w-0 items-center gap-2">
                       <TypeIcon type={task.type} />
@@ -94,7 +94,7 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
                     {!closed && task.waitingSince && <WaitingAge date={task.waitingSince} />}
                     {!closed && task.nextFollowUpDate && (
                       <p className="mt-0.5 text-xs lg:hidden">
-                        <span className="mr-1 text-muted-foreground">{t("tasks.columns.followUp")}:</span>
+                        <span className="me-1 text-muted-foreground">{t("tasks.columns.followUp")}:</span>
                         <DueDate date={task.nextFollowUpDate} />
                       </p>
                     )}
@@ -123,7 +123,7 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
                   <TableCell>
                     <DueDate date={task.dueDate} closed={closed} />
                   </TableCell>
-                  <TableCell className="hidden pr-4 lg:table-cell">
+                  <TableCell className="hidden pe-4 lg:table-cell">
                     <DueDate date={closed ? null : task.nextFollowUpDate} closed={closed} />
                   </TableCell>
                 </TableRow>

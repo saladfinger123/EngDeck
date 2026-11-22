@@ -32,11 +32,11 @@ export function ViewSwitcher({ projectKey, view }: { projectKey: string; view: V
             aria-current={view === v ? "page" : undefined}
             href={`/projects/${projectKey}?tab=tasks${v === "list" ? "" : `&view=${v}`}`}
             className={cn(
-              "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring forced-colors:aria-[current=page]:border-b-2 forced-colors:aria-[current=page]:border-[Highlight]",
               view === v ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="size-4" />
+            <Icon className="size-4" aria-hidden="true" />
             <span>{t(v)}</span>
           </Link>
         );
@@ -85,14 +85,23 @@ export function ViewFilters({ labels, milestones, members }: { labels: LabelDTO[
 
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-      <div className="relative w-full lg:max-w-60">
-        {pending ? (
-          <Loader2 className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-        ) : (
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        )}
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tv("searchPlaceholder")} className="h-8 pl-8" />
-      </div>
+      <search className="contents">
+        <div className="relative w-full lg:max-w-60">
+          {pending ? (
+            <Loader2 className="absolute top-1/2 start-2.5 size-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <Search className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          )}
+          <Input
+            type="search"
+            aria-label={tv("searchPlaceholder")}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={tv("searchPlaceholder")}
+            className="h-8 ps-8"
+          />
+        </div>
+      </search>
       <div className="flex flex-wrap items-center gap-2">
         <FilterSelect value={get("assignee")} onChange={(v) => update({ assignee: v })} placeholder={tv("anyone")}>
           <SelectItem value="none">{t("common.unassigned")}</SelectItem>

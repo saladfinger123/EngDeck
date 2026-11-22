@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -74,7 +75,8 @@ export type DocTreeNode = Awaited<ReturnType<typeof listDocTree>>[number];
 /** Departments and projects that can hold docs, for the knowledge-base sidebar and the create dialog. */
 export async function docSpaces(actor: Actor) {
   const ids = await visibleProjectIds(actor);
-  const [departments, projects] = await Promise.all([
+  const admin = isAdmin(actor);
+  const [departments, projects, memberships] = await Promise.all([
     db
       .select({ id: schema.departments.id, name: schema.departments.name, parentId: schema.departments.parentId })
       .from(schema.departments)
@@ -86,12 +88,20 @@ export async function docSpaces(actor: Actor) {
           .from(schema.projects)
           .where(ids ? inArray(schema.projects.id, ids) : undefined)
           .orderBy(asc(schema.projects.status), desc(schema.projects.updatedAt)),
+    admin || (ids && !ids.length)
+      ? Promise.resolve([])
+      : db
+          .select({ projectId: schema.projectMembers.projectId, role: schema.projectMembers.role })
+          .from(schema.projectMembers)
+          .where(eq(schema.projectMembers.userId, actor.user.id)),
   ]);
-  const editableProjects = new Set<number>();
-  for (const p of projects) if (await canEditScope(actor, "project", null, p.id)) editableProjects.add(p.id);
+  const roleByProject = new Map(memberships.map((m) => [m.projectId, m.role]));
   return {
-    departments: departments.map((d) => ({ ...d, canCreate: isAdmin(actor) || actor.user.departmentId === d.id })),
-    projects: projects.map((p) => ({ ...p, canCreate: editableProjects.has(p.id) })),
+    departments: departments.map((d) => ({ ...d, canCreate: admin || actor.user.departmentId === d.id })),
+    projects: projects.map((p) => {
+      const role = roleByProject.get(p.id);
+      return { ...p, canCreate: admin || (p.status === "active" && !!role && role !== "viewer") };
+    }),
   };
 }
 
@@ -162,19 +172,27 @@ export async function listDocs(actor: Actor, query: z.infer<typeof listDocsQuery
   return rows.map((r) => toItem(r, { at: r.at }));
 }
 
-async function ancestors(doc: DocRow) {
-  const out: { id: number; title: string }[] = [];
-  let parentId = doc.parentId;
-  for (let i = 0; parentId && i < 20; i++) {
-    const [p] = await db.select({ id: D.id, title: D.title, parentId: D.parentId }).from(D).where(and(eq(D.id, parentId), isNull(D.deletedAt)));
-    if (!p) break;
-    out.unshift({ id: p.id, title: p.title });
-    parentId = p.parentId;
-  }
-  return out;
+async function ancestors(doc: DocRow): Promise<{ id: number; title: string }[]> {
+  if (!doc.parentId) return [];
+  const rows = await db.execute<{ id: number; title: string }>(sql`
+    with recursive tree(id, title, parent_id, depth, visited) as (
+      select d.id, d.title, d.parent_id, 1, array[d.id]
+      from ${D} d
+      where d.id = ${doc.parentId} and d.deleted_at is null
+      union all
+      select d.id, d.title, d.parent_id, tree.depth + 1, tree.visited || d.id
+      from ${D} d
+      join tree on d.id = tree.parent_id
+      where d.deleted_at is null
+        and tree.depth < 20
+        and not (d.id = any(tree.visited))
+    )
+    select id, title from tree order by depth desc
+  `);
+  return rows.map((r) => ({ id: Number(r.id), title: String(r.title) }));
 }
 
-export async function getDoc(actor: Actor, id: number) {
+async function loadDoc(actor: Actor, id: number) {
   await loadVisible(actor, id);
   const [r] = await db
     .select({
@@ -226,6 +244,8 @@ export async function getDoc(actor: Actor, id: number) {
     canEdit,
   };
 }
+
+export const getDoc = cache(loadDoc);
 
 export type DocDTO = Awaited<ReturnType<typeof getDoc>>;
 
@@ -279,7 +299,7 @@ export async function createDoc(actor: Actor, input: z.infer<typeof createDocInp
     await logChange(tx, actor, { entityType: "doc", entityId: row.id, projectId, action: "created", meta: { title: input.title } });
     return row.id;
   });
-  return getDoc(actor, id);
+  return loadDoc(actor, id);
 }
 
 export const updateDocInput = z.object({
@@ -349,7 +369,7 @@ export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof 
     const followers = await tx.select({ id: schema.docFollows.userId }).from(schema.docFollows).where(eq(schema.docFollows.docId, id));
     await notify(tx, actor, { userIds: followers.map((f) => f.id), type: "doc_updated", entityType: "doc", entityId: id, data: { docId: id, title } });
   });
-  return getDoc(actor, id);
+  return loadDoc(actor, id);
 }
 
 export async function deleteDoc(actor: Actor, id: number) {
