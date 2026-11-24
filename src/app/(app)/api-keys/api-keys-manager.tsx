@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertTriangle, Bot, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Bot, Check, Copy, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { useUrlState } from "../tasks/use-url-state";
 
 type U = { id: number; username: string; displayName: string; avatarColor: string | null };
+type ActiveKey = { id: number; secret: string };
 type Props = { keys: ApiKeyDTO[]; users: U[]; isAdmin: boolean; showAll: boolean; me: U; origin: string };
 
 export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Props) {
@@ -42,7 +43,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
   const { update, pending } = useUrlState();
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ApiKeyDTO | null>(null);
-  const [newSecret, setNewSecret] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<ActiveKey | null>(null);
 
   return (
     <>
@@ -108,7 +109,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
         </div>
       )}
 
-      <McpSetup origin={origin} secret={newSecret} />
+      <McpSetup origin={origin} secret={activeKey?.secret ?? null} onKeyCreated={setActiveKey} />
 
       {creating && (
         <CreateKeyDialog
@@ -116,11 +117,11 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
           isAdmin={isAdmin}
           me={me}
           origin={origin}
-          onCreated={setNewSecret}
+          onCreated={setActiveKey}
           onClose={() => setCreating(false)}
         />
       )}
-      {revoking && <RevokeDialog k={revoking} onClose={() => setRevoking(null)} />}
+      {revoking && <RevokeDialog k={revoking} onRevoked={() => setActiveKey((cur) => (cur?.id === revoking.id ? null : cur))} onClose={() => setRevoking(null)} />}
     </>
   );
 }
@@ -184,7 +185,7 @@ function CreateKeyDialog({
   isAdmin: boolean;
   me: U;
   origin: string;
-  onCreated: (secret: string) => void;
+  onCreated: (key: ActiveKey) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("apiKeys");
@@ -229,7 +230,7 @@ function CreateKeyDialog({
         },
       });
       setSecret(res.secret);
-      onCreated(res.secret);
+      onCreated({ id: res.id, secret: res.secret });
       router.refresh();
     } catch (err) {
       apiError.show(err);
@@ -336,7 +337,7 @@ function CreateKeyDialog({
   );
 }
 
-function RevokeDialog({ k, onClose }: { k: ApiKeyDTO; onClose: () => void }) {
+function RevokeDialog({ k, onRevoked, onClose }: { k: ApiKeyDTO; onRevoked: () => void; onClose: () => void }) {
   const t = useTranslations("apiKeys");
   const tc = useTranslations("common");
   const router = useRouter();
@@ -348,6 +349,7 @@ function RevokeDialog({ k, onClose }: { k: ApiKeyDTO; onClose: () => void }) {
     try {
       await api(`/api-keys/${k.id}`, { method: "DELETE" });
       toast.success(t("revoked"));
+      onRevoked();
       onClose();
       router.refresh();
     } catch (err) {
@@ -375,8 +377,51 @@ function RevokeDialog({ k, onClose }: { k: ApiKeyDTO; onClose: () => void }) {
   );
 }
 
-function McpSetup({ origin, secret }: { origin: string; secret: string | null }) {
+function fallbackCopy(value: string) {
+  const el = document.createElement("textarea");
+  el.value = value;
+  el.readOnly = true;
+  el.style.position = "fixed";
+  el.style.insetBlockStart = "0";
+  el.style.opacity = "0";
+  document.body.appendChild(el);
+  el.select();
+  try {
+    if (!document.execCommand("copy")) throw new Error("Copy failed");
+  } finally {
+    el.remove();
+  }
+}
+
+async function copyPlainText(value: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    fallbackCopy(value);
+  }
+}
+
+function autoAgentKeyName() {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `MCP Agent (${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())})`;
+}
+
+function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: string | null; onKeyCreated: (key: ActiveKey) => void }) {
   const t = useTranslations("mcp");
+  const tc = useTranslations("common");
+  const router = useRouter();
+  const apiError = useApiError();
+  const [pending, setPending] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
   const key = secret ?? t("keyPlaceholder");
   const endpoint = `${origin}/api/mcp`;
   const agentPrompt = t("agentPrompt", { endpoint, key });
@@ -396,6 +441,97 @@ function McpSetup({ origin, secret }: { origin: string; secret: string | null })
     2,
   );
   const stdio = `VERTEX_URL=${origin} VERTEX_API_KEY=${key} \\\n  node /path/to/vertex/mcp-bridge/vertex-mcp.mjs`;
+
+  function markCopied() {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setCopied(true);
+    timerRef.current = setTimeout(() => {
+      setCopied(false);
+      timerRef.current = null;
+    }, 1500);
+  }
+
+  async function copyAgentPrompt() {
+    if (pending) return;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (secret) {
+      try {
+        await copyPlainText(agentPrompt);
+        markCopied();
+        toast.success(tc("copied"));
+      } catch {
+        setCopied(false);
+        toast.error(tc("copyFailed"));
+      }
+      return;
+    }
+
+    setPending(true);
+    try {
+      const createPromise = api<ApiKeyDTO & { secret: string }>("/api-keys", {
+        body: { name: autoAgentKeyName(), expiresInDays: null },
+      });
+      let created: (ApiKeyDTO & { secret: string }) | null = null;
+      let createErr: unknown = null;
+      let copiedOk = false;
+
+      if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function") {
+        const promptBlobPromise = createPromise
+          .then((res) => {
+            created = res;
+            return new Blob([t("agentPrompt", { endpoint, key: res.secret })], { type: "text/plain" });
+          })
+          .catch((err) => {
+            createErr = err;
+            throw err;
+          });
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": promptBlobPromise })]);
+          copiedOk = true;
+        } catch {
+          // Fallback below handles browsers without async ClipboardItem support.
+        }
+      }
+
+      if (!created && !createErr) {
+        try {
+          created = await createPromise;
+        } catch (err) {
+          createErr = err;
+        }
+      }
+      if (createErr) {
+        apiError.show(createErr);
+        return;
+      }
+      if (!created) return;
+
+      onKeyCreated({ id: created.id, secret: created.secret });
+      router.refresh();
+
+      if (!copiedOk) {
+        try {
+          await copyPlainText(t("agentPrompt", { endpoint, key: created.secret }));
+          copiedOk = true;
+        } catch {
+          copiedOk = false;
+        }
+      }
+
+      if (copiedOk) {
+        markCopied();
+        toast.success(t("agentPromptCopiedWithNewKey"));
+      } else {
+        setCopied(false);
+        toast.error(t("agentPromptCopyRetry"));
+      }
+    } finally {
+      setPending(false);
+    }
+  }
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5">
       <div className="flex items-start gap-3">
@@ -416,7 +552,24 @@ function McpSetup({ origin, secret }: { origin: string; secret: string | null })
         <p className="text-xs text-muted-foreground">{t("transport")}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <CopyButton value={agentPrompt} label={t("copyAgentPrompt")} variant="outline" />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={copyAgentPrompt}
+          disabled={pending}
+          data-copied={copied ? "" : undefined}
+          aria-label={t("copyAgentPrompt")}
+        >
+          {pending ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : copied ? (
+            <Check aria-hidden="true" />
+          ) : (
+            <Copy aria-hidden="true" />
+          )}
+          {t("copyAgentPrompt")}
+        </Button>
         <p className="text-xs text-muted-foreground">{t(secret ? "agentPromptWithKey" : "agentPromptWithoutKey")}</p>
       </div>
       {secret && <p className="text-sm font-medium text-success">{t("usingNewKey")}</p>}
