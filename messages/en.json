@@ -1080,14 +1080,16 @@
     "usingNewKey": "Snippets below include the key you just created.",
     "copyAgentPrompt": "Copy agent connection prompt",
     "agentPromptWithKey": "This prompt includes your new key. Paste it only into an agent you trust.",
-    "agentPromptWithoutKey": "Existing keys cannot be shown again. Provide the key through a secure channel after copying.",
+    "agentPromptWithoutKey": "No plaintext key is loaded; clicking creates a dedicated key automatically and includes it in the copied prompt. Paste it only into an agent you trust.",
     "agentPrompt": "Connect Vertex MCP in your current agent client. Endpoint: {endpoint}. Transport: Streamable HTTP. Authentication header: Authorization: Bearer {key}.\n\nCheck the client's supported MCP configuration and existing entries first. Preserve other MCP connections; back up any config file before editing it, and only add or update the connection named vertex. Store the key securely and never print it in your reply, logs, or commits. If the key is the YOUR_API_KEY placeholder, ask me to provide the real key securely; do not guess it.\n\nAfter setup, actually call the read-only Vertex tools whoami and list_projects from this agent client. Report connection, authentication, and tool-call results separately. Restart or refresh the client first if required. Do not change any Vertex data.",
     "cursorHint": "Add to ~/.cursor/mcp.json (or .cursor/mcp.json in a project).",
     "claudeCodeHint": "Run in a terminal:",
     "claudeDesktopHint": "Claude Desktop only launches local servers, so use the bundled stdio bridge. Add to claude_desktop_config.json:",
     "stdioHint": "For any client that only supports local (stdio) servers. Requires Node.js 18+ and the mcp-bridge folder from the Vertex repository.",
     "stdio": "Other (stdio)",
-    "tools": "Available tools: projects, tasks, comments, attachments, dashboard, and users & departments for administrators."
+    "tools": "Available tools: projects, tasks, comments, attachments, dashboard, and users & departments for administrators.",
+    "agentPromptCopiedWithNewKey": "Created a new key and copied the agent connection prompt",
+    "agentPromptCopyRetry": "Key created, but clipboard write failed. Click again to copy."
   },
   "webhooks": {
     "title": "Webhooks",
