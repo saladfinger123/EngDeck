@@ -425,22 +425,22 @@ function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: st
   const key = secret ?? t("keyPlaceholder");
   const endpoint = `${origin}/api/mcp`;
   const agentPrompt = t("agentPrompt", { endpoint, key });
-  const cursor = JSON.stringify({ mcpServers: { vertex: { url: endpoint, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
-  const claudeCode = `claude mcp add --transport http vertex ${endpoint} \\\n  --header "Authorization: Bearer ${key}"`;
+  const cursor = JSON.stringify({ mcpServers: { engdeck: { url: endpoint, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
+  const claudeCode = `claude mcp add --transport http engdeck ${endpoint} \\\n  --header "Authorization: Bearer ${key}"`;
   const desktop = JSON.stringify(
     {
       mcpServers: {
-        vertex: {
+        engdeck: {
           command: "node",
-          args: ["/path/to/vertex/mcp-bridge/vertex-mcp.mjs"],
-          env: { VERTEX_URL: origin, VERTEX_API_KEY: key },
+          args: ["/path/to/engdeck/mcp-bridge/vertex-mcp.mjs"],
+          env: { ENGDECK_URL: origin, ENGDECK_API_KEY: key },
         },
       },
     },
     null,
     2,
   );
-  const stdio = `VERTEX_URL=${origin} VERTEX_API_KEY=${key} \\\n  node /path/to/vertex/mcp-bridge/vertex-mcp.mjs`;
+  const stdio = `ENGDECK_URL=${origin} ENGDECK_API_KEY=${key} \\\n  node /path/to/engdeck/mcp-bridge/vertex-mcp.mjs`;
 
   function markCopied() {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -535,7 +535,7 @@ function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: st
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5">
       <div className="flex items-start gap-3">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-agent/25 bg-agent/10 text-agent">
           <Bot className="size-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 space-y-1">
