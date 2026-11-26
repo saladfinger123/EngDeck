@@ -110,7 +110,7 @@ export function ActivityFeed({ items, withTarget, className }: { items: Activity
             <span className="font-medium">{item.actor?.displayName ?? "—"}</span>{" "}
             <ActivityText item={item} />
             {item.viaAgent && (
-              <span className="ml-1.5 inline-flex items-center gap-1 rounded bg-accent px-1.5 py-0.5 align-middle text-[10px] font-medium text-accent-foreground">
+              <span className="ml-1.5 inline-flex items-center gap-1 rounded border border-agent/25 bg-agent/10 px-1.5 py-0.5 align-middle text-[10px] font-medium text-agent">
                 <Bot className="size-3" />
                 {t("agent")}
               </span>

@@ -65,7 +65,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       try {
-        setSidebarCollapsed(window.localStorage.getItem(`vertex:sidebar-collapsed:${me.id}`) === "true");
+        const stored =
+          window.localStorage.getItem(`engdeck:sidebar-collapsed:${me.id}`) ??
+          window.localStorage.getItem(`vertex:sidebar-collapsed:${me.id}`);
+        setSidebarCollapsed(stored === "true");
       } catch {
         // The sidebar remains usable when browser storage is unavailable.
       }
@@ -77,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
     try {
-      window.localStorage.setItem(`vertex:sidebar-collapsed:${me.id}`, String(next));
+      window.localStorage.setItem(`engdeck:sidebar-collapsed:${me.id}`, String(next));
     } catch {
       // Keep the current interaction working even without persistence.
     }
@@ -98,24 +101,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           {tc("skipToContent")}
         </a>
-        <aside className={cn("vx-atmosphere sticky top-0 hidden h-svh shrink-0 overflow-hidden border-e border-sidebar-border bg-sidebar transition-[width] duration-200 lg:block", sidebarCollapsed ? "w-[68px]" : "w-64")}>
-          <div className="vx-atmosphere-layer opacity-70" aria-hidden />
-          <div className="relative z-10 h-full">
+        <aside
+          style={{ viewTransitionName: "vx-sidebar" }}
+          className={cn("sticky top-0 hidden h-svh shrink-0 overflow-hidden border-e border-sidebar-border bg-sidebar transition-[width] duration-[var(--vx-duration-enter)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none lg:block", sidebarCollapsed ? "w-[68px]" : "w-64")}
+        >
+          <div className="h-full">
             <SidebarContent collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} />
           </div>
         </aside>
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="vx-atmosphere w-64 border-sidebar-border bg-sidebar p-0">
-            <div className="vx-atmosphere-layer opacity-70" aria-hidden />
+          <SheetContent side="left" className="w-64 border-sidebar-border bg-sidebar p-0">
             <SheetTitle className="sr-only">Navigation</SheetTitle>
-            <div className="relative z-10 h-full">
+            <div className="h-full">
               <SidebarContent />
             </div>
           </SheetContent>
         </Sheet>
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar onOpenMenu={() => setMobileOpen(true)} />
-          <main id="main-content" className="vx-enter @container min-w-0 flex-1">
+          <main id="main-content" className="@container min-w-0 flex-1 bg-card">
             {children}
           </main>
         </div>
@@ -134,20 +138,14 @@ function NavLink({ href, icon: Icon, label, exact, badge, collapsed = false }: {
       aria-label={collapsed ? (badge ? `${label} ${badge}` : label) : undefined}
       title={collapsed ? label : undefined}
       className={cn(
-        "relative flex min-h-10 min-w-0 items-center rounded-md py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative flex min-h-9 min-w-0 items-center rounded-md py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         collapsed ? "justify-center px-1" : "gap-2.5 px-2.5",
         active
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
-      {active && (
-        <span
-          aria-hidden
-          className="vx-ribbon absolute inset-y-1.5 start-0 w-0.5 rounded-full"
-        />
-      )}
-      <Icon aria-hidden className={cn("size-4 shrink-0", active ? "text-course" : "opacity-70")} />
+      <Icon aria-hidden className={cn("size-4 shrink-0", active ? "text-primary" : "opacity-70")} />
       {!collapsed && <span className="min-w-0 truncate">{label}</span>}
       {!!badge && (collapsed
         ? <span aria-hidden className="absolute end-1 top-1 size-1.5 rounded-full bg-primary" />
@@ -205,14 +203,13 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
                       aria-label={collapsed ? p.name : undefined}
                       title={p.name}
                       className={cn(
-                        "relative flex min-h-10 w-full min-w-0 items-center overflow-hidden rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "relative flex min-h-9 w-full min-w-0 items-center overflow-hidden rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         collapsed ? "justify-center px-1" : "gap-2.5 px-2.5 py-1.5",
                         active
                           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                          : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60",
+                          : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
                       )}
                     >
-                      {active && <span aria-hidden className="vx-ribbon absolute inset-y-1.5 start-0 w-0.5 rounded-full" />}
                       {collapsed ? (
                         <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-sidebar-accent/50 text-[0.6rem] font-semibold tracking-tight" style={{ borderColor: p.color ?? "var(--primary)" }}>{p.key.slice(0, 2).toUpperCase()}</span>
                       ) : (
@@ -252,7 +249,7 @@ function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const t = useTranslations("topbar");
   const openNewTask = useNewTask();
   return (
-    <header className="sticky top-0 z-30 flex min-h-14 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-md sm:px-5">
+    <header style={{ viewTransitionName: "vx-topbar" }} className="sticky top-0 z-30 flex min-h-14 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-md sm:px-5">
       <Button variant="ghost" size="icon" className="lg:hidden" onClick={onOpenMenu} aria-label={t("openMenu")}>
         <Menu />
       </Button>
