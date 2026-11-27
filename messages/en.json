@@ -124,7 +124,13 @@
     "quickActions": "Quick actions",
     "createProject": "New project",
     "openTasks": "{count} open",
-    "progress": "{percent}% complete"
+    "progress": "{percent}% complete",
+    "followUpDue": "Follow-ups due",
+    "waiting": "Waiting on external",
+    "followUpQueue": "Follow-ups due",
+    "followUpEmpty": "No follow-ups due today.",
+    "waitingQueue": "Waiting on external",
+    "waitingEmpty": "No tasks waiting on external parties."
   },
   "status": {
     "todo": "To do",
@@ -332,6 +338,67 @@
       "returnToView": "Back to previous view",
       "viewStateError": "Could not save or restore the previous view.",
       "storageError": "Could not save your field display preference."
+    },
+    "excel": {
+      "export": "Export Excel",
+      "import": "Import Excel"
+    },
+    "bulk": {
+      "selected": "{count} selected",
+      "status": "Set status",
+      "assignee": "Set assignee",
+      "followUpDate": "Follow-up date",
+      "applyDate": "Apply",
+      "clearDate": "Clear date",
+      "clearSelection": "Clear",
+      "selectAll": "Select all on page",
+      "selectRow": "Select {key}",
+      "updated": "Updated {count} tasks"
+    },
+    "import": {
+      "title": "Import tasks from Excel",
+      "description": "Download the template, fill in one task per row, and upload. Nothing is created until you confirm.",
+      "template": "Download template",
+      "drop": "Drop an .xlsx file here, or click to choose",
+      "change": "Choose a different file",
+      "validate": "Validate file",
+      "validating": "Validating…",
+      "summary": "{total} rows · {valid} ready · {invalid} with issues",
+      "invalidRowsSkipped": "Rows with issues will be skipped.",
+      "importN": "Import {count} tasks",
+      "importing": "Importing…",
+      "done": "Imported {count} tasks",
+      "nothingValid": "No valid rows to import. Fix the file and validate again.",
+      "ok": "Ready",
+      "columns": {
+        "row": "Row",
+        "title": "Title",
+        "status": "Status",
+        "assignee": "Assignee",
+        "dueDate": "Due date",
+        "result": "Result"
+      },
+      "errors": {
+        "title_required": "Title is required",
+        "title_too_long": "Title exceeds 500 characters",
+        "status_unknown": "Unknown status",
+        "status_closed": "Cannot import directly into a closed status",
+        "type_unknown": "Unknown type",
+        "priority_unknown": "Unknown priority",
+        "assignee_unknown": "Unknown assignee or not a project member",
+        "reviewer_unknown": "Unknown confirmer or not a project member",
+        "start_date_invalid": "Start date must be YYYY-MM-DD",
+        "due_date_invalid": "Due date must be YYYY-MM-DD",
+        "date_order_invalid": "Start date must be on or before due date",
+        "follow_up_date_invalid": "Follow-up date must be YYYY-MM-DD",
+        "estimate_invalid": "Invalid estimate hours"
+      },
+      "fileErrors": {
+        "invalid_file": "Could not read the file. Upload an .xlsx workbook.",
+        "missing_columns": "Missing required column (Title). Use the template headers.",
+        "too_many_rows": "Too many rows (max 1000 per import).",
+        "too_large": "File is too large (max 10 MB)."
+      }
     }
   },
   "comments": {
@@ -990,7 +1057,8 @@
       "handoff_received": "handed {key} over to you",
       "handoff_accepted": "accepted your handover of {key}",
       "handoff_rejected": "declined your handover of {key}",
-      "doc_updated": "updated {title}"
+      "doc_updated": "updated {title}",
+      "task_follow_up": "logged a follow-up on {key}"
     },
     "messages": {
       "newMessage": "New message",
@@ -1037,7 +1105,8 @@
       "created": "Created",
       "lastUsed": "Last used",
       "expires": "Expires",
-      "status": "Status"
+      "status": "Status",
+      "scope": "Scope"
     },
     "status": {
       "active": "Active",
@@ -1062,13 +1131,25 @@
       "expiryNever": "Never",
       "owner": "Acts as user",
       "ownerHint": "Administrators can bind a key to another account, such as a dedicated bot user.",
-      "submit": "Create key"
+      "submit": "Create key",
+      "accessMode": "Access level",
+      "allowedProjects": "Restrict to projects",
+      "allowedProjectsHint": "Leave all unchecked to allow access to every project the user can view."
     },
     "created": {
       "title": "Copy your new key",
       "warning": "This is the only time the key is shown. Store it somewhere safe — if you lose it, revoke it and create a new one.",
       "copy": "Copy key",
       "done": "I've saved it"
+    },
+    "scope": {
+      "read_only": "Read-only",
+      "read_onlyDesc": "Read-only access (GET requests and read-only MCP tools). Cannot modify or delete data.",
+      "standard": "Standard",
+      "standardDesc": "Create and update tasks, comments, and follow-ups. Blocks DELETE and admin routes/tools.",
+      "full": "Full access",
+      "fullDesc": "Inherits all permissions of the bound user, including delete and admin operations.",
+      "allProjects": "All projects"
     }
   },
   "mcp": {
@@ -1149,7 +1230,8 @@
         "deleted": "Task deleted",
         "commented": "Comment added",
         "attachment_added": "Attachment added",
-        "attachment_removed": "Attachment removed"
+        "attachment_removed": "Attachment removed",
+        "daily_digest": "Daily digest"
       },
       "project": {
         "created": "Project created",

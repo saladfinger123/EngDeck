@@ -2,7 +2,8 @@ import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { ZodError } from "zod";
-import { isAdmin, type Actor } from "../auth";
+import { isMcpToolAllowed } from "../api-key-scope";
+import type { Actor } from "../auth";
 import { ApiError } from "../errors";
 import { allTools } from "./tools";
 
@@ -26,9 +27,9 @@ function errorResult(err: unknown): CallToolResult {
 /** Builds a server whose tool list is filtered to what the actor may use. */
 export function createMcpServer(actor: Actor) {
   const server = new McpServer({ name: "engdeck", version: "1.0.0" }, { instructions: INSTRUCTIONS });
-  const admin = isAdmin(actor);
+  const isUserAdmin = actor.user.role === "super_admin";
   for (const tool of allTools) {
-    if (tool.adminOnly && !admin) continue;
+    if (!isMcpToolAllowed(tool, isUserAdmin, actor.apiKeyScope)) continue;
     server.registerTool(
       tool.name,
       {

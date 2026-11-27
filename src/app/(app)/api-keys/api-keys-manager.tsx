@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +29,8 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserPicker } from "@/components/user-picker";
+import { useAppData, type PickerProject } from "@/components/app-data";
+import { API_KEY_ACCESS_MODES, type ApiKeyAccessMode } from "@/server/api-key-scope";
 import type { ApiKeyDTO } from "@/server/services/api-keys";
 import { api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
@@ -40,6 +43,8 @@ type Props = { keys: ApiKeyDTO[]; users: U[]; isAdmin: boolean; showAll: boolean
 
 export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Props) {
   const t = useTranslations("apiKeys");
+  const { projects } = useAppData();
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
   const { update, pending } = useUrlState();
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ApiKeyDTO | null>(null);
@@ -94,6 +99,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-4">{t("columns.name")}</TableHead>
                 {showAll && <TableHead className="hidden md:table-cell">{t("columns.owner")}</TableHead>}
+                <TableHead>{t("columns.scope")}</TableHead>
                 <TableHead className="hidden sm:table-cell">{t("columns.lastUsed")}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t("columns.expires")}</TableHead>
                 <TableHead>{t("columns.status")}</TableHead>
@@ -102,7 +108,7 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
             </TableHeader>
             <TableBody>
               {keys.map((k) => (
-                <KeyRow key={k.id} k={k} showOwner={showAll} onRevoke={() => setRevoking(k)} />
+                <KeyRow key={k.id} k={k} showOwner={showAll} projectMap={projectMap} onRevoke={() => setRevoking(k)} />
               ))}
             </TableBody>
           </Table>
@@ -126,10 +132,27 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
   );
 }
 
-function KeyRow({ k, showOwner, onRevoke }: { k: ApiKeyDTO; showOwner: boolean; onRevoke: () => void }) {
+function KeyRow({
+  k,
+  showOwner,
+  projectMap,
+  onRevoke,
+}: {
+  k: ApiKeyDTO;
+  showOwner: boolean;
+  projectMap: Map<number, PickerProject>;
+  onRevoke: () => void;
+}) {
   const t = useTranslations("apiKeys");
   const format = useFormatter();
   const tone = k.status === "active" ? "bg-success" : k.status === "expired" ? "bg-warning" : "bg-muted-foreground";
+  const scopeTone =
+    k.accessMode === "full"
+      ? "border-destructive/30 bg-destructive/10 text-destructive"
+      : k.accessMode === "standard"
+        ? "border-primary/30 bg-primary/10 text-primary"
+        : "border-border bg-muted text-muted-foreground";
+  const projectKeys = k.allowedProjectIds?.map((id) => projectMap.get(id)?.key ?? `#${id}`) ?? [];
   return (
     <TableRow className={cn(k.status !== "active" && "opacity-60")}>
       <TableCell className="pl-4">
@@ -149,6 +172,18 @@ function KeyRow({ k, showOwner, onRevoke }: { k: ApiKeyDTO; showOwner: boolean; 
           </span>
         </TableCell>
       )}
+      <TableCell>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={cn("inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap", scopeTone)}>
+            {t(`scope.${k.accessMode}`)}
+          </span>
+          {projectKeys.length > 0 ? (
+            <span className="font-mono text-xs text-muted-foreground">{projectKeys.join(", ")}</span>
+          ) : (
+            <span className="text-xs text-muted-foreground">{t("scope.allProjects")}</span>
+          )}
+        </div>
+      </TableCell>
       <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">
         {k.lastUsedAt ? <RelativeTime date={k.lastUsedAt} /> : t("never")}
       </TableCell>
@@ -193,8 +228,11 @@ function CreateKeyDialog({
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
+  const { projects } = useAppData();
   const [name, setName] = useState("");
   const [expiry, setExpiry] = useState("never");
+  const [accessMode, setAccessMode] = useState<ApiKeyAccessMode>("standard");
+  const [allowedProjectIds, setAllowedProjectIds] = useState<number[]>([]);
   const [userId, setUserId] = useState<number>(me.id);
   const [pending, setPending] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
@@ -226,6 +264,8 @@ function CreateKeyDialog({
         body: {
           name: name.trim(),
           expiresInDays: expiry === "never" ? null : Number(expiry),
+          accessMode,
+          allowedProjectIds: allowedProjectIds.length > 0 ? allowedProjectIds : null,
           ...(userId !== me.id && { userId }),
         },
       });
@@ -280,7 +320,7 @@ function CreateKeyDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("form.title")}</DialogTitle>
           <DialogDescription>{t("form.description")}</DialogDescription>
@@ -315,6 +355,61 @@ function CreateKeyDialog({
               </SelectContent>
             </Select>
           </div>
+          <div className="grid gap-2">
+            <Label>{t("form.accessMode")}</Label>
+            <div className="grid gap-2" role="radiogroup" aria-label={t("form.accessMode")}>
+              {API_KEY_ACCESS_MODES.map((m) => {
+                const selected = accessMode === m;
+                return (
+                  <label
+                    key={m}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-sm transition-colors",
+                      selected ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="accessMode"
+                      value={m}
+                      checked={selected}
+                      onChange={() => setAccessMode(m)}
+                      className="mt-0.5 accent-primary"
+                    />
+                    <span className="grid gap-0.5">
+                      <span className="font-medium leading-none">{t(`scope.${m}`)}</span>
+                      <span className="text-xs text-muted-foreground">{t(`scope.${m}Desc`)}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          {projects.length > 0 && (
+            <div className="grid gap-2">
+              <Label>{t("form.allowedProjects")}</Label>
+              <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-lg border p-2.5">
+                {projects.map((p) => {
+                  const checked = allowedProjectIds.includes(p.id);
+                  return (
+                    <label key={p.id} className="flex cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(v) =>
+                          setAllowedProjectIds((prev) =>
+                            v === true ? (prev.includes(p.id) ? prev : [...prev, p.id]) : prev.filter((id) => id !== p.id),
+                          )
+                        }
+                      />
+                      <span className="font-mono text-xs text-muted-foreground">{p.key}</span>
+                      <span className="truncate">{p.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">{t("form.allowedProjectsHint")}</p>
+            </div>
+          )}
           {isAdmin && (
             <div className="grid gap-2">
               <Label htmlFor="key-owner">{t("form.owner")}</Label>
@@ -472,7 +567,7 @@ function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: st
     setPending(true);
     try {
       const createPromise = api<ApiKeyDTO & { secret: string }>("/api-keys", {
-        body: { name: autoAgentKeyName(), expiresInDays: null },
+        body: { name: autoAgentKeyName(), expiresInDays: null, accessMode: "standard" },
       });
       let created: (ApiKeyDTO & { secret: string }) | null = null;
       let createErr: unknown = null;

@@ -1,0 +1,63 @@
+export const API_KEY_ACCESS_MODES = ["read_only", "standard", "full"] as const;
+export type ApiKeyAccessMode = (typeof API_KEY_ACCESS_MODES)[number];
+
+export type ApiKeyScope = {
+  mode: ApiKeyAccessMode;
+  allowedProjectIds: number[] | null;
+};
+
+export function normalizeAccessMode(value: unknown): ApiKeyAccessMode {
+  return value === "read_only" || value === "standard" || value === "full" ? value : "full";
+}
+
+/**
+ * Intersects a user's visible project ids (`null` = unrestricted) with an API key's optional project whitelist.
+ * Returns `null` when both are unrestricted.
+ */
+export function intersectAllowedProjects(userProjectIds: number[] | null, scope?: ApiKeyScope): number[] | null {
+  if (!scope?.allowedProjectIds) return userProjectIds;
+  const allowed = new Set(scope.allowedProjectIds);
+  if (userProjectIds === null) return Array.from(allowed);
+  return userProjectIds.filter((id) => allowed.has(id));
+}
+
+export function isProjectAllowedByScope(projectId: number, scope?: ApiKeyScope): boolean {
+  if (!scope?.allowedProjectIds) return true;
+  return scope.allowedProjectIds.includes(projectId);
+}
+
+export function isMcpToolAllowed(
+  tool: { readOnly?: boolean; destructive?: boolean; adminOnly?: boolean },
+  isUserAdmin: boolean,
+  scope?: ApiKeyScope,
+): boolean {
+  const effectiveAdmin = isUserAdmin && (!scope || scope.mode === "full");
+  if (tool.adminOnly && !effectiveAdmin) return false;
+  if (!scope || scope.mode === "full") return true;
+  if (scope.mode === "read_only") return tool.readOnly === true;
+  return !tool.destructive;
+}
+
+const STANDARD_BLOCKED_REST_PREFIX = /^\/api\/v1\/(users|departments|config|webhooks)(\/|$)/;
+
+/**
+ * Checks whether a REST request is permitted by the given API key scope.
+ * Returns a human-readable error reason if denied, or `null` if allowed.
+ */
+export function checkRestApiKeyAccess(method: string, pathname: string, scope?: ApiKeyScope): string | null {
+  if (!scope || scope.mode === "full") return null;
+  const upperMethod = method.toUpperCase();
+  if (scope.mode === "read_only") {
+    if (upperMethod !== "GET" && upperMethod !== "HEAD") {
+      return "Read-only API keys only allow GET and HEAD requests";
+    }
+    return null;
+  }
+  if (upperMethod === "DELETE") {
+    return "Standard API keys cannot perform DELETE requests";
+  }
+  if (STANDARD_BLOCKED_REST_PREFIX.test(pathname)) {
+    return "Standard API keys cannot access administrative endpoints";
+  }
+  return null;
+}

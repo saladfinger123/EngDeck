@@ -109,6 +109,8 @@ export const apiKeys = pgTable(
     name: varchar("name", { length: 120 }).notNull(),
     prefix: varchar("prefix", { length: 16 }).notNull(),
     keyHash: varchar("key_hash", { length: 64 }).notNull(),
+    accessMode: varchar("access_mode", { length: 20 }).notNull().default("full"),
+    allowedProjectIds: integer("allowed_project_ids").array(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { API_KEY_ACCESS_MODES, normalizeAccessMode } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden, notFound } from "../errors";
 import { userSummaryColumns } from "./common";
@@ -21,6 +22,8 @@ const apiKeyColumns = {
   id: K.id,
   name: K.name,
   prefix: K.prefix,
+  accessMode: K.accessMode,
+  allowedProjectIds: K.allowedProjectIds,
   lastUsedAt: K.lastUsedAt,
   expiresAt: K.expiresAt,
   revokedAt: K.revokedAt,
@@ -28,9 +31,11 @@ const apiKeyColumns = {
   user: userSummaryColumns,
 };
 
-function toApiKeyDTO<T extends { revokedAt: Date | null; expiresAt: Date | null }>(row: T, now: number) {
+function toApiKeyDTO<T extends { revokedAt: Date | null; expiresAt: Date | null; accessMode: string; allowedProjectIds: number[] | null }>(row: T, now: number) {
   return {
     ...row,
+    accessMode: normalizeAccessMode(row.accessMode),
+    allowedProjectIds: row.allowedProjectIds?.length ? row.allowedProjectIds : null,
     status: row.revokedAt ? ("revoked" as const) : row.expiresAt && row.expiresAt.getTime() <= now ? ("expired" as const) : ("active" as const),
   };
 }
@@ -58,6 +63,8 @@ export const createApiKeyInput = z.object({
   expiresInDays: z.number().int().min(1).max(3650).nullish(),
   /** Admins may bind the key to another (e.g. service) user. */
   userId: z.number().int().positive().optional(),
+  accessMode: z.enum(API_KEY_ACCESS_MODES).default("full"),
+  allowedProjectIds: z.array(z.number().int().positive()).nullish(),
 });
 
 export async function createApiKey(actor: Actor, input: z.infer<typeof createApiKeyInput>) {
@@ -69,6 +76,7 @@ export async function createApiKey(actor: Actor, input: z.infer<typeof createApi
     if (!u) throw notFound("User");
     if (!u.isActive) throw new ApiError("bad_request", "Cannot create a key for a deactivated user");
   }
+  const allowedProjectIds = input.allowedProjectIds?.length ? Array.from(new Set(input.allowedProjectIds)) : null;
   const secret = API_KEY_PREFIX + randomBytes(24).toString("base64url");
   const [row] = await db
     .insert(K)
@@ -77,6 +85,8 @@ export async function createApiKey(actor: Actor, input: z.infer<typeof createApi
       name: input.name,
       prefix: secret.slice(0, 10),
       keyHash: createHash("sha256").update(secret).digest("hex"),
+      accessMode: input.accessMode,
+      allowedProjectIds,
       expiresAt: input.expiresInDays ? new Date(Date.now() + input.expiresInDays * 86400_000) : null,
     })
     .returning({ id: K.id });

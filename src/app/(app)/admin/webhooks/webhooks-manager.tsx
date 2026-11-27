@@ -53,6 +53,12 @@ import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
 import { ALL_EVENTS, WEBHOOK_EVENT_GROUPS } from "@/lib/webhook-events";
 
+const EVENT_GROUPS = WEBHOOK_EVENT_GROUPS.map((g) =>
+  g.group === "task" && !g.events.includes("task.daily_digest")
+    ? { ...g, events: [...g.events, "task.daily_digest"] }
+    : g,
+);
+
 type ProjectOption = { id: number; key: string; name: string; color: string | null };
 
 const MAX_ATTEMPTS = 6;
@@ -114,11 +120,11 @@ export function WebhooksManager({ hooks, projects }: { hooks: WebhookDTO[]; proj
         </div>
       )}
 
-      <details className="group rounded-xl border bg-card p-5">
+      <details className="vx-details group rounded-xl border bg-card p-5">
         <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
           <ShieldCheck className="size-4 text-primary" />
           {t("verify.title")}
-          <ChevronRight className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-90" />
+          <ChevronRight className="ml-auto size-4 text-muted-foreground transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none group-open:rotate-90" />
         </summary>
         <div className="mt-3 space-y-3">
           <p className="text-sm text-muted-foreground">{t("verify.body")}</p>
@@ -126,8 +132,8 @@ export function WebhooksManager({ hooks, projects }: { hooks: WebhookDTO[]; proj
         </div>
       </details>
 
-      {editing && <WebhookDialog hook={editing === "new" ? null : editing} projects={projects} onClose={() => setEditing(null)} />}
-      {deleting && <DeleteDialog hook={deleting} onClose={() => setDeleting(null)} />}
+      <WebhookDialog open={editing !== null} hook={editing === "new" ? null : editing} projects={projects} onClose={() => setEditing(null)} />
+      <DeleteDialog open={deleting !== null} hook={deleting} onClose={() => setDeleting(null)} />
       <DeliveriesSheet hook={logFor} onClose={() => setLogFor(null)} />
     </>
   );
@@ -267,19 +273,36 @@ function WebhookCard({ hook, onEdit, onDelete, onLog }: { hook: WebhookDTO; onEd
   );
 }
 
-function WebhookDialog({ hook, projects, onClose }: { hook: WebhookDTO | null; projects: ProjectOption[]; onClose: () => void }) {
+function WebhookDialog({ open, hook, projects, onClose }: { open: boolean; hook: WebhookDTO | null; projects: ProjectOption[]; onClose: () => void }) {
   const t = useTranslations("webhooks");
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
   const eventLabel = useEventLabel();
+  const [displayedHook, setDisplayedHook] = useState<WebhookDTO | null>(hook);
+  const [wasOpen, setWasOpen] = useState(open);
   const [name, setName] = useState(hook?.name ?? "");
   const [url, setUrl] = useState(hook?.url ?? "");
   const [projectId, setProjectId] = useState<number | null>(hook?.project?.id ?? null);
-  const [events, setEvents] = useState<Set<string>>(new Set(hook?.events ?? [ALL_EVENTS]));
+  const [events, setEvents] = useState<Set<string>>(() => new Set(hook?.events ?? [ALL_EVENTS]));
   const [isActive, setIsActive] = useState(hook?.isActive ?? true);
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [pending, setPending] = useState(false);
+
+  if (open && (!wasOpen || hook !== displayedHook)) {
+    setDisplayedHook(hook);
+    setName(hook?.name ?? "");
+    setUrl(hook?.url ?? "");
+    setProjectId(hook?.project?.id ?? null);
+    setEvents(new Set(hook?.events ?? [ALL_EVENTS]));
+    setIsActive(hook?.isActive ?? true);
+    setErrors({});
+    setPending(false);
+  }
+  if (wasOpen !== open) {
+    setWasOpen(open);
+  }
+
   const all = events.has(ALL_EVENTS);
 
   function toggleEvent(e: string, on: boolean) {
@@ -304,9 +327,9 @@ function WebhookDialog({ hook, projects, onClose }: { hook: WebhookDTO | null; p
     setPending(true);
     const body = { name: name.trim(), url: url.trim(), projectId, events: [...events], isActive };
     try {
-      if (hook) await api(`/webhooks/${hook.id}`, { method: "PATCH", body });
+      if (displayedHook) await api(`/webhooks/${displayedHook.id}`, { method: "PATCH", body });
       else await api("/webhooks", { body });
-      toast.success(hook ? t("form.updated") : t("form.created"));
+      toast.success(displayedHook ? t("form.updated") : t("form.created"));
       onClose();
       router.refresh();
     } catch (err) {
@@ -317,10 +340,10 @@ function WebhookDialog({ hook, projects, onClose }: { hook: WebhookDTO | null; p
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{hook ? t("form.editTitle") : t("form.createTitle")}</DialogTitle>
+          <DialogTitle>{displayedHook ? t("form.editTitle") : t("form.createTitle")}</DialogTitle>
         </DialogHeader>
         <form id="webhook-form" onSubmit={submit} className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -362,7 +385,7 @@ function WebhookDialog({ hook, projects, onClose }: { hook: WebhookDTO | null; p
               </span>
             </label>
             <div className={cn("grid gap-4 sm:grid-cols-2", all && "pointer-events-none opacity-50")}>
-              {WEBHOOK_EVENT_GROUPS.map((g) => (
+              {EVENT_GROUPS.map((g) => (
                 <div key={g.group} className="space-y-1.5">
                   <p className="text-xs font-medium text-muted-foreground uppercase">{t(`groups.${g.group}` as never)}</p>
                   {g.events.map((e) => (
@@ -388,7 +411,7 @@ function WebhookDialog({ hook, projects, onClose }: { hook: WebhookDTO | null; p
           </Button>
           <Button type="submit" form="webhook-form" disabled={pending}>
             {pending && <Loader2 className="animate-spin" />}
-            {hook ? tc("save") : tc("create")}
+            {displayedHook ? tc("save") : tc("create")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -396,17 +419,21 @@ function WebhookDialog({ hook, projects, onClose }: { hook: WebhookDTO | null; p
   );
 }
 
-function DeleteDialog({ hook, onClose }: { hook: WebhookDTO; onClose: () => void }) {
+function DeleteDialog({ open, hook, onClose }: { open: boolean; hook: WebhookDTO | null; onClose: () => void }) {
   const t = useTranslations("webhooks");
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
+  const [displayed, setDisplayed] = useState<WebhookDTO | null>(hook);
+  if (hook && hook !== displayed) setDisplayed(hook);
   const [pending, setPending] = useState(false);
+
   async function remove(e: React.MouseEvent) {
     e.preventDefault();
+    if (!displayed) return;
     setPending(true);
     try {
-      await api(`/webhooks/${hook.id}`, { method: "DELETE" });
+      await api(`/webhooks/${displayed.id}`, { method: "DELETE" });
       toast.success(t("deleted"));
       onClose();
       router.refresh();
@@ -417,20 +444,22 @@ function DeleteDialog({ hook, onClose }: { hook: WebhookDTO; onClose: () => void
     }
   }
   return (
-    <AlertDialog open onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("deleteTitle", { name: hook.name })}</AlertDialogTitle>
-          <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-          <AlertDialogAction onClick={remove} disabled={pending} className="bg-destructive text-white hover:bg-destructive/90">
-            {pending && <Loader2 className="animate-spin" />}
-            {tc("delete")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={(o) => !o && onClose()}>
+      {displayed && (
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deleteTitle", { name: displayed.name })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={remove} disabled={pending} className="bg-destructive text-white hover:bg-destructive/90">
+              {pending && <Loader2 className="animate-spin" />}
+              {tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      )}
     </AlertDialog>
   );
 }
@@ -472,11 +501,16 @@ function DeliveriesSheet({ hook, onClose }: { hook: WebhookDTO | null; onClose: 
     };
   }, [hook, filter, reloadKey]);
 
-  const [lastHook, setLastHook] = useState(hook);
-  if (lastHook !== hook) {
-    setLastHook(hook);
+  const [displayed, setDisplayed] = useState<WebhookDTO | null>(hook);
+  const [wasOpen, setWasOpen] = useState(!!hook);
+  if (hook && (!wasOpen || hook !== displayed)) {
+    setDisplayed(hook);
     setItems(null);
+    setError(false);
     setFilter("all");
+  }
+  if (wasOpen !== !!hook) {
+    setWasOpen(!!hook);
   }
 
   return (
@@ -484,7 +518,7 @@ function DeliveriesSheet({ hook, onClose }: { hook: WebhookDTO | null; onClose: 
       <SheetContent className="w-full gap-0 p-0 sm:max-w-xl">
         <SheetHeader className="border-b p-4">
           <SheetTitle>
-            {t("title")} · {hook?.name}
+            {t("title")} · {displayed?.name}
           </SheetTitle>
           <SheetDescription>{t("description", { max: MAX_ATTEMPTS })}</SheetDescription>
           <div className="flex items-center gap-2 pt-2">
@@ -563,7 +597,7 @@ function DeliveryItem({ d, onRedelivered }: { d: DeliveryDTO; onRedelivered: () 
 
   return (
     <li className="rounded-lg border">
-      <details className="group">
+      <details className="vx-details group">
         <summary className="flex cursor-pointer list-none items-center gap-3 p-3">
           <Icon className={cn("size-4 shrink-0", tone)} />
           <div className="min-w-0 flex-1">
@@ -587,7 +621,7 @@ function DeliveryItem({ d, onRedelivered }: { d: DeliveryDTO; onRedelivered: () 
           <span className="shrink-0 text-xs text-muted-foreground">
             <RelativeTime date={d.createdAt} />
           </span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none group-open:rotate-90" />
         </summary>
         <div className="space-y-3 border-t p-3">
           <div className="space-y-1">

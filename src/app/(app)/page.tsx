@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
-import { AlarmClock, ArrowRight, CalendarRange, Eye, Inbox, FolderKanban, ListChecks, Activity, CircleDot, PenLine, CheckCheck } from "lucide-react";
+import { AlarmClock, ArrowRight, BellRing, CalendarRange, Eye, Hourglass, Inbox, FolderKanban, ListChecks, Activity, CircleDot, PenLine, CheckCheck } from "lucide-react";
 import { getActor } from "@/server/auth";
 import { getDashboard } from "@/server/services/dashboard";
 import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
+import { PriorityIcon, StatusBadge } from "@/components/task-badges";
 import { TaskLine } from "@/components/task-row";
+import { UserAvatar } from "@/components/user-avatar";
 import { DashboardActions } from "./dashboard-actions";
 import { Card, CardContent, CardHeader, CardTitle, CardAction } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { daysFromToday } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
 export async function generateMetadata() {
@@ -32,9 +35,11 @@ export default async function DashboardPage() {
     { key: "dueSoon", value: counts.dueSoon, icon: CalendarRange, href: "/tasks?scope=assigned&due=week&sort=due", tone: "warning" },
   ] as const;
   const secondary = [
-    { key: "inProgress", value: counts.inProgress, icon: CircleDot },
-    { key: "created", value: counts.created, icon: PenLine },
-    { key: "doneThisWeek", value: counts.doneThisWeek, icon: CheckCheck },
+    { key: "inProgress", value: counts.inProgress, icon: CircleDot, href: "/tasks?scope=assigned" },
+    { key: "created", value: counts.created, icon: PenLine, href: "/tasks?scope=created" },
+    { key: "doneThisWeek", value: counts.doneThisWeek, icon: CheckCheck, href: "/tasks?scope=assigned&state=closed" },
+    { key: "followUpDue", value: counts.followUpDue, icon: BellRing, href: "#follow-up-queue" },
+    { key: "waiting", value: counts.waiting, icon: Hourglass, href: "#waiting-queue" },
   ] as const;
   const tones = {
     primary: "text-primary",
@@ -83,11 +88,11 @@ export default async function DashboardPage() {
 
       <div className="flex flex-wrap gap-x-6 gap-y-2 border-y border-border/70 py-3 text-sm">
         {secondary.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-2 text-muted-foreground">
+          <Link key={s.key} href={s.href} className="inline-flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground">
             <s.icon className="size-4 text-course/70" />
             {t(`dashboard.${s.key}`)}
             <span className="font-semibold text-foreground tabular">{s.value}</span>
-          </span>
+          </Link>
         ))}
       </div>
 
@@ -115,6 +120,94 @@ export default async function DashboardPage() {
                 </div>
               ) : (
                 <EmptyState compact icon={CalendarRange} description={t("dashboard.upcomingEmpty")} />
+              )}
+            </div>
+          </section>
+
+          <section id="follow-up-queue" className="scroll-mt-16 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
+                  <BellRing className="size-4 text-muted-foreground" />
+                  {t("dashboard.followUpQueue")}
+                </h2>
+                {counts.followUpDue > 0 && (
+                  <span className="specimen-plate text-warning tabular">{counts.followUpDue}</span>
+                )}
+              </div>
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/tasks?scope=all&sort=followUp">
+                  {t("common.viewAll")}
+                  <ArrowRight />
+                </Link>
+              </Button>
+            </div>
+            <div className="rounded-xl border border-border/80 bg-card/50">
+              {data.followUpQueue.length ? (
+                <div className="vx-stagger divide-y divide-border/60">
+                  {data.followUpQueue.map((task) => (
+                    <TaskLine key={task.id} task={task} />
+                  ))}
+                </div>
+              ) : (
+                <EmptyState compact icon={BellRing} description={t("dashboard.followUpEmpty")} />
+              )}
+            </div>
+          </section>
+
+          <section id="waiting-queue" className="scroll-mt-16 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
+                  <Hourglass className="size-4 text-muted-foreground" />
+                  {t("dashboard.waitingQueue")}
+                </h2>
+                {counts.waiting > 0 && (
+                  <span className="specimen-plate text-agent tabular">{counts.waiting}</span>
+                )}
+              </div>
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/tasks?scope=all">
+                  {t("common.viewAll")}
+                  <ArrowRight />
+                </Link>
+              </Button>
+            </div>
+            <div className="rounded-xl border border-border/80 bg-card/50">
+              {data.waitingQueue.length ? (
+                <div className="vx-stagger divide-y divide-border/60">
+                  {data.waitingQueue.map((task) => {
+                    const waitingDays = task.waitingSince ? Math.max(0, -daysFromToday(task.waitingSince)) : null;
+                    return (
+                      <Link
+                        key={task.id}
+                        href={`/tasks/${task.key}`}
+                        className="group flex min-w-0 items-center gap-2 rounded-lg px-2 py-2.5 transition-colors hover:bg-muted/60 sm:gap-3 sm:px-3"
+                      >
+                        <PriorityIcon priority={task.priority} />
+                        <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground sm:w-16">{task.key}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm">{task.title}</span>
+                        {task.waitingOn && (
+                          <span
+                            className="inline-flex max-w-36 shrink-0 items-center truncate rounded-md border border-border bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
+                            title={task.waitingOn}
+                          >
+                            {task.waitingOn}
+                          </span>
+                        )}
+                        {waitingDays !== null && (
+                          <span className="shrink-0 text-xs text-muted-foreground tabular">
+                            {t("tasks.waitingDays", { days: waitingDays })}
+                          </span>
+                        )}
+                        <StatusBadge status={task.status} className="hidden sm:inline-flex" />
+                        <UserAvatar user={task.assignee} size="sm" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : (
+                <EmptyState compact icon={Hourglass} description={t("dashboard.waitingEmpty")} />
               )}
             </div>
           </section>
