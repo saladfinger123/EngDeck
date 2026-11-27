@@ -67,12 +67,12 @@ const ALL = "__all__";
 const VERIFY_SNIPPET = `import crypto from "node:crypto";
 
 function verify(req, rawBody, secret) {
-  const ts = req.headers["x-vertex-timestamp"];
+  const ts = req.headers["x-engdeck-timestamp"];
   const expected = "sha256=" + crypto
     .createHmac("sha256", secret)
     .update(\`\${ts}.\${rawBody}\`)
     .digest("hex");
-  const given = req.headers["x-vertex-signature"] ?? "";
+  const given = req.headers["x-engdeck-signature"] ?? "";
   const fresh = Math.abs(Date.now() / 1000 - Number(ts)) < 300;
   return fresh && given.length === expected.length &&
     crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
@@ -371,7 +371,7 @@ function WebhookDialog({ open, hook, projects, onClose }: { open: boolean; hook:
           </div>
           <div className="grid gap-2">
             <Label htmlFor="wh-url">{t("form.url")}</Label>
-            <Input id="wh-url" type="url" inputMode="url" value={url} placeholder="https://example.com/hooks/vertex" aria-invalid={errors.url != null} onChange={(e) => setUrl(e.target.value)} className="font-mono text-sm" />
+            <Input id="wh-url" type="url" inputMode="url" value={url} placeholder="https://example.com/hooks/engdeck" aria-invalid={errors.url != null} onChange={(e) => setUrl(e.target.value)} className="font-mono text-sm" />
             {errors.url && <p className="text-xs text-destructive">{errors.url}</p>}
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">{t("form.projectHint")}</p>

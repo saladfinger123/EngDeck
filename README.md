@@ -18,7 +18,7 @@ EngDeck 是可自托管的工程项目管理、知识库与原生 MCP 工作台�
 本仓库为公开自托管项目，可直接克隆或通过 Docker Compose 部署。
 
 ```bash
-git clone https://github.com/saladfinger123/Vertex.git engdeck
+git clone https://github.com/saladfinger123/EngDeck.git engdeck
 cd engdeck
 docker compose up -d --build
 ```
@@ -48,12 +48,12 @@ pnpm dev
 
 ## 接入 MCP
 
-应用内提供 MCP 服务，HTTP 端点为 `POST /api/mcp`，使用 API 密钥，不必另行部署进程。仅支持 stdio 的客户端使用 [`mcp-bridge/`](mcp-bridge/) 中的桥接脚本（文件名保持 `mcp-bridge/vertex-mcp.mjs` 以兼容现有配置），要求 Node.js 18 及以上（推荐 20+）。这只是桥接脚本的要求，不是 Docker 或 `pnpm dev` 的同一项约束。
+应用内提供 MCP 服务，HTTP 端点为 `POST /api/mcp`，使用 API 密钥，不必另行部署进程。仅支持 stdio 的客户端使用 [`mcp-bridge/`](mcp-bridge/) 中的桥接脚本 `mcp-bridge/engdeck-mcp.mjs`（同时保留 `mcp-bridge/vertex-mcp.mjs` 兼容旧配置），要求 Node.js 18 及以上（推荐 20+）。这只是桥接脚本的要求，不是 Docker 或 `pnpm dev` 的同一项约束。
 
 对接本机开发服务或 Compose 发布端口时，请显式设置 `ENGDECK_URL=http://localhost:4317`（或 `--url`；同时向后兼容 `VERTEX_URL`、`TRAIL_URL`、`PROJECTY_URL` 以及 `VERTEX_API_KEY` 等环境变量）。未设置时，脚本回退到 `http://localhost:3000`，这是容器内部端口，不是主机上的 `4317`。
 
 ```bash
-ENGDECK_URL=http://localhost:4317 ENGDECK_API_KEY="你的API密钥" node mcp-bridge/vertex-mcp.mjs
+ENGDECK_URL=http://localhost:4317 ENGDECK_API_KEY="你的API密钥" node mcp-bridge/engdeck-mcp.mjs
 ```
 
 ## 相关配置与源码

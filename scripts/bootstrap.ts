@@ -3,7 +3,7 @@ import { bootstrap } from "../src/db/bootstrap";
 
 bootstrap()
   .then(() => {
-    console.log("[vertex] database is up to date");
+    console.log("[engdeck] database is up to date");
     process.exit(0);
   })
   .catch((err) => {

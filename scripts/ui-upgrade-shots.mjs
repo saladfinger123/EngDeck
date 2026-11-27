@@ -26,10 +26,9 @@ async function login(page) {
 
 async function setTheme(page, theme) {
   await page.evaluate((t) => {
-    localStorage.setItem("vertex.theme", t);
+    localStorage.setItem("engdeck.theme", t);
     document.documentElement.classList.toggle("dark", t === "dark");
     document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", t === "dark" ? "dark" : "light");
-    document.documentElement.classList.add("theme-ready");
   }, theme);
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(300);
@@ -99,7 +98,7 @@ const mobile = await mobileBrowser.newContext({
 const mpage = await mobile.newPage();
 await mpage.goto(`${BASE}/login`, { waitUntil: "networkidle" });
 await mpage.evaluate(() => {
-  localStorage.setItem("vertex.theme", "light");
+  localStorage.setItem("engdeck.theme", "light");
   document.documentElement.classList.remove("dark");
 });
 await mpage.reload({ waitUntil: "networkidle" });

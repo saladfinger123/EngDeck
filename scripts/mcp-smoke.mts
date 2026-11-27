@@ -1,14 +1,14 @@
 // End-to-end check of /api/mcp with the official MCP client.
-// Usage: VERTEX_URL=http://localhost:4317 VERTEX_API_KEY=pj_... pnpm mcp:smoke [PROJECT_KEY]
+// Usage: ENGDECK_URL=http://localhost:4317 ENGDECK_API_KEY=pj_... pnpm mcp:smoke [PROJECT_KEY]
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const base =
-  process.env.VERTEX_URL ?? process.env.TRAIL_URL ?? process.env.PROJECTY_URL ?? "http://localhost:4317";
-const key = process.env.VERTEX_API_KEY ?? process.env.TRAIL_API_KEY ?? process.env.PROJECTY_API_KEY;
-if (!key) throw new Error("Set VERTEX_API_KEY");
+  process.env.ENGDECK_URL ?? process.env.VERTEX_URL ?? process.env.TRAIL_URL ?? process.env.PROJECTY_URL ?? "http://localhost:4317";
+const key = process.env.ENGDECK_API_KEY ?? process.env.VERTEX_API_KEY ?? process.env.TRAIL_API_KEY ?? process.env.PROJECTY_API_KEY;
+if (!key) throw new Error("Set ENGDECK_API_KEY");
 
-const client = new Client({ name: "vertex-smoke", version: "1.0.0" });
+const client = new Client({ name: "engdeck-smoke", version: "1.0.0" });
 await client.connect(
   new StreamableHTTPClientTransport(new URL("/api/mcp", base), { requestInit: { headers: { Authorization: `Bearer ${key}` } } }),
 );

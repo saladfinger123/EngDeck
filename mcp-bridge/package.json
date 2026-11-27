@@ -1,13 +1,14 @@
 {
-  "name": "vertex-mcp-bridge",
+  "name": "engdeck-mcp-bridge",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
+    "engdeck-mcp": "./engdeck-mcp.mjs",
     "vertex-mcp": "./vertex-mcp.mjs"
   },
   "scripts": {
-    "start": "node ./vertex-mcp.mjs"
+    "start": "node ./engdeck-mcp.mjs"
   },
   "engines": {
     "node": ">=20"

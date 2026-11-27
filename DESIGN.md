@@ -64,7 +64,7 @@ Respect `prefers-reduced-motion` (including disabling `::view-transition-*` anim
 
 ## Brand assets
 
-Official **Stacked Deck** SVG Mark: `LogoMark` (`src/components/logo-mark.tsx`) renders an inline `28x28` SVG (`rx="6"`) composed of three stacked bars in `var(--primary)` with a Signal Teal Agent node (`var(--agent)`) on the middle row. Static theme-variant SVG and raster icon assets (`public/icon.svg`, `public/engdeck-icon-light.svg`, `public/engdeck-icon-dark.svg`, `public/icon-32.png`, `public/icon-192.png`, `public/icon-512.png`, `public/apple-touch-icon.png`, `public/favicon.ico`) live in `public/`. Product name always **EngDeck**.
+Official **Stacked Deck** SVG Mark: `LogoMark` (`src/components/logo-mark.tsx`) renders an inline `28x28` SVG (`rx="6"`) composed of three stacked bars in `var(--primary)` with a Signal Teal Agent node (`var(--agent)`) on the middle row. Static theme-variant SVG and raster icon assets (`public/icon.svg`, `public/engdeck-icon-light.svg`, `public/engdeck-icon-dark.svg`, `public/icon-32.png`, `public/icon-192.png`, `public/icon-512.png`, `public/apple-touch-icon.png`, `public/favicon.ico`) live in `public/`. Product name always **EngDeck**. Stdio MCP bridge lives at `mcp-bridge/engdeck-mcp.mjs` (with `vertex-mcp.mjs` shim); Webhook requests emit `X-EngDeck-*` headers (with `X-Vertex-*` transition headers).
 
 ## Anti-references
 

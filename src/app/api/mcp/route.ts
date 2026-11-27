@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   const actor = await getActor().catch(() => null);
   if (!actor?.viaApiKey) {
     return rpcError(401, -32001, "Missing or invalid API key. Send Authorization: Bearer <key> (create one under API Keys).", {
-      "WWW-Authenticate": 'Bearer realm="vertex"',
+      "WWW-Authenticate": 'Bearer realm="engdeck"',
     });
   }
   const server = createMcpServer(actor);

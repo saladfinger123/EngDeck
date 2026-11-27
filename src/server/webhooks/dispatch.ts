@@ -209,13 +209,18 @@ export async function deliver(deliveryId: number) {
   let responseBody: string;
   try {
     const resolved = await resolveSafeWebhookAddress(hook.url);
+    const signature = sign(hook.secret, timestamp, body);
     const res = await sendPinnedWebhook(resolved, body, {
       "content-type": "application/json",
-      "user-agent": "Vertex-Webhook/1.0",
+      "user-agent": "EngDeck-Webhook/1.0",
+      "x-engdeck-event": delivery.event,
+      "x-engdeck-delivery": String(deliveryId),
+      "x-engdeck-timestamp": String(timestamp),
+      "x-engdeck-signature": signature,
       "x-vertex-event": delivery.event,
       "x-vertex-delivery": String(deliveryId),
       "x-vertex-timestamp": String(timestamp),
-      "x-vertex-signature": sign(hook.secret, timestamp, body),
+      "x-vertex-signature": signature,
     });
     status = res.status;
     responseBody = res.responseBody;
@@ -275,15 +280,15 @@ async function prune() {
   await db.delete(D).where(lt(D.createdAt, sql`now() - make_interval(days => ${RETENTION_DAYS})`));
 }
 
-const g = globalThis as unknown as { vertexWebhookWorker?: ReturnType<typeof setInterval> };
+const g = globalThis as unknown as { engdeckWebhookWorker?: ReturnType<typeof setInterval> };
 
 /** Polls for due deliveries (retries and anything queued by another instance). */
 export function startWebhookWorker(intervalMs = 5000) {
-  if (g.vertexWebhookWorker) return;
+  if (g.engdeckWebhookWorker) return;
   let ticks = 0;
-  g.vertexWebhookWorker = setInterval(() => {
+  g.engdeckWebhookWorker = setInterval(() => {
     processDueDeliveries().catch((err) => console.error("[webhooks] worker", err));
     if (ticks++ % 720 === 0) prune().catch(() => undefined);
   }, intervalMs);
-  g.vertexWebhookWorker.unref?.();
+  g.engdeckWebhookWorker.unref?.();
 }

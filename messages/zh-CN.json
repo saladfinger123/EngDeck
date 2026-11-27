@@ -1275,7 +1275,7 @@
     },
     "verify": {
       "title": "校验签名",
-      "body": "每个请求都带有 X-Vertex-Event、X-Vertex-Delivery、X-Vertex-Timestamp 和 X-Vertex-Signature 请求头。签名是用签名密钥对“timestamp.body”计算的 HMAC-SHA256："
+      "body": "每个请求都带有 X-EngDeck-Event、X-EngDeck-Delivery、X-EngDeck-Timestamp 和 X-EngDeck-Signature 请求头。签名是用签名密钥对“timestamp.body”计算的 HMAC-SHA256："
     }
   },
   "userImport": {

@@ -1,6 +1,6 @@
 import type { RichValue } from "@/components/rich-text/viewer";
 
-const PREFIX = "vertex:doc-draft:v1:";
+const PREFIX = "engdeck:doc-draft:v1:";
 
 export type DocDraft = {
   title: string;

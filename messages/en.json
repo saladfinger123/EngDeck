@@ -1275,7 +1275,7 @@
     },
     "verify": {
       "title": "Verifying signatures",
-      "body": "Each request carries X-Vertex-Event, X-Vertex-Delivery, X-Vertex-Timestamp and X-Vertex-Signature. The signature is an HMAC-SHA256 of “timestamp.body” using the signing secret:"
+      "body": "Each request carries X-EngDeck-Event, X-EngDeck-Delivery, X-EngDeck-Timestamp and X-EngDeck-Signature. The signature is an HMAC-SHA256 of “timestamp.body” using the signing secret:"
     }
   },
   "userImport": {

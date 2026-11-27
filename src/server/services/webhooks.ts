@@ -202,7 +202,7 @@ export async function testWebhook(actor: Actor, id: number) {
     project: hook.project,
     entity: { type: "webhook", id: hook.id },
     changes: [],
-    meta: { message: "Vertex webhook test" },
+    meta: { message: "EngDeck webhook test" },
   };
   return deliverNow(actor, id, "ping", payload);
 }

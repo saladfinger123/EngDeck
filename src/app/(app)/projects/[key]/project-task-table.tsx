@@ -97,14 +97,16 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
     headerFilterRef.current = headerFilters;
     queueMicrotask(() => setActiveHeaderFilters(headerFilters));
   }, [headerFilters, params]);
-  const storageKey = "vertex:project-columns:" + me.id + ":" + projectKey;
+  const storageKey = "engdeck:project-columns:" + me.id + ":" + projectKey;
+  const legacyStorageKey = "vertex:project-columns:" + me.id + ":" + projectKey;
   const [selected, setSelected] = useState<string[]>(DEFAULT_COLUMNS);
   const [loaded, setLoaded] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [widthsLoaded, setWidthsLoaded] = useState(false);
   const [widthStorageError, setWidthStorageError] = useState(false);
-  const widthKey = "vertex:project-task-column-widths:" + me.id + ":" + projectKey;
+  const widthKey = "engdeck:project-task-column-widths:" + me.id + ":" + projectKey;
+  const legacyWidthKey = "vertex:project-task-column-widths:" + me.id + ":" + projectKey;
   const resizeRef = useRef<{ pointerId: number; id: string; startX: number; startWidth: number; widths: Record<string, number> } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [preview, setPreview] = useState<TaskDTO | null>(null);
@@ -112,7 +114,8 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [viewStateError, setViewStateError] = useState(false);
   const tableViewport = useRef<HTMLDivElement>(null);
-  const viewStateKey = "vertex:project-task-view:" + me.id + ":" + projectKey + ":" + params.toString();
+  const viewStateKey = "engdeck:project-task-view:" + me.id + ":" + projectKey + ":" + params.toString();
+  const legacyViewStateKey = "vertex:project-task-view:" + me.id + ":" + projectKey + ":" + params.toString();
   const returnHref = "/projects/" + encodeURIComponent(projectKey) + "?" + params.toString();
 
   const available = [
@@ -140,7 +143,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
     queueMicrotask(() => {
       if (!active) return;
       try {
-        const saved = window.localStorage.getItem(storageKey);
+        const saved = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey);
         if (saved) {
           const parsed: unknown = JSON.parse(saved);
           if (Array.isArray(parsed)) {
@@ -154,7 +157,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
       setLoaded(true);
     });
     return () => { active = false; };
-  }, [storageKey, validIds]);
+  }, [storageKey, legacyStorageKey, validIds]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -171,7 +174,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
     queueMicrotask(() => {
       if (!active) return;
       try {
-        const saved = window.localStorage.getItem(widthKey);
+        const saved = window.localStorage.getItem(widthKey) ?? window.localStorage.getItem(legacyWidthKey);
         if (saved) {
           const parsed: unknown = JSON.parse(saved);
           if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -189,7 +192,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
       setWidthsLoaded(true);
     });
     return () => { active = false; };
-  }, [widthKey, validIds]);
+  }, [widthKey, legacyWidthKey, validIds]);
 
   useEffect(() => {
     if (!widthsLoaded) return;
@@ -206,7 +209,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
     queueMicrotask(() => {
       if (!active) return;
       try {
-        const raw = window.sessionStorage.getItem(viewStateKey);
+        const raw = window.sessionStorage.getItem(viewStateKey) ?? window.sessionStorage.getItem(legacyViewStateKey);
         if (!raw) return;
         const saved = JSON.parse(raw) as { collapsed?: number[]; scrollY?: number; scrollLeft?: number };
         if (Array.isArray(saved.collapsed)) setCollapsed(new Set(saved.collapsed.filter(Number.isInteger)));
@@ -221,7 +224,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
       }
     });
     return () => { active = false; };
-  }, [viewStateKey]);
+  }, [viewStateKey, legacyViewStateKey]);
 
   function saveViewState() {
     try {

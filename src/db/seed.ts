@@ -127,7 +127,7 @@ export async function seedDemo(tx: Tx, ctx: SeedContext) {
   const projectDefs = [
     {
       key: "PJ",
-      name: "Vertex 平台 2.0",
+      name: "EngDeck 平台 2.0",
       description: "新一代项目协作平台：任务、知识库与 Agent 集成。",
       color: "#6366f1",
       ownerId: zhangwei,

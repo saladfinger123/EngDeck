@@ -46,7 +46,7 @@ const ROLE_VALUES: Record<string, "super_admin" | "employee"> = {
 export async function buildImportTemplate(locale: string) {
   const zh = locale.startsWith("zh");
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Vertex";
+  wb.creator = "EngDeck";
   const ws = wb.addWorksheet(zh ? "用户" : "Users");
   ws.columns = COLUMNS.map((c) => ({
     header: (zh ? HEADERS[c].zh : HEADERS[c].en) + (REQUIRED.includes(c) ? " *" : ""),

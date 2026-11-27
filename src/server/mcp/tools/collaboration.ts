@@ -74,7 +74,7 @@ export const attachmentTools = [
   defineTool({
     name: "list_attachments",
     title: "List task attachments",
-    description: "Lists files attached to a task with size, uploader and a download path (relative to the Vertex URL; requires the same Bearer key).",
+    description: "Lists files attached to a task with size, uploader and a download path (relative to the EngDeck URL; requires the same Bearer key).",
     input: { task: ref.describe("Task key like PJ-12, or id") },
     readOnly: true,
     run: async (actor, a) =>

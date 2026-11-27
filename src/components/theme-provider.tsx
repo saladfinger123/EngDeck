@@ -2,9 +2,9 @@
 
 import { ThemeProvider as NextThemesProvider } from "next-themes";
 
-const STORAGE_KEY = "vertex.theme";
+const STORAGE_KEY = "engdeck.theme";
 /** Previous brand keys, plus next-themes' default before we set storageKey. */
-const LEGACY_KEYS = ["trail.theme", "projecty.theme", "theme"] as const;
+const LEGACY_KEYS = ["vertex.theme", "trail.theme", "projecty.theme", "theme"] as const;
 
 function migrateThemeKey() {
   if (typeof window === "undefined") return;

@@ -151,7 +151,7 @@ describe("webhook url-guard SSRF rules", () => {
   it("validates webhook URL syntax and blocks localhost, metadata, userinfo, and literal private IPs", () => {
     delete process.env.WEBHOOK_ALLOW_PRIVATE_HOSTS;
 
-    assert.equal(urlGuard.isWebhookUrlSyntaxAllowed("https://hooks.example.com/vertex"), true);
+    assert.equal(urlGuard.isWebhookUrlSyntaxAllowed("https://hooks.example.com/engdeck"), true);
     assert.equal(urlGuard.isWebhookUrlSyntaxAllowed("http://[2606:4700:4700::1111]/hook"), true);
 
     const rejected = [
@@ -288,7 +288,7 @@ describe("attachment base64 pre-check", () => {
     assert.equal(attachments.estimateBase64Bytes(""), 0);
     assert.equal(attachments.estimateBase64Bytes("  \n\r\t "), 0);
 
-    const samples = ["", "a", "ab", "abc", "Hello", "Hello!", "Hello, Vertex!"];
+    const samples = ["", "a", "ab", "abc", "Hello", "Hello!", "Hello, EngDeck!"];
     for (const s of samples) {
       const b64 = Buffer.from(s, "utf8").toString("base64");
       assert.equal(attachments.estimateBase64Bytes(b64), Buffer.byteLength(s, "utf8"));

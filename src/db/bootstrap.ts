@@ -15,11 +15,11 @@ export function bootstrap() {
     const [{ value: userCount }] = await db.select({ value: count() }).from(schema.users);
     if (userCount > 0) return;
 
-    console.log("[vertex] empty database — seeding defaults");
+    console.log("[engdeck] empty database — seeding defaults");
     await db.transaction(async (tx) => {
       const ctx = await seedDefaults(tx);
       if (process.env.SEED_DEMO !== "false") {
-        console.log("[vertex] seeding demo data (set SEED_DEMO=false to skip)");
+        console.log("[engdeck] seeding demo data (set SEED_DEMO=false to skip)");
         await seedDemo(tx, ctx);
       }
     });

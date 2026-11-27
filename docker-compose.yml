@@ -1,7 +1,7 @@
 services:
   app:
     build: .
-    image: vertex:latest
+    image: engdeck:latest
     restart: unless-stopped
     depends_on:
       db:

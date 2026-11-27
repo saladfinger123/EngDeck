@@ -527,7 +527,7 @@ function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: st
       mcpServers: {
         engdeck: {
           command: "node",
-          args: ["/path/to/engdeck/mcp-bridge/vertex-mcp.mjs"],
+          args: ["/path/to/engdeck/mcp-bridge/engdeck-mcp.mjs"],
           env: { ENGDECK_URL: origin, ENGDECK_API_KEY: key },
         },
       },
@@ -535,7 +535,7 @@ function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: st
     null,
     2,
   );
-  const stdio = `ENGDECK_URL=${origin} ENGDECK_API_KEY=${key} \\\n  node /path/to/engdeck/mcp-bridge/vertex-mcp.mjs`;
+  const stdio = `ENGDECK_URL=${origin} ENGDECK_API_KEY=${key} \\\n  node /path/to/engdeck/mcp-bridge/engdeck-mcp.mjs`;
 
   function markCopied() {
     if (timerRef.current) clearTimeout(timerRef.current);

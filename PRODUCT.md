@@ -20,11 +20,11 @@ One English-branded **EngDeck** with the **Stacked Deck** SVG mark (Engineering 
 
 ## Operating Context
 
-Authenticated app shell with sidebar + top bar. Core workflows: streamlined sign-in; dashboard queues; tasks list/detail; project list/board/timeline/calendar plus milestones, hours, members, settings; linked knowledge base tree + editor; inbox; activity feed (with distinct `via Agent` badges); admin (users, departments, task config, webhooks); personal settings; API keys & MCP setup. REST under `/api/v1`; MCP at `/api/mcp` (plus stdio bridge `mcp-bridge/vertex-mcp.mjs` configured via `ENGDECK_URL` / `ENGDECK_API_KEY`). Light / dark / system theme. i18n: zh-CN and en for UI chrome; brand name always **EngDeck**.
+Authenticated app shell with sidebar + top bar. Core workflows: streamlined sign-in; dashboard queues; tasks list/detail; project list/board/timeline/calendar plus milestones, hours, members, settings; linked knowledge base tree + editor; inbox; activity feed (with distinct `via Agent` badges); admin (users, departments, task config, webhooks); personal settings; API keys & MCP setup. REST under `/api/v1`; MCP at `/api/mcp` (plus stdio bridge `mcp-bridge/engdeck-mcp.mjs` (plus `mcp-bridge/vertex-mcp.mjs` compat shim) configured via `ENGDECK_URL` / `ENGDECK_API_KEY`). Light / dark / system theme. i18n: zh-CN and en for UI chrome; brand name always **EngDeck**.
 
 ## Capabilities and Constraints
 
-- Preserve all existing features and routes; do not break APIs, auth cookies (`pj_session`), API key prefixes (`pj_`), or Webhook headers (`X-Vertex-*`).
+- Preserve all existing features and routes; do not break APIs, auth cookies (`pj_session`), API key prefixes (`pj_`), or Webhook headers (`X-EngDeck-*`, with legacy `X-Vertex-*` transition headers).
 - Keep zh-CN / en i18n keys working (`pnpm check:i18n` must pass).
 - Official Stacked Deck SVG mark (`src/components/logo-mark.tsx`) and static light/dark/PNG/ICO assets in `public/`.
 - Stack is the existing Next.js + TypeScript + Tailwind + shadcn/ui app.
