@@ -247,7 +247,12 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
 
 function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const t = useTranslations("topbar");
+  const pathname = usePathname();
+  const { projects } = useAppData();
   const openNewTask = useNewTask();
+  const projectMatch = pathname.match(/^\/projects\/([^/]+)/);
+  const currentProjectKey = projectMatch ? decodeURIComponent(projectMatch[1]).toUpperCase() : null;
+  const currentProject = currentProjectKey ? projects.find((p) => p.key.toUpperCase() === currentProjectKey) : undefined;
   return (
     <header style={{ viewTransitionName: "vx-topbar" }} className="sticky top-0 z-30 flex min-h-14 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-md sm:px-5">
       <Button variant="ghost" size="icon" className="lg:hidden" onClick={onOpenMenu} aria-label={t("openMenu")}>
@@ -256,7 +261,7 @@ function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
       <GlobalSearch />
       <div className="ms-auto flex items-center gap-1">
         <RefreshButton />
-        <Button size="sm" className="min-h-8 gap-1.5" onClick={() => openNewTask()}>
+        <Button size="sm" className="min-h-8 gap-1.5" onClick={() => openNewTask(currentProject ? { projectId: currentProject.id } : undefined)}>
           <Plus />
           <span className="hidden sm:inline">{t("newTask")}</span>
         </Button>

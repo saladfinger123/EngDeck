@@ -122,16 +122,39 @@ export async function listNotifications(actor: Actor, query: z.infer<typeof list
     .where(and(...where))
     .orderBy(desc(N.id))
     .limit(query.limit);
-  return rows.map((r) => ({
-    id: r.n.id,
-    type: r.n.type as NotificationType,
-    entityType: r.n.entityType,
-    entityId: r.n.entityId,
-    data: (r.n.data ?? {}) as Record<string, string | number | boolean | null>,
-    readAt: r.n.readAt,
-    createdAt: r.n.createdAt,
-    actor: r.actor,
-  }));
+  const taskIds = [...new Set(rows.filter((r) => r.n.entityType === "task").map((r) => r.n.entityId).filter((id): id is number => id != null))];
+  const docIds = [...new Set(rows.filter((r) => r.n.entityType === "doc").map((r) => r.n.entityId).filter((id): id is number => id != null))];
+  const [taskRows, docRows] = await Promise.all([
+    taskIds.length
+      ? db.select({ id: schema.tasks.id, deletedAt: schema.tasks.deletedAt }).from(schema.tasks).where(inArray(schema.tasks.id, taskIds))
+      : [],
+    docIds.length
+      ? db.select({ id: schema.docs.id, deletedAt: schema.docs.deletedAt }).from(schema.docs).where(inArray(schema.docs.id, docIds))
+      : [],
+  ]);
+  const taskMap = new Map(taskRows.map((t) => [t.id, t.deletedAt]));
+  const docMap = new Map(docRows.map((d) => [d.id, d.deletedAt]));
+
+  return rows.map((r) => {
+    const eid = r.n.entityId;
+    const targetDeleted =
+      r.n.entityType === "task"
+        ? eid == null || !taskMap.has(eid) || taskMap.get(eid) != null
+        : r.n.entityType === "doc"
+          ? eid == null || !docMap.has(eid) || docMap.get(eid) != null
+          : false;
+    return {
+      id: r.n.id,
+      type: r.n.type as NotificationType,
+      entityType: r.n.entityType,
+      entityId: r.n.entityId,
+      data: (r.n.data ?? {}) as Record<string, string | number | boolean | null>,
+      readAt: r.n.readAt,
+      createdAt: r.n.createdAt,
+      actor: r.actor,
+      targetDeleted,
+    };
+  });
 }
 
 export type NotificationDTO = Awaited<ReturnType<typeof listNotifications>>[number];

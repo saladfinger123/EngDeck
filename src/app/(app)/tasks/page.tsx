@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -6,7 +7,6 @@ import { listTasks, listTasksQuery, myTaskCounts } from "@/server/services/tasks
 import { PageHeader } from "@/components/page-header";
 import { TaskFilters } from "./task-filters";
 import { TaskTable } from "./task-table";
-import { NewTaskButton } from "./new-task-button";
 import { cn } from "@/lib/utils";
 
 export async function generateMetadata() {
@@ -26,7 +26,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const query = parsed.success ? parsed.data : listTasksQuery.parse({ scope: "assigned" });
   const [result, counts, t] = await Promise.all([listTasks(actor, query), myTaskCounts(actor), getTranslations("tasks")]);
 
-  const filterKeys = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp"] as const;
+  const filterKeys = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp", "waiting"] as const;
   const filtered = filterKeys.some((k) => raw[k]) || (raw.state && raw.state !== "open");
   const scopeCount: Partial<Record<(typeof SCOPES)[number], number>> = {
     assigned: counts.assigned,
@@ -43,8 +43,8 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 p-4 sm:p-6 lg:p-8">
-      <PageHeader title={t("title")} description={t("subtitle")} actions={<NewTaskButton />} />
-      <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-border/80 px-1" aria-label={t("title")}>
+      <PageHeader title={t("title")} description={t("subtitle")} />
+      <nav className="-mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border/80 px-1" aria-label={t("title")}>
         {SCOPES.map((scope) => {
           const active = query.scope === scope;
           return (
@@ -57,7 +57,11 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
                 active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {active && <span aria-hidden className="vx-ribbon absolute inset-x-2 bottom-0 h-0.5 rounded-full" />}
+              {active && (
+                <ViewTransition name="vx-tasks-scope-ribbon" share="vx-ribbon-glide" default="none">
+                  <span aria-hidden className="vx-ribbon absolute inset-x-2 bottom-0 h-0.5 rounded-full" />
+                </ViewTransition>
+              )}
               {t(`scope.${scope}`)}
               {scopeCount[scope] != null && (
                 <span className={cn("specimen-plate tabular", active ? "text-course" : "text-muted-foreground")}>
@@ -69,15 +73,17 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         })}
       </nav>
       <TaskFilters scope={query.scope} />
-      <TaskTable
-        tasks={result.items}
-        total={result.total}
-        page={result.page}
-        pageSize={result.pageSize}
-        scope={query.scope}
-        filtered={!!filtered}
-        showProject={!query.project}
-      />
+      <ViewTransition key={query.scope} name="vx-tasks-list" share="vx-vt-fade" enter="vx-vt-fade" default="none">
+        <TaskTable
+          tasks={result.items}
+          total={result.total}
+          page={result.page}
+          pageSize={result.pageSize}
+          scope={query.scope}
+          filtered={!!filtered}
+          showProject={!query.project}
+        />
+      </ViewTransition>
     </div>
   );
 }

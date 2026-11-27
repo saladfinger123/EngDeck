@@ -51,6 +51,8 @@ import { Subtasks } from "./subtasks";
 import { CustomFieldsCard, LabelsField, MilestoneField, ParentLink, TimeSummary, WorkLogList } from "./task-extras";
 import { TaskAttachments } from "./task-attachments";
 import { useAppData } from "@/components/app-data";
+import { RichTextView } from "@/components/rich-text/viewer";
+import { markdownToTiptap } from "@/lib/markdown";
 
 export type TaskMember = { id: number; username: string; displayName: string; avatarColor: string | null };
 export type TaskFollowUp = { id: number; summary: string; detail: string | null; createdAt: Date | string; author: TaskMember | null };
@@ -164,7 +166,7 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
           {secondarySlot}
         </div>
 
-        <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+        <aside className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
           <div className="rounded-xl border bg-card">
             <div className="flex items-center justify-between border-b px-4 py-3">
               <h2 className="text-sm font-medium">{t("detail.details")}</h2>
@@ -432,9 +434,9 @@ function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; 
         </div>
         <div><Button type="submit" size="sm" disabled={pending || !summary.trim() || !detail.trim()}>{pending ? <Loader2 className="animate-spin" /> : <Plus />}{t("submit")}</Button></div>
       </form>}
-      {items.length ? <ol className="space-y-3">{items.map((item) => <li key={item.id} className="rounded-xl border bg-card p-4">
+      {items.length ? <ol className="space-y-3">{items.map((item) => <li key={item.id} className="min-w-0 rounded-xl border bg-card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="font-medium">{item.summary}</h3><time className="text-xs text-muted-foreground">{fmt(item.createdAt)}</time></div>
-        {item.detail && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{item.detail}</p>}
+        {item.detail && <RichTextView content={markdownToTiptap(item.detail)} className="mt-2 break-words text-sm text-muted-foreground" />}
         <p className="mt-2 text-xs text-muted-foreground">{item.author?.displayName ?? "—"}</p>
       </li>)}</ol> : <EmptyState compact description={t("empty")} />}
     </div>

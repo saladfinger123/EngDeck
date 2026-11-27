@@ -119,7 +119,8 @@ export const listTasksQuery = z.object({
   assignee: z.union([z.literal("none"), z.coerce.number().int()]).optional(),
   state: z.enum(["open", "closed", "all"]).default("open"),
   due: z.enum(["overdue", "week", "none"]).optional(),
-  followUp: z.enum(["overdue", "today", "week", "none"]).optional(),
+  followUp: z.enum(["due", "overdue", "today", "week", "none"]).optional(),
+  waiting: z.enum(["true", "false"]).optional(),
   sort: z.enum(["updated", "created", "due", "followUp", "priority", "key"]).default("updated"),
   order: z.enum(["asc", "desc"]).optional(),
   page: z.coerce.number().int().optional(),
@@ -166,10 +167,13 @@ export async function buildListTasksWhere(actor: Actor, query: ListTasksQuery): 
   if (query.due === "overdue") where.push(lt(T.dueDate, isoDate()), notInArray(S.category, [...CLOSED]));
   if (query.due === "week") where.push(gte(T.dueDate, isoDate()), lte(T.dueDate, isoDate(7)));
   if (query.due === "none") where.push(isNull(T.dueDate));
+  if (query.followUp === "due") where.push(isNotNull(T.nextFollowUpDate), lte(T.nextFollowUpDate, isoDate()), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "overdue") where.push(lt(T.nextFollowUpDate, isoDate()), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "today") where.push(eq(T.nextFollowUpDate, isoDate()), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "week") where.push(gte(T.nextFollowUpDate, isoDate()), lte(T.nextFollowUpDate, isoDate(7)), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "none") where.push(isNull(T.nextFollowUpDate));
+  if (query.waiting === "true") where.push(or(sql`(${T.waitingOn} is not null and trim(${T.waitingOn}) <> '')`, isNotNull(T.waitingSince))!);
+  if (query.waiting === "false") where.push(and(sql`(${T.waitingOn} is null or trim(${T.waitingOn}) = '')`, isNull(T.waitingSince))!);
   return where;
 }
 

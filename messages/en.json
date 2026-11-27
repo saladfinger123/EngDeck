@@ -180,7 +180,7 @@
       "assignee": "Assignee",
       "anyone": "Anyone",
       "due": "Due",
-      "anyDue": "Any date",
+      "anyDue": "Due date",
       "overdue": "Overdue",
       "week": "Next 7 days",
       "noDue": "No due date",
@@ -195,7 +195,11 @@
       "followUpWeek": "Follow up within 7 days",
       "followUpNone": "No follow-up date",
       "anyFollowUp": "Follow-up date",
-      "sortFollowUp": "Next follow-up"
+      "sortFollowUp": "Next follow-up",
+      "followUpDue": "Due today or overdue",
+      "anyWaiting": "External waiting",
+      "waitingOnly": "Waiting on external",
+      "notWaiting": "Not waiting"
     },
     "columns": {
       "key": "Key",
@@ -452,7 +456,12 @@
       "endDate": "end date",
       "departmentId": "department",
       "labels": "labels",
-      "content": "content"
+      "content": "content",
+      "waitingOn": "waiting on",
+      "waitingSince": "waiting since",
+      "nextFollowUpDate": "next follow-up date",
+      "nextAction": "next action",
+      "completionCriteria": "completion criteria"
     },
     "doc_linked": "linked the doc {title}",
     "doc_unlinked": "unlinked the doc {title}",
@@ -466,7 +475,10 @@
     "docDeleted": "deleted the page {title}",
     "attachment_added": "attached a file",
     "attachment_removed": "removed an attachment",
-    "imported": "imported a user"
+    "imported": "imported a user",
+    "follow_up_added": "logged a follow-up",
+    "closure_recorded": "recorded closure details",
+    "password_reset": "reset password"
   },
   "projects": {
     "title": "Projects",
@@ -1071,7 +1083,8 @@
       "shortcut": "Enter to send · Shift + Enter for a new line",
       "noMessages": "No messages yet — say hello.",
       "back": "All conversations"
-    }
+    },
+    "targetDeleted": "Deleted"
   },
   "search": {
     "title": "Search",
@@ -1150,7 +1163,10 @@
       "full": "Full access",
       "fullDesc": "Inherits all permissions of the bound user, including delete and admin operations.",
       "allProjects": "All projects"
-    }
+    },
+    "showInactive": "Show inactive keys ({count})",
+    "hideInactive": "Hide inactive keys ({count})",
+    "noActiveKeys": "No active API keys"
   },
   "mcp": {
     "title": "Connect an AI agent (MCP)",

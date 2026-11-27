@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 type Ref = { id: number; label: string; key?: string } | null;
 const META_FIELDS: Record<string, "status" | "type" | "priority"> = { status: "status", type: "type", priority: "priority" };
-const DATE_FIELDS = new Set(["startDate", "dueDate", "endDate"]);
+const DATE_FIELDS = new Set(["startDate", "dueDate", "endDate", "waitingSince", "nextFollowUpDate"]);
 
 function useChangeValue() {
   const t = useTranslations();
@@ -52,7 +52,7 @@ export function ActivityText({ item }: { item: ActivityDTO }) {
   if (item.action === "updated" && item.changes.length) {
     if (item.changes.length === 1) {
       const c = item.changes[0];
-      const showValues = c.field !== "description";
+      const showValues = c.field !== "description" && c.field !== "completionCriteria";
       return (
         <>
           {t("updated", { field: fieldName(c.field) })}
@@ -87,7 +87,7 @@ export function ActivityChanges({ item }: { item: ActivityDTO }) {
       {item.changes.map((c, i) => (
         <li key={i}>
           <span className="text-foreground/80">{fieldName(c.field)}</span>
-          {c.field !== "description" && (
+          {c.field !== "description" && c.field !== "completionCriteria" && (
             <>
               : {value(c.field, c.from)} → <span className="text-foreground">{value(c.field, c.to)}</span>
             </>

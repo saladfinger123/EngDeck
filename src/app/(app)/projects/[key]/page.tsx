@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
@@ -16,7 +17,6 @@ import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
 import { TaskLine } from "@/components/task-row";
 import { UserAvatar } from "@/components/user-avatar";
-import { NewTaskButton } from "../../tasks/new-task-button";
 import { TaskFilters } from "../../tasks/task-filters";
 import { customFieldsForProject } from "@/server/services/custom-fields";
 import { ProjectTaskTable } from "./project-task-table";
@@ -153,7 +153,6 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             </div>
           </div>
         </div>
-        {!archived && project.myRole !== "viewer" && <NewTaskButton projectId={project.id} />}
       </div>
 
       {archived && (
@@ -163,23 +162,33 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         </div>
       )}
 
-      <nav className="-mx-1 flex gap-1 overflow-x-auto border-b px-1">
-        {TABS.filter((x) => x !== "settings" || project.canManage).map((x) => (
-          <Link
-            key={x}
-            href={x === "overview" ? `/projects/${project.key}` : `/projects/${project.key}?tab=${x}`}
-            aria-current={tab === x ? "page" : undefined}
-            className={cn(
-              "shrink-0 border-b-2 px-3 py-2.5 text-sm transition-colors",
-              tab === x ? "border-primary font-medium" : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t(`tabs.${x}`)}
-          </Link>
-        ))}
+      <nav className="-mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b px-1">
+        {TABS.filter((x) => x !== "settings" || project.canManage).map((x) => {
+          const active = tab === x;
+          return (
+            <Link
+              key={x}
+              href={x === "overview" ? `/projects/${project.key}` : `/projects/${project.key}?tab=${x}`}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "relative -mb-px shrink-0 px-3 py-2.5 text-sm transition-colors",
+                active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {active && (
+                <ViewTransition name="vx-project-tab-ribbon" share="vx-ribbon-glide" default="none">
+                  <span aria-hidden className="vx-ribbon absolute inset-x-2 bottom-0 h-0.5 rounded-full" />
+                </ViewTransition>
+              )}
+              {t(`tabs.${x}`)}
+            </Link>
+          );
+        })}
       </nav>
 
-      {tabPanel}
+      <ViewTransition key={tab} name="vx-project-tab-panel" share="vx-vt-fade" enter="vx-vt-fade" default="none">
+        {tabPanel}
+      </ViewTransition>
     </div>
   );
 }
@@ -199,7 +208,7 @@ async function Overview({ actor, project }: { actor: Actor; project: Project }) 
   const segments = meta.statuses.map((s) => ({ ...s, count: breakdown.get(s.id) ?? 0 }));
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
+      <div className="min-w-0 space-y-6 lg:col-span-2">
         <section className="rounded-xl border bg-card p-5">
           <div className="flex items-end justify-between">
             <div>
@@ -234,7 +243,7 @@ async function Overview({ actor, project }: { actor: Actor; project: Project }) 
           )}
         </section>
       </div>
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         <section className="rounded-xl border bg-card p-4">
           <h2 className="text-sm font-medium">{t("projects.overview.about")}</h2>
           <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
@@ -285,7 +294,9 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
           <ViewFilters labels={data.labels} milestones={data.milestones} members={members} />
         </div>
         {!canEdit && <p className="text-xs text-muted-foreground">{t("readOnly")}</p>}
-        {panel}
+        <ViewTransition key={view} name="vx-project-task-view" share="vx-vt-fade" enter="vx-vt-fade" default="none">
+          {panel}
+        </ViewTransition>
       </div>
     );
   }
@@ -320,7 +331,7 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
     result = { items: await listTasksByIds(actor, pageIds), total: matching.length, page, pageSize };
   }
   const hasHeaderFilters = Object.keys(headerFilters).length > 0;
-  const filtered = hasHeaderFilters || ["q", "status", "type", "priority", "assignee", "due", "followUp"].some((k) => raw[k]) || (raw.state && raw.state !== "open");
+  const filtered = hasHeaderFilters || ["q", "status", "type", "priority", "assignee", "due", "followUp", "waiting"].some((k) => raw[k]) || (raw.state && raw.state !== "open");
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start">
@@ -329,7 +340,9 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
           <TaskFilters scope="all" lockedProject />
         </div>
       </div>
-      <ProjectTaskTable tasks={result.items} total={result.total} page={result.page} pageSize={result.pageSize} filtered={!!filtered} projectKey={project.key} hierarchy={hierarchy} customFields={customFields} headerFilters={headerFilters} headerFacets={headerFacets} hasHeaderFilters={hasHeaderFilters} />
+      <ViewTransition key={view} name="vx-project-task-view" share="vx-vt-fade" enter="vx-vt-fade" default="none">
+        <ProjectTaskTable tasks={result.items} total={result.total} page={result.page} pageSize={result.pageSize} filtered={!!filtered} projectKey={project.key} hierarchy={hierarchy} customFields={customFields} headerFilters={headerFilters} headerFacets={headerFacets} hasHeaderFilters={hasHeaderFilters} />
+      </ViewTransition>
     </div>
   );
 }

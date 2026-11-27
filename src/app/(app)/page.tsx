@@ -136,7 +136,7 @@ export default async function DashboardPage() {
                 )}
               </div>
               <Button variant="ghost" size="sm" asChild>
-                <Link href="/tasks?scope=all&sort=followUp">
+                <Link href="/tasks?scope=all&followUp=due&sort=followUp">
                   {t("common.viewAll")}
                   <ArrowRight />
                 </Link>
@@ -167,7 +167,7 @@ export default async function DashboardPage() {
                 )}
               </div>
               <Button variant="ghost" size="sm" asChild>
-                <Link href="/tasks?scope=all">
+                <Link href="/tasks?scope=all&waiting=true">
                   {t("common.viewAll")}
                   <ArrowRight />
                 </Link>

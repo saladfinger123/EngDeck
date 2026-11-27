@@ -49,6 +49,10 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ApiKeyDTO | null>(null);
   const [activeKey, setActiveKey] = useState<ActiveKey | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
+  const activeKeys = keys.filter((k) => k.status === "active");
+  const inactiveKeys = keys.filter((k) => k.status !== "active");
+  const visibleKeys = showInactive ? keys : activeKeys;
 
   return (
     <>
@@ -93,25 +97,40 @@ export function ApiKeysManager({ keys, users, isAdmin, showAll, me, origin }: Pr
           }
         />
       ) : (
-        <div className={cn("overflow-hidden rounded-xl border bg-card transition-opacity", pending && "opacity-60")}>
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="pl-4">{t("columns.name")}</TableHead>
-                {showAll && <TableHead className="hidden md:table-cell">{t("columns.owner")}</TableHead>}
-                <TableHead>{t("columns.scope")}</TableHead>
-                <TableHead className="hidden sm:table-cell">{t("columns.lastUsed")}</TableHead>
-                <TableHead className="hidden lg:table-cell">{t("columns.expires")}</TableHead>
-                <TableHead>{t("columns.status")}</TableHead>
-                <TableHead className="w-12 pr-4" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {keys.map((k) => (
-                <KeyRow key={k.id} k={k} showOwner={showAll} projectMap={projectMap} onRevoke={() => setRevoking(k)} />
-              ))}
-            </TableBody>
-          </Table>
+        <div className="space-y-2">
+          {visibleKeys.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 rounded-xl border bg-card px-4 py-8 text-center">
+              <p className="text-sm text-muted-foreground">{t("noActiveKeys")}</p>
+            </div>
+          ) : (
+            <div className={cn("overflow-hidden rounded-xl border bg-card transition-opacity", pending && "opacity-60")}>
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="pl-4">{t("columns.name")}</TableHead>
+                    {showAll && <TableHead className="hidden md:table-cell">{t("columns.owner")}</TableHead>}
+                    <TableHead>{t("columns.scope")}</TableHead>
+                    <TableHead className="hidden sm:table-cell">{t("columns.lastUsed")}</TableHead>
+                    <TableHead className="hidden lg:table-cell">{t("columns.expires")}</TableHead>
+                    <TableHead>{t("columns.status")}</TableHead>
+                    <TableHead className="w-12 pr-4" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visibleKeys.map((k) => (
+                    <KeyRow key={k.id} k={k} showOwner={showAll} projectMap={projectMap} onRevoke={() => setRevoking(k)} />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          {inactiveKeys.length > 0 && (
+            <div className="flex justify-end">
+              <Button type="button" variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={() => setShowInactive((v) => !v)}>
+                {showInactive ? t("hideInactive", { count: inactiveKeys.length }) : t("showInactive", { count: inactiveKeys.length })}
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

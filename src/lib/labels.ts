@@ -16,6 +16,7 @@ export function metaLabel(t: unknown, kind: "status" | "type" | "priority", item
 export function initials(name: string) {
   const trimmed = name.trim();
   if (!trimmed) return "?";
+  if (trimmed.endsWith("管理员")) return "管理";
   if (/[\u4e00-\u9fff]/.test(trimmed)) return trimmed.slice(-2);
   const parts = trimmed.split(/\s+/);
   return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : trimmed.slice(0, 2)).toUpperCase();

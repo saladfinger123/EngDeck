@@ -63,7 +63,7 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
   }, [q, params, update]);
 
   const get = (k: string) => params.get(k);
-  const hasFilters = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp"].some((k) => (lockedProject && k === "project" ? false : get(k))) || (get("state") && get("state") !== "open");
+  const hasFilters = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp", "waiting"].some((k) => (lockedProject && k === "project" ? false : get(k))) || (get("state") && get("state") !== "open");
 
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
@@ -95,26 +95,33 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
             ))}
           </FilterSelect>
         )}
-        <FilterSelect value={get("status")} onChange={(v) => update({ status: v })} placeholder={tf("anyStatus")}>
-          {meta.statuses.map((s) => (
-            <SelectItem key={s.id} value={String(s.id)}>
-              <StatusIcon status={s} />
-              {metaLabel(t, "status", s)}
-            </SelectItem>
-          ))}
-        </FilterSelect>
-        {!get("status") && (
-          <Select value={get("state") ?? "open"} onValueChange={(v) => update({ state: v === "open" ? null : v })}>
-            <SelectTrigger size="sm" className={cn("h-8", get("state") && "border-primary/40 bg-primary/5")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="open">{tf("open")}</SelectItem>
-              <SelectItem value="closed">{tf("closed")}</SelectItem>
-              <SelectItem value="all">{tf("allStates")}</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
+        <Select
+          value={get("status") ? `status:${get("status")}` : `state:${get("state") ?? "open"}`}
+          onValueChange={(v) => {
+            if (v.startsWith("state:")) {
+              const st = v.slice(6);
+              update({ status: null, state: st === "open" ? null : st });
+            } else {
+              update({ status: v.slice(7), state: null });
+            }
+          }}
+        >
+          <SelectTrigger size="sm" className={cn("h-8", (get("status") || (get("state") && get("state") !== "open")) && "border-primary/40 bg-primary/5")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="state:open">{tf("open")}</SelectItem>
+            <SelectItem value="state:closed">{tf("closed")}</SelectItem>
+            <SelectItem value="state:all">{tf("allStates")}</SelectItem>
+            <SelectSeparator />
+            {meta.statuses.map((s) => (
+              <SelectItem key={s.id} value={`status:${s.id}`}>
+                <StatusIcon status={s} />
+                {metaLabel(t, "status", s)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <FilterSelect value={get("priority")} onChange={(v) => update({ priority: v })} placeholder={tf("anyPriority")}>
           {meta.priorities.map((p) => (
             <SelectItem key={p.id} value={String(p.id)}>
@@ -148,10 +155,15 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
           <SelectItem value="none">{tf("noDue")}</SelectItem>
         </FilterSelect>
         <FilterSelect value={get("followUp")} onChange={(v) => update({ followUp: v })} placeholder={tf("anyFollowUp")}>
+          <SelectItem value="due">{tf("followUpDue")}</SelectItem>
           <SelectItem value="overdue">{tf("followUpOverdue")}</SelectItem>
           <SelectItem value="today">{tf("followUpToday")}</SelectItem>
           <SelectItem value="week">{tf("followUpWeek")}</SelectItem>
           <SelectItem value="none">{tf("followUpNone")}</SelectItem>
+        </FilterSelect>
+        <FilterSelect value={get("waiting")} onChange={(v) => update({ waiting: v })} placeholder={tf("anyWaiting")}>
+          <SelectItem value="true">{tf("waitingOnly")}</SelectItem>
+          <SelectItem value="false">{tf("notWaiting")}</SelectItem>
         </FilterSelect>
         <Select value={get("sort") ?? "updated"} onValueChange={(v) => update({ sort: v === "updated" ? null : v, order: null })}>
           <SelectTrigger size="sm" className="h-8">
@@ -174,7 +186,7 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
             className="h-8 text-muted-foreground"
             onClick={() => {
               setQ("");
-              update({ q: null, project: lockedProject ? get("project") : null, status: null, type: null, priority: null, assignee: null, due: null, followUp: null, state: null });
+              update({ q: null, project: lockedProject ? get("project") : null, status: null, type: null, priority: null, assignee: null, due: null, followUp: null, waiting: null, state: null });
             }}
           >
             <X />
