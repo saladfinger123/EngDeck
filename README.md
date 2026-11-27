@@ -13,11 +13,6 @@ EngDeck 是可自托管的工程项目管理、知识库与原生 MCP 工作台�
 - 协作。提供动态、消息收件箱，以及覆盖任务、项目和文档的全局搜索。用户角色为超级管理员和员工，项目成员角色为负责人、管理员、成员和查看者。
 - REST、MCP 与权限边界。界面使用的 REST API 位于 `/api/v1`，也可在侧栏创建 API 密钥后调用；API 密钥支持 `read_only`、`standard`、`full` 三级权限与可选的项目白名单限制。应用内提供原生 MCP 端点 `/api/mcp`，智能体在密钥权限范围内工作，并在动态中全程留痕（`通过 Agent`）。
 
-## 设计系统
-
-- **色彩与层次**：Macro 校准中性灰 Surface 0–2 阶梯（浅色 `#F7F7F7` / `#FFFFFF` / `#F2F2F2`，深色 `#0E0E0E` / `#141414` / `#1A1A1A`），搭配 Palette A（Engineering Blue `#1D4ED8` / `#3B82F6` 与 Agent Teal `#0D9488` / `#2DD4BF`）。
-- **字体与标识**：UI 采用 Google Sans，编号与数据采用 Source Code Pro；品牌标识为内联 **Stacked Deck** SVG Mark，与浅色/深色静态图标一并位于 `public/`。
-
 ## 用 Docker 启动
 
 本仓库为公开自托管项目，可直接克隆或通过 Docker Compose 部署。
