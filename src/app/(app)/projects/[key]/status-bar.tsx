@@ -13,7 +13,14 @@ export function StatusBar({ segments, total }: { segments: Segment[]; total: num
         {total > 0 &&
           segments
             .filter((s) => s.count > 0)
-            .map((s) => <div key={s.id} style={{ width: `${(s.count / total) * 100}%`, backgroundColor: s.color }} title={`${s.count}`} />)}
+            .map((s) => (
+              <div
+                key={s.id}
+                className="transition-[width] duration-[var(--vx-duration-enter)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none"
+                style={{ width: `${(s.count / total) * 100}%`, backgroundColor: s.color }}
+                title={`${s.count}`}
+              />
+            ))}
       </div>
       <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
         {segments.map((s) => (

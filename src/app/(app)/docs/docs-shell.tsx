@@ -135,7 +135,7 @@ function DocTree() {
               aria-label={n.title}
               aria-expanded={open}
             >
-              <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+              <ChevronRight className={cn("size-3.5 transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none", open && "rotate-90")} />
             </button>
             <Link
               href={`/docs/${n.id}`}
@@ -169,7 +169,7 @@ function DocTree() {
       <li key={k}>
         <div className="group flex min-h-7 items-center gap-1 rounded-md pe-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent/60">
           <button type="button" onClick={() => toggle(k)} className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-start" aria-expanded={open}>
-            <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+            <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none", open && "rotate-90")} />
             {icon}
             <span className="truncate font-medium">{label}</span>
             {roots.length > 0 && <span className="text-xs text-muted-foreground tabular">{roots.length}</span>}
@@ -186,7 +186,7 @@ function DocTree() {
             </button>
           )}
         </div>
-        {open && (roots.length ? <ul className="vx-stagger mt-0.5">{renderNodes(roots, 1, canCreate)}</ul> : <p className="py-1 ps-9 text-xs text-muted-foreground/70">{t("noPages")}</p>)}
+        {open && (roots.length ? <ul className="mt-0.5">{renderNodes(roots, 1, canCreate)}</ul> : <p className="py-1 ps-9 text-xs text-muted-foreground/70">{t("noPages")}</p>)}
       </li>
     );
   };

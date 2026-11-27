@@ -1,11 +1,12 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   closestCorners,
+  defaultDropAnimationSideEffects,
   DndContext,
   DragOverlay,
   KeyboardSensor,
@@ -17,6 +18,7 @@ import {
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type DropAnimation,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -39,6 +41,24 @@ import { TaskCardBody } from "./task-card";
 type Columns = Record<string, ViewTask[]>;
 const colId = (statusId: number) => `col-${statusId}`;
 
+const DROP_ANIMATION: DropAnimation = {
+  duration: 180,
+  easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+  sideEffects: defaultDropAnimationSideEffects({ styles: { active: { opacity: "0.4" } } }),
+};
+
+const subscribeReducedMotion = (onChange: () => void) => {
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+const getReducedMotionSnapshot = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const getReducedMotionServerSnapshot = () => false;
+
+function usePrefersReducedMotion() {
+  return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, getReducedMotionServerSnapshot);
+}
+
 function group(tasks: ViewTask[], statusIds: number[]): Columns {
   const out: Columns = Object.fromEntries(statusIds.map((id) => [colId(id), [] as ViewTask[]]));
   for (const task of tasks) (out[colId(task.status.id)] ??= []).push(task);
@@ -50,6 +70,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
   const { meta } = useAppData();
   const router = useRouter();
   const apiError = useApiError();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const statusIds = useMemo(() => meta.statuses.map((s) => s.id), [meta.statuses]);
   const [columns, setColumns] = useState(() => group(tasks, statusIds));
   const [source, setSource] = useState(tasks);
@@ -172,7 +193,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
             />
           ))}
         </div>
-        <DragOverlay>
+        <DragOverlay dropAnimation={prefersReducedMotion ? null : DROP_ANIMATION}>
           {active && (
             <div className="vx-drag-overlay w-72 cursor-grabbing rounded-lg border border-primary/30 bg-card p-3 shadow-xl">
               <TaskCardBody task={active} />
@@ -245,11 +266,17 @@ function Column({
   return (
     <section
       className={cn(
-        "relative flex w-72 shrink-0 snap-start flex-col rounded-xl border border-border/80 bg-muted/30",
+        "relative flex w-72 shrink-0 snap-start flex-col rounded-xl border border-border/80 bg-muted/30 transition-colors duration-[var(--vx-duration-feedback)]",
         isOver && "border-course/40",
       )}
     >
-      {isOver && <span aria-hidden className="vx-ribbon absolute inset-y-3 start-0 w-0.5 rounded-full" />}
+      <span
+        aria-hidden
+        className={cn(
+          "vx-ribbon pointer-events-none absolute inset-y-3 start-0 w-0.5 rounded-full transition-opacity duration-[var(--vx-duration-feedback)]",
+          isOver ? "opacity-100" : "opacity-0",
+        )}
+      />
       <header className="flex items-center gap-2 px-3 pt-3 pb-2">
         <StatusIcon status={status} />
         <h3 className="truncate text-sm font-medium">{metaLabel(t, "status", status)}</h3>

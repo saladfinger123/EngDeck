@@ -1,10 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import {
+  defaultDropAnimationSideEffects,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+  type DropAnimation,
+} from "@dnd-kit/core";
 import { ChevronLeft, ChevronRight, Diamond, GripVertical, Info } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,6 +35,24 @@ import { fromDay, toDay } from "./timeline-view";
 const DAY = 86_400_000;
 const MAX = 3;
 
+const DROP_ANIMATION: DropAnimation = {
+  duration: 180,
+  easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+  sideEffects: defaultDropAnimationSideEffects({ styles: { active: { opacity: "0.4" } } }),
+};
+
+const subscribeReducedMotion = (onChange: () => void) => {
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+const getReducedMotionSnapshot = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const getReducedMotionServerSnapshot = () => false;
+
+function usePrefersReducedMotion() {
+  return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, getReducedMotionServerSnapshot);
+}
+
 export function CalendarView({ data, canEdit }: { data: ProjectTaskView; canEdit: boolean }) {
   const t = useTranslations();
   const tc = useTranslations("calendar");
@@ -28,6 +60,7 @@ export function CalendarView({ data, canEdit }: { data: ProjectTaskView; canEdit
   const locale = useLocale();
   const router = useRouter();
   const apiError = useApiError();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const weekStart = locale === "en" ? 0 : 1;
   const [month, setMonth] = useState(() => data.today.slice(0, 7));
   const [activeTask, setActiveTask] = useState<ViewTask | null>(null);
@@ -156,11 +189,11 @@ export function CalendarView({ data, canEdit }: { data: ProjectTaskView; canEdit
             ))}
           </div>
         </div>
-        <DragOverlay>
+        <DragOverlay dropAnimation={prefersReducedMotion ? null : DROP_ANIMATION}>
           {activeTask && (
             <div
               className={cn(
-                "flex w-44 items-center gap-1.5 rounded-md border bg-background px-1.5 py-1 text-[11px] shadow-lg",
+                "vx-drag-overlay flex w-44 items-center gap-1.5 rounded-md border bg-background px-1.5 py-1 text-[11px] shadow-lg",
                 activeTask.isOverdue && "border-destructive/40",
               )}
               style={{ borderInlineStart: `3px solid ${activeTask.status.color}` }}
@@ -200,7 +233,7 @@ function DayCell({
       role="gridcell"
       aria-label={date}
       className={cn(
-        "min-h-28 border-b p-1.5 transition-colors",
+        "min-h-28 border-b p-1.5 transition-colors duration-[var(--vx-duration-feedback)]",
         !lastCol && "border-e",
         !inMonth && "bg-muted/30",
         isOver && "bg-primary/10 ring-1 ring-primary/40 ring-inset",
@@ -263,7 +296,7 @@ function Chip({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
     <div
       ref={setNodeRef}
       className={cn(
-        "flex items-center gap-0.5 rounded-md border bg-background pe-1 text-[11px] hover:border-primary/40",
+        "flex items-center gap-0.5 rounded-md border bg-background pe-1 text-[11px] transition-colors duration-[var(--vx-duration-feedback)] hover:border-primary/40",
         task.isOverdue && "border-destructive/40",
         isDragging && "opacity-40",
       )}

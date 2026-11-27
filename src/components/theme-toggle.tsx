@@ -1,5 +1,6 @@
 "use client";
 
+import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
 import { useTranslations } from "next-intl";
 import { Check, Monitor, Moon, Sun } from "lucide-react";
@@ -13,6 +14,27 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api-client";
 
+function applyThemeTransition(
+  value: "light" | "dark" | "system",
+  setTheme: (theme: string) => void
+) {
+  if (
+    typeof document !== "undefined" &&
+    "startViewTransition" in document &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    document.documentElement.dataset.vxThemeTransition = "1";
+    const vt = document.startViewTransition(() => {
+      flushSync(() => setTheme(value));
+    });
+    void vt.finished.finally(() => {
+      delete document.documentElement.dataset.vxThemeTransition;
+    });
+  } else {
+    setTheme(value);
+  }
+}
+
 export function ThemeToggle({ signedIn = false }: { signedIn?: boolean }) {
   const t = useTranslations("topbar");
   const { theme, setTheme } = useTheme();
@@ -23,7 +45,7 @@ export function ThemeToggle({ signedIn = false }: { signedIn?: boolean }) {
   ] as const;
 
   function choose(value: (typeof options)[number]["value"]) {
-    setTheme(value);
+    applyThemeTransition(value, setTheme);
     if (signedIn) void api("/me", { method: "PATCH", body: { theme: value } }).catch(() => undefined);
   }
 

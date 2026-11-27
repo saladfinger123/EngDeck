@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -64,17 +65,19 @@ export default async function DocsHome({ searchParams }: PageProps<"/docs">) {
         </nav>
         <DocsSearch initial={query.q ?? ""} />
       </div>
-      {items.length ? (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-          {items.map((d) => (
-            <li key={d.id}>
-              <DocListRow doc={d} orgLabel={t("orgSpace")} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <EmptyState icon={query.q ? Search : FileText} description={query.q ? t("empty.search") : t(`empty.${query.view}`)} action={!query.q && query.view === "recent" ? <NewDocButton /> : undefined} />
-      )}
+      <ViewTransition key={query.view} name="vx-docs-list" share="vx-vt-fade" enter="vx-vt-fade" default="none">
+        {items.length ? (
+          <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+            {items.map((d) => (
+              <li key={d.id}>
+                <DocListRow doc={d} orgLabel={t("orgSpace")} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState icon={query.q ? Search : FileText} description={query.q ? t("empty.search") : t(`empty.${query.view}`)} action={!query.q && query.view === "recent" ? <NewDocButton /> : undefined} />
+        )}
+      </ViewTransition>
     </div>
   );
 }

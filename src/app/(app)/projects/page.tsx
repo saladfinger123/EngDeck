@@ -103,7 +103,7 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
                     <span className="font-medium text-foreground tabular">{pct}%</span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: p.color ?? "var(--primary)" }} />
+                    <div className="h-full rounded-full transition-[width] duration-[var(--vx-duration-enter)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none" style={{ width: `${pct}%`, backgroundColor: p.color ?? "var(--primary)" }} />
                   </div>
                   <div className="flex items-center gap-3 pt-1 text-xs text-muted-foreground">
                     <span>{t("members", { count: p.stats.members })}</span>
