@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "Vertex",
+    "appName": "EngDeck",
     "save": "保存",
     "saving": "保存中…",
     "cancel": "取消",
@@ -82,8 +82,8 @@
     "openInbox": "打开消息中心"
   },
   "auth": {
-    "title": "登录 Vertex",
-    "subtitle": "规划项目、跟踪任务，让团队保持同步。",
+    "title": "登录 EngDeck",
+    "subtitle": "规划项目、跟踪交接。",
     "username": "用户名",
     "password": "密码",
     "signIn": "登录",
@@ -93,12 +93,12 @@
     "required": "请输入用户名和密码",
     "showPassword": "显示密码",
     "hidePassword": "隐藏密码",
-    "accessNote": "仅供已获授权的团队成员使用。",
-    "heroTitle": "团队的工作，安放在一个从容的地方。",
-    "heroBody": "可自托管的项目管理与知识库——任务归属清晰、支持确认，并完整记录每一次变更。",
-    "feature1": "KEY-N 任务编号、确认人与截止日期",
-    "feature2": "逐字段记录每一次变更",
-    "feature3": "使用 Docker 部署在你自己的服务器上"
+    "accessNote": "仅供授权成员使用。",
+    "heroTitle": "工程交付与人机协同。",
+    "heroBody": "自托管项目管理、知识库与 MCP 工作台。",
+    "feature1": "确认与跟进闭环",
+    "feature2": "知识库双向互链",
+    "feature3": "原生 MCP 留痕"
   },
   "dashboard": {
     "greetingMorning": "早上好，{name}",
@@ -124,7 +124,13 @@
     "quickActions": "快捷入口",
     "createProject": "新建项目",
     "openTasks": "{count} 个未完成",
-    "progress": "已完成 {percent}%"
+    "progress": "已完成 {percent}%",
+    "followUpDue": "今日/逾期应跟进",
+    "waiting": "等待外部方",
+    "followUpQueue": "今日/逾期应跟进",
+    "followUpEmpty": "今天没有到期的跟进任务。",
+    "waitingQueue": "等待外部方",
+    "waitingEmpty": "当前没有等待外部反馈的任务。"
   },
   "status": {
     "todo": "待处理",
@@ -332,6 +338,67 @@
       "returnToView": "返回上一视图",
       "viewStateError": "无法保存或恢复上一视图。",
       "storageError": "无法保存字段显示偏好。"
+    },
+    "excel": {
+      "export": "导出 Excel",
+      "import": "导入 Excel"
+    },
+    "bulk": {
+      "selected": "已选 {count} 个任务",
+      "status": "修改状态",
+      "assignee": "修改负责人",
+      "followUpDate": "跟进日期",
+      "applyDate": "应用",
+      "clearDate": "清除日期",
+      "clearSelection": "取消选择",
+      "selectAll": "全选本页",
+      "selectRow": "选择任务 {key}",
+      "updated": "已更新 {count} 个任务"
+    },
+    "import": {
+      "title": "从 Excel 导入任务",
+      "description": "下载模板，每行填写一个任务后上传。确认之前不会创建任何任务。",
+      "template": "下载模板",
+      "drop": "拖入 .xlsx 文件，或点击选择",
+      "change": "重新选择文件",
+      "validate": "检查文件",
+      "validating": "检查中…",
+      "summary": "共 {total} 行 · {valid} 行可导入 · {invalid} 行有问题",
+      "invalidRowsSkipped": "有问题的行会被跳过。",
+      "importN": "导入 {count} 个任务",
+      "importing": "导入中…",
+      "done": "已导入 {count} 个任务",
+      "nothingValid": "没有可导入的行，请修改文件后重新检查。",
+      "ok": "可导入",
+      "columns": {
+        "row": "行号",
+        "title": "标题",
+        "status": "状态",
+        "assignee": "负责人",
+        "dueDate": "截止日期",
+        "result": "结果"
+      },
+      "errors": {
+        "title_required": "缺少标题",
+        "title_too_long": "标题超过 500 个字符",
+        "status_unknown": "状态不存在",
+        "status_closed": "导入不支持直接设为已关闭状态",
+        "type_unknown": "类型不存在",
+        "priority_unknown": "优先级不存在",
+        "assignee_unknown": "负责人不存在或非项目成员",
+        "reviewer_unknown": "确认人不存在或非项目成员",
+        "start_date_invalid": "开始日期格式需为 YYYY-MM-DD",
+        "due_date_invalid": "截止日期格式需为 YYYY-MM-DD",
+        "date_order_invalid": "开始日期不能晚于截止日期",
+        "follow_up_date_invalid": "跟进日期格式需为 YYYY-MM-DD",
+        "estimate_invalid": "预估工时格式不正确"
+      },
+      "fileErrors": {
+        "invalid_file": "无法读取该文件，请上传 .xlsx 工作簿（可以从模板开始）。",
+        "missing_columns": "表格缺少必填列（标题），请使用模板的表头。",
+        "too_many_rows": "行数过多，单次最多导入 1000 个任务。",
+        "too_large": "文件过大（最大 10 MB）。"
+      }
     }
   },
   "comments": {
@@ -990,7 +1057,8 @@
       "handoff_received": "把 {key} 交接给了你",
       "handoff_accepted": "接收了你发起的 {key} 交接",
       "handoff_rejected": "拒绝了你发起的 {key} 交接",
-      "doc_updated": "更新了「{title}」"
+      "doc_updated": "更新了「{title}」",
+      "task_follow_up": "更新了 {key} 的跟进记录"
     },
     "messages": {
       "newMessage": "新留言",
@@ -1037,7 +1105,8 @@
       "created": "创建时间",
       "lastUsed": "最近使用",
       "expires": "过期时间",
-      "status": "状态"
+      "status": "状态",
+      "scope": "权限范围"
     },
     "status": {
       "active": "有效",
@@ -1062,18 +1131,30 @@
       "expiryNever": "永不过期",
       "owner": "绑定用户",
       "ownerHint": "管理员可以把密钥绑定到其他账号，例如专用的机器人账号。",
-      "submit": "创建密钥"
+      "submit": "创建密钥",
+      "accessMode": "权限级别",
+      "allowedProjects": "限制项目范围",
+      "allowedProjectsHint": "不勾选任何项目时，可访问绑定用户有权限的全部项目。"
     },
     "created": {
       "title": "复制新密钥",
       "warning": "密钥只显示这一次，请妥善保存。如果丢失，请吊销后重新创建。",
       "copy": "复制密钥",
       "done": "我已保存"
+    },
+    "scope": {
+      "read_only": "只读",
+      "read_onlyDesc": "仅允许查看和读取（GET / 只读 MCP 工具），禁止修改或删除",
+      "standard": "标准读写",
+      "standardDesc": "允许创建和更新任务、评论、跟进，禁止删除与管理接口",
+      "full": "完全权限",
+      "fullDesc": "继承当前绑定用户的完整权限（含删除与管理操作）",
+      "allProjects": "全部可见项目"
     }
   },
   "mcp": {
     "title": "接入 AI Agent（MCP）",
-    "subtitle": "Vertex内置 Model Context Protocol 服务。Agent 可以搜索和更新任务、发表评论、管理项目、查看工作台，权限与密钥绑定的用户完全一致。",
+    "subtitle": "EngDeck 内置 Model Context Protocol 服务。Agent 可按密钥所属用户权限操作任务、项目与文档，全程留痕。",
     "endpoint": "接入地址",
     "transport": "Streamable HTTP · 请求头 Authorization: Bearer YOUR_API_KEY",
     "keyPlaceholder": "YOUR_API_KEY",
@@ -1081,11 +1162,11 @@
     "copyAgentPrompt": "复制 Agent 连接提示词",
     "agentPromptWithKey": "提示词包含刚创建的密钥，请只粘贴到你信任的 Agent。",
     "agentPromptWithoutKey": "当前未持有明文密钥；点击将自动新建一个专用密钥并一并复制，粘贴给信任的 Agent 即可一键连接。",
-    "agentPrompt": "请在你当前的 Agent 客户端接入 Vertex MCP。服务地址：{endpoint}。传输方式：Streamable HTTP。认证请求头：Authorization: Bearer {key}。\n\n先检查当前客户端支持的 MCP 配置方式和已有配置。保留其他 MCP 连接；修改配置文件前先备份，并只添加或更新名为 vertex 的连接。妥善保存密钥，不要在回复、日志或代码提交中显示它。如果密钥是 YOUR_API_KEY 占位符，请让我通过安全方式提供实际密钥，不要猜测。\n\n配置完成后，在当前 Agent 客户端实际调用 Vertex 的 whoami 和 list_projects 两个只读工具，分别报告连接、认证和工具调用结果。若客户端需要重启或刷新，请完成后再验证。不要修改 Vertex 数据。",
+    "agentPrompt": "请在你当前的 Agent 客户端接入 EngDeck MCP。服务地址：{endpoint}。传输方式：Streamable HTTP。认证请求头：Authorization: Bearer {key}。\n\n先检查当前客户端支持的 MCP 配置方式和已有配置。保留其他 MCP 连接；修改配置文件前先备份，并只添加或更新名为 engdeck 的连接。妥善保存密钥，不要在回复、日志或代码提交中显示它。如果密钥是 YOUR_API_KEY 占位符，请让我通过安全方式提供实际密钥，不要猜测。\n\n配置完成后，在当前 Agent 客户端实际调用 EngDeck 的 whoami 和 list_projects 两个只读工具，分别报告连接、认证和工具调用结果。若客户端需要重启或刷新，请完成后再验证。不要修改 EngDeck 数据。",
     "cursorHint": "添加到 ~/.cursor/mcp.json（或项目内的 .cursor/mcp.json）：",
     "claudeCodeHint": "在终端运行：",
     "claudeDesktopHint": "Claude Desktop 只能启动本地服务，请使用自带的 stdio 桥接。添加到 claude_desktop_config.json：",
-    "stdioHint": "适用于只支持本地（stdio）服务的客户端。需要 Node.js 18+，以及Vertex仓库中的 mcp-bridge 目录。",
+    "stdioHint": "适用于只支持本地（stdio）服务的客户端。需要 Node.js 18+，以及 EngDeck 仓库中的 mcp-bridge 目录。",
     "stdio": "其他（stdio）",
     "tools": "可用工具：项目、任务、评论、附件、工作台统计；管理员另有用户与部门管理。",
     "agentPromptCopiedWithNewKey": "已自动创建密钥并复制 Agent 连接提示词",
@@ -1149,7 +1230,8 @@
         "deleted": "删除任务",
         "commented": "新增评论",
         "attachment_added": "上传附件",
-        "attachment_removed": "删除附件"
+        "attachment_removed": "删除附件",
+        "daily_digest": "每日跟进摘要"
       },
       "project": {
         "created": "创建项目",

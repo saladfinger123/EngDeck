@@ -1,7 +1,9 @@
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
-import { ApiError } from "./errors";
+import { checkRestApiKeyAccess } from "./api-key-scope";
+import { getActor } from "./auth";
+import { ApiError, forbidden } from "./errors";
 
 export function ok<T>(data: T, init?: ResponseInit & { meta?: Record<string, unknown> }) {
   const { meta, ...rest } = init ?? {};
@@ -47,6 +49,13 @@ export function route<P = Record<string, string>>(
 ) {
   return async (req: NextRequest, ctx: Ctx<P>) => {
     try {
+      if (req.headers.get("authorization")?.toLowerCase().startsWith("bearer ")) {
+        const actor = await getActor();
+        if (actor?.apiKeyScope) {
+          const reason = checkRestApiKeyAccess(req.method, req.nextUrl.pathname, actor.apiKeyScope);
+          if (reason) throw forbidden(reason);
+        }
+      }
       return await fn(req, (await ctx.params) as P);
     } catch (err) {
       return errorResponse(err);

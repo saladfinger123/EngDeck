@@ -22,6 +22,13 @@
       "when": 1792297580224,
       "tag": "0002_wakeful_gwen_stacy",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795771600000,
+      "tag": "0003_api_key_scopes",
+      "breakpoints": true
     }
   ]
 }

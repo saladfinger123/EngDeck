@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import type { Actor } from "../auth";
 import { ApiError } from "../errors";
 import { logChange, userSummaryColumns } from "./common";
+import { notifyTaskFollowUp } from "./notifications";
 import { taskIdFor } from "./tasks";
 
 const F = schema.taskFollowUps;
@@ -64,6 +65,7 @@ export async function addTaskFollowUp(actor: Actor, taskRef: string | number, in
       entityType: "task", entityId: id, projectId,
       action: "follow_up_added", meta: { followUpId: record.id, summary: record.summary },
     });
+    await notifyTaskFollowUp(tx, actor, id, record.summary);
     return record;
   });
   return (await listTaskFollowUps(actor, id)).find((item) => item.id === row.id)!;

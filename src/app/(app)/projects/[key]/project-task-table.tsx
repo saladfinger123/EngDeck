@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, MoveHorizontal, Inbox, ListTree, RotateCcw, SearchX } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, MoveHorizontal, Inbox, ListTree, RotateCcw, SearchX, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DueDate } from "@/components/date-label";
 import { EmptyState } from "@/components/empty-state";
+import { ImportTasksDialog, TaskBulkBar } from "@/components/import-tasks-dialog";
 import { PriorityIcon, StatusBadge, TypeIcon } from "@/components/task-badges";
 import { UserAvatar } from "@/components/user-avatar";
 import { useAppData } from "@/components/app-data";
@@ -22,6 +23,7 @@ import { ProjectTaskHeaderMenu } from "./project-task-header-menu";
 import type { HeaderFacets, HeaderFilters } from "./task-header-filters";
 
 const DEFAULT_COLUMNS = ["key", "title", "status", "priority", "assignee", "due", "followUp"];
+const SELECT_COL_WIDTH = 44;
 const minColumnWidth = (id: string) => id === "title" ? 240 : id === "key" ? 80 : 96;
 const maxColumnWidth = (id: string) => id === "title" ? 960 : 560;
 const defaultColumnWidth = (id: string) => id === "title" ? 400 : id === "key" ? 96 : 140;
@@ -106,6 +108,8 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
   const resizeRef = useRef<{ pointerId: number; id: string; startX: number; startWidth: number; widths: Record<string, number> } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [preview, setPreview] = useState<TaskDTO | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [viewStateError, setViewStateError] = useState(false);
   const tableViewport = useRef<HTMLDivElement>(null);
   const viewStateKey = "vertex:project-task-view:" + me.id + ":" + projectKey + ":" + params.toString();
@@ -235,9 +239,41 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
   }, [tasks]);
   const allExpanded = branchIds.every((id) => !collapsed.has(id));
   const rows = useMemo(() => arrangeTasks(tasks, hierarchy, collapsed), [tasks, hierarchy, collapsed]);
+  const pageIds = useMemo(() => rows.map((row) => row.task.id), [rows]);
+  const selectedList = useMemo(() => pageIds.filter((id) => selectedIds.has(id)), [pageIds, selectedIds]);
+  const allOnPage = pageIds.length > 0 && selectedList.length === pageIds.length;
+  const someOnPage = selectedList.length > 0 && !allOnPage;
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
-  const tableWidth = visible.reduce((width, column) => width + (columnWidths[column.id] ?? defaultColumnWidth(column.id)), 0);
+  const tableWidth = SELECT_COL_WIDTH + visible.reduce((width, column) => width + (columnWidths[column.id] ?? defaultColumnWidth(column.id)), 0);
+
+  const exportParams = new URLSearchParams(params.toString());
+  for (const k of ["page", "pageSize", "tab", "view", "hierarchy", "hf"]) exportParams.delete(k);
+  exportParams.set("project", projectKey);
+  exportParams.set("scope", "all");
+  exportParams.set("locale", locale);
+  const exportHref = `/api/v1/tasks/export?${exportParams.toString()}`;
+
+  function toggleAll() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allOnPage) {
+        for (const id of pageIds) next.delete(id);
+      } else {
+        for (const id of pageIds) next.add(id);
+      }
+      return next;
+    });
+  }
+
+  function toggleOne(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   function setHeaderFilter(id: string, value: string | null) {
     const current = headerFilterRef.current[id] ?? [];
@@ -259,7 +295,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
 
   function measureWidths() {
     const heads = tableViewport.current?.querySelectorAll<HTMLTableCellElement>("thead th");
-    return Object.fromEntries(visible.map((column, index) => [column.id, Math.round(heads?.[index]?.getBoundingClientRect().width ?? columnWidths[column.id] ?? defaultColumnWidth(column.id))])) as Record<string, number>;
+    return Object.fromEntries(visible.map((column, index) => [column.id, Math.round(heads?.[index + 1]?.getBoundingClientRect().width ?? columnWidths[column.id] ?? defaultColumnWidth(column.id))])) as Record<string, number>;
   }
 
   function startResize(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
@@ -392,13 +428,47 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
         {widthStorageError && <span role="status" className="text-xs text-destructive">{t("tasks.table.columnWidthStorageError")}</span>}
         {storageError && <span role="status" className="text-xs text-destructive">{t("tasks.table.storageError")}</span>}
         {viewStateError && <span role="status" className="text-xs text-destructive">{t("tasks.table.viewStateError")}</span>}
+        <div className="ms-auto flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" className="min-h-11 gap-2" asChild>
+            <a href={exportHref} download>
+              <Download className="size-4" />
+              {t("tasks.excel.export")}
+            </a>
+          </Button>
+          <Button variant="outline" size="sm" className="min-h-11 gap-2" onClick={() => setImportOpen(true)}>
+            <Upload className="size-4" />
+            {t("tasks.excel.import")}
+          </Button>
+        </div>
       </div>
+      {selectedList.length > 0 && (
+        <TaskBulkBar
+          selectedIds={selectedList}
+          onClear={() => setSelectedIds(new Set())}
+          onDone={() => setSelectedIds(new Set())}
+        />
+      )}
       {tasks.length === 0 && !hasHeaderFilters ? <EmptyState icon={filtered ? SearchX : Inbox} title={filtered ? t("tasks.empty.filtered") : undefined} description={filtered ? undefined : t("tasks.empty.all")} /> : (
         <div ref={tableViewport} className="overflow-hidden rounded-xl border bg-card">
           <Table className="min-w-full table-fixed" style={{ width: tableWidth }}>
-            <colgroup>{visible.map((column) => <col key={column.id} style={{ width: columnWidths[column.id] ?? defaultColumnWidth(column.id) }} />)}</colgroup>
+            <colgroup>
+              <col style={{ width: SELECT_COL_WIDTH }} />
+              {visible.map((column) => <col key={column.id} style={{ width: columnWidths[column.id] ?? defaultColumnWidth(column.id) }} />)}
+            </colgroup>
             <TableHeader><TableRow className="hover:bg-transparent">
-              {visible.map((column) => <TableHead key={column.id} className={cn("group relative whitespace-nowrap pe-14", column.id === "key" && "ps-4")}>
+              <TableHead className="w-11 ps-4">
+                <input
+                  type="checkbox"
+                  aria-label={t("tasks.bulk.selectAll")}
+                  checked={allOnPage}
+                  ref={(el) => {
+                    if (el) el.indeterminate = someOnPage;
+                  }}
+                  onChange={toggleAll}
+                  className="size-4 cursor-pointer rounded border-input accent-primary"
+                />
+              </TableHead>
+              {visible.map((column) => <TableHead key={column.id} className={cn("group relative whitespace-nowrap pe-14", column.id === "key" && "ps-2")}>
                 <span className="block truncate">{column.label}</span>
                 <ProjectTaskHeaderMenu column={column.label} options={headerFacets[column.id] ?? []} selected={activeHeaderFilters[column.id] ?? []} onToggle={(value) => setHeaderFilter(column.id, value)} onClear={() => setHeaderFilter(column.id, null)} />
                 <button type="button" aria-label={t("tasks.table.resizeColumn", { column: column.label })} title={t("tasks.table.columnWidthHint")} aria-keyshortcuts="ArrowLeft ArrowRight" onPointerDown={(event) => startResize(event, column.id)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={(event) => resizeWithKeyboard(event, column.id)} className="absolute inset-y-0 end-0 z-10 flex w-6 touch-none cursor-col-resize items-center justify-center rounded-sm hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring">
@@ -407,10 +477,24 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
               </TableHead>)}
             </TableRow></TableHeader>
             <TableBody className="vx-stagger">
-              {rows.length === 0 && <TableRow><TableCell colSpan={visible.length} className="py-8 text-center text-muted-foreground">{t("tasks.empty.filtered")}</TableCell></TableRow>}
-              {rows.map((row) => <TableRow key={row.task.id} className="cursor-pointer" onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
-                {visible.map((column) => <TableCell key={column.id} className={cn("truncate", column.id === "key" && "ps-4")}>{cell(row, column.id)}</TableCell>)}
-              </TableRow>)}
+              {rows.length === 0 && <TableRow><TableCell colSpan={visible.length + 1} className="py-8 text-center text-muted-foreground">{t("tasks.empty.filtered")}</TableCell></TableRow>}
+              {rows.map((row) => {
+                const checked = selectedIds.has(row.task.id);
+                return (
+                  <TableRow key={row.task.id} data-selected={checked ? "true" : undefined} className={cn("cursor-pointer", checked && "bg-primary/5")} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
+                    <TableCell className="ps-4" onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={t("tasks.bulk.selectRow", { key: row.task.key })}
+                        checked={checked}
+                        onChange={() => toggleOne(row.task.id)}
+                        className="size-4 cursor-pointer rounded border-input accent-primary"
+                      />
+                    </TableCell>
+                    {visible.map((column) => <TableCell key={column.id} className={cn("truncate", column.id === "key" && "ps-2")}>{cell(row, column.id)}</TableCell>)}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
@@ -423,6 +507,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
         </div>}
       </div>
       <ProjectTaskPreview task={preview} returnHref={returnHref} onClose={() => setPreview(null)} onExpand={saveViewState} />
+      {importOpen && <ImportTasksDialog projectKey={projectKey} onClose={() => setImportOpen(false)} />}
     </div>
   );
 }

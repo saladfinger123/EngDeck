@@ -11,6 +11,7 @@ export const NOTIFICATION_TYPES = [
   "task_assigned",
   "task_review",
   "task_commented",
+  "task_follow_up",
   "handoff_received",
   "handoff_accepted",
   "handoff_rejected",
@@ -81,6 +82,23 @@ export async function notifyTaskComment(tx: DbOrTx, actor: Actor, taskId: number
     entityType: "task",
     entityId: taskId,
     data: { ...data, excerpt: body.replace(/\s+/g, " ").slice(0, 140) },
+  });
+}
+
+/** Tells the assignee, reviewer and creator about a new follow-up record. */
+export async function notifyTaskFollowUp(tx: DbOrTx, actor: Actor, taskId: number, summary: string) {
+  const [t] = await tx
+    .select({ a: schema.tasks.assigneeId, r: schema.tasks.reviewerId, c: schema.tasks.creatorId })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.id, taskId));
+  const data = await taskRef(tx, taskId);
+  if (!t || !data) return;
+  await notify(tx, actor, {
+    userIds: [t.a, t.r, t.c],
+    type: "task_follow_up",
+    entityType: "task",
+    entityId: taskId,
+    data: { ...data, excerpt: summary.replace(/\s+/g, " ").slice(0, 140) },
   });
 }
 

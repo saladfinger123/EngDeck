@@ -1,24 +1,30 @@
-# Vertex
+# EngDeck
 
-<img src="public/icon-192.png" alt="Vertex" width="72" height="72" />
+<img src="public/icon-192.png" alt="EngDeck" width="72" height="72" />
 
-Vertex 是可自托管的项目管理与知识库，用 `KEY-N` 编号跟踪任务，界面提供简体中文和英文。
+EngDeck 是可自托管的工程项目管理、知识库与原生 MCP 工作台，用 `KEY-N` 编号跟踪任务与人机交接，界面提供简体中文和英文。
 
 ## 功能
 
-- 任务。可指定确认人、下一步行动、等待方和跟进日期，进展与评论分开，结项时留下结果和依据。列表可按指派、创建、确认等范围筛选，详情支持子任务、依赖、交接和自定义字段。
+- 任务与批量处理。可指定确认人、下一步行动、等待方和跟进日期，进展与评论分开，结项时留下结果和依据。列表支持多选批量修改状态/负责人/跟进日期、`.xlsx` 导出及带预检的 Excel 批量导入，详情支持子任务、依赖、交接和自定义字段。
+- 跟进工作台与通知。首页工作台内置“今日/逾期应跟进”与“等待外部方”队列及等待天数统计；新增跟进记录会向相关成员发送站内通知，并支持按日触发的 `task.daily_digest` 每日跟进摘要 Webhook。
 - 视图。项目提供列表、看板、时间线和日历。看板支持拖拽调整状态与排序，时间线和日历支持拖拽改期。时间线可按日、周、月缩放，另有里程碑、工时和周报。
 - 知识库。按组织、部门和项目分空间，带文档树和富文本编辑器，编辑器支持图片和任务列表。文档可与任务互链。
 - 协作。提供动态、消息收件箱，以及覆盖任务、项目和文档的全局搜索。用户角色为超级管理员和员工，项目成员角色为负责人、管理员、成员和查看者。
-- REST 与 MCP。界面使用的 REST API 位于 `/api/v1`，也可在侧栏创建 API 密钥后调用。应用内提供 MCP 端点 `/api/mcp`，智能体以密钥所属用户的身份工作。
+- REST、MCP 与权限边界。界面使用的 REST API 位于 `/api/v1`，也可在侧栏创建 API 密钥后调用；API 密钥支持 `read_only`、`standard`、`full` 三级权限与可选的项目白名单限制。应用内提供原生 MCP 端点 `/api/mcp`，智能体在密钥权限范围内工作，并在动态中全程留痕（`通过 Agent`）。
+
+## 设计系统
+
+- **色彩与层次**：Macro 校准中性灰 Surface 0–2 阶梯（浅色 `#F7F7F7` / `#FFFFFF` / `#F2F2F2`，深色 `#0E0E0E` / `#141414` / `#1A1A1A`），搭配 Palette A（Engineering Blue `#1D4ED8` / `#3B82F6` 与 Agent Teal `#0D9488` / `#2DD4BF`）。
+- **字体与标识**：UI 采用 Google Sans，编号与数据采用 Source Code Pro；品牌标识为内联 **Stacked Deck** SVG Mark，与浅色/深色静态图标一并位于 `public/`。
 
 ## 用 Docker 启动
 
 本仓库为公开自托管项目，可直接克隆或通过 Docker Compose 部署。
 
 ```bash
-git clone https://github.com/saladfinger123/Vertex.git vertex
-cd vertex
+git clone https://github.com/saladfinger123/Vertex.git engdeck
+cd engdeck
 docker compose up -d --build
 ```
 
@@ -47,12 +53,12 @@ pnpm dev
 
 ## 接入 MCP
 
-应用内提供 MCP 服务，HTTP 端点为 `POST /api/mcp`，使用 API 密钥，不必另行部署进程。仅支持 stdio 的客户端使用 [`mcp-bridge/`](mcp-bridge/) 中的桥接脚本，要求 Node.js 20 及以上。这只是桥接脚本的要求，不是 Docker 或 `pnpm dev` 的同一项约束。
+应用内提供 MCP 服务，HTTP 端点为 `POST /api/mcp`，使用 API 密钥，不必另行部署进程。仅支持 stdio 的客户端使用 [`mcp-bridge/`](mcp-bridge/) 中的桥接脚本（文件名保持 `mcp-bridge/vertex-mcp.mjs` 以兼容现有配置），要求 Node.js 18 及以上（推荐 20+）。这只是桥接脚本的要求，不是 Docker 或 `pnpm dev` 的同一项约束。
 
-对接本机开发服务或 Compose 发布端口时，必须显式设置 `VERTEX_URL=http://localhost:4317`（或 `--url`）。未设置时，脚本回退到 `http://localhost:3000`，这是容器内部端口，不是主机上的 `4317`。
+对接本机开发服务或 Compose 发布端口时，请显式设置 `ENGDECK_URL=http://localhost:4317`（或 `--url`；同时向后兼容 `VERTEX_URL`、`TRAIL_URL`、`PROJECTY_URL` 以及 `VERTEX_API_KEY` 等环境变量）。未设置时，脚本回退到 `http://localhost:3000`，这是容器内部端口，不是主机上的 `4317`。
 
 ```bash
-VERTEX_URL=http://localhost:4317 VERTEX_API_KEY="你的API密钥" node mcp-bridge/vertex-mcp.mjs
+ENGDECK_URL=http://localhost:4317 ENGDECK_API_KEY="你的API密钥" node mcp-bridge/vertex-mcp.mjs
 ```
 
 ## 相关配置与源码

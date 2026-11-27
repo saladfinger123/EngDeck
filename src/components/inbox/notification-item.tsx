@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { ArrowRightLeft, AtSign, Eye, FileText, MessageSquare, UserCheck, UserX } from "lucide-react";
+import { ArrowRightLeft, AtSign, ClipboardCheck, Eye, FileText, MessageSquare, UserCheck, UserX } from "lucide-react";
 import { RelativeTime } from "@/components/date-label";
 import { UserAvatar } from "@/components/user-avatar";
 import type { NotificationDTO } from "@/server/services/notifications";
@@ -12,6 +12,7 @@ const ICONS = {
   task_assigned: AtSign,
   task_review: Eye,
   task_commented: MessageSquare,
+  task_follow_up: ClipboardCheck,
   handoff_received: ArrowRightLeft,
   handoff_accepted: UserCheck,
   handoff_rejected: UserX,
@@ -60,7 +61,7 @@ export function NotificationItem({
           {t(item.type, { key: String(item.data.taskKey ?? ""), title: String(item.data.title ?? "") })}
         </span>
         {subject && <span className="mt-0.5 block truncate text-muted-foreground">{subject}</span>}
-        {item.type === "task_commented" && item.data.excerpt && (
+        {(item.type === "task_commented" || item.type === "task_follow_up") && item.data.excerpt && (
           <span className={cn("mt-1 block rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground", compact ? "line-clamp-1" : "line-clamp-2")}>
             {String(item.data.excerpt)}
           </span>

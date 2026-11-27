@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { User } from "@/db/schema";
+import { normalizeAccessMode, type ApiKeyScope } from "./api-key-scope";
 import { ApiError } from "./errors";
 
 export const SESSION_COOKIE = "pj_session";
@@ -14,9 +15,11 @@ export type Actor = {
   user: User;
   /** True when the request was authenticated with an API key (agent / integration). */
   viaApiKey: boolean;
+  apiKeyScope?: ApiKeyScope;
 };
 
-export const isAdmin = (actor: Actor) => actor.user.role === "super_admin";
+export const isAdmin = (actor: Actor) =>
+  actor.user.role === "super_admin" && (!actor.apiKeyScope || actor.apiKeyScope.mode === "full");
 
 const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
 
@@ -61,7 +64,12 @@ async function userFromSession(token: string) {
 
 async function userFromApiKey(key: string) {
   const [row] = await db
-    .select({ user: schema.users, keyId: schema.apiKeys.id })
+    .select({
+      user: schema.users,
+      keyId: schema.apiKeys.id,
+      accessMode: schema.apiKeys.accessMode,
+      allowedProjectIds: schema.apiKeys.allowedProjectIds,
+    })
     .from(schema.apiKeys)
     .innerJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
     .where(
@@ -74,7 +82,13 @@ async function userFromApiKey(key: string) {
     .limit(1);
   if (!row || !row.user.isActive) return null;
   void db.update(schema.apiKeys).set({ lastUsedAt: new Date() }).where(eq(schema.apiKeys.id, row.keyId)).execute();
-  return row.user;
+  return {
+    user: row.user,
+    scope: {
+      mode: normalizeAccessMode(row.accessMode),
+      allowedProjectIds: row.allowedProjectIds?.length ? row.allowedProjectIds : null,
+    } satisfies ApiKeyScope,
+  };
 }
 
 /** Resolves the caller from `Authorization: Bearer <api key>` or the session cookie. */
@@ -82,8 +96,8 @@ export const getActor = cache(async (): Promise<Actor | null> => {
   const h = await headers();
   const auth = h.get("authorization");
   if (auth?.toLowerCase().startsWith("bearer ")) {
-    const user = await userFromApiKey(auth.slice(7).trim());
-    return user ? { user, viaApiKey: true } : null;
+    const resolved = await userFromApiKey(auth.slice(7).trim());
+    return resolved ? { user: resolved.user, viaApiKey: true, apiKeyScope: resolved.scope } : null;
   }
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;

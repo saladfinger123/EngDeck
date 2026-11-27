@@ -2,11 +2,12 @@ import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { ZodError } from "zod";
-import { isAdmin, type Actor } from "../auth";
+import { isMcpToolAllowed } from "../api-key-scope";
+import type { Actor } from "../auth";
 import { ApiError } from "../errors";
 import { allTools } from "./tools";
 
-const INSTRUCTIONS = `Vertex is a project management system. You act as the user who owns this API key, with exactly their permissions.
+const INSTRUCTIONS = `EngDeck is a project management system. You act as the user who owns this API key, with exactly their permissions.
 - Tasks are identified by keys like PJ-12 (project key + number); projects by keys like PJ.
 - People are referenced by username (or "me"); statuses, types and priorities by the keys returned from list_task_options.
 - Dates are YYYY-MM-DD. Every change you make is recorded in the change log and marked as made via agent.
@@ -25,10 +26,10 @@ function errorResult(err: unknown): CallToolResult {
 
 /** Builds a server whose tool list is filtered to what the actor may use. */
 export function createMcpServer(actor: Actor) {
-  const server = new McpServer({ name: "vertex", version: "1.0.0" }, { instructions: INSTRUCTIONS });
-  const admin = isAdmin(actor);
+  const server = new McpServer({ name: "engdeck", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+  const isUserAdmin = actor.user.role === "super_admin";
   for (const tool of allTools) {
-    if (tool.adminOnly && !admin) continue;
+    if (!isMcpToolAllowed(tool, isUserAdmin, actor.apiKeyScope)) continue;
     server.registerTool(
       tool.name,
       {

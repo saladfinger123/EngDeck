@@ -11,6 +11,7 @@ import { isoDate, logChange, pageParams } from "./common";
 import { getDoc } from "./docs";
 import { notifyTaskPeople } from "./notifications";
 import { assertCanEditContent, assertCanView, memberRole, visibleProjectIds } from "./projects";
+import { bulkUpdateTasksInput } from "../task-excel-utils";
 
 const assignee = alias(schema.users, "assignee");
 const reviewer = alias(schema.users, "reviewer");
@@ -608,6 +609,127 @@ export async function updateTask(actor: Actor, ref: string | number, input: z.in
     await notifyTaskPeople(tx, actor, id, { assigneeId: patch.assigneeId, reviewerId: patch.reviewerId });
   });
   return loadTask(actor, id);
+}
+
+export { bulkUpdateTasksInput };
+
+export async function bulkUpdateTasks(actor: Actor, input: z.infer<typeof bulkUpdateTasksInput>) {
+  const parsed = bulkUpdateTasksInput.parse(input);
+  const ids = [...new Set(parsed.taskIds)];
+  const rows = await db
+    .select({ task: T, projectStatus: schema.projects.status })
+    .from(T)
+    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+    .where(and(inArray(T.id, ids), isNull(T.deletedAt)));
+  if (rows.length !== ids.length) throw notFound("Task");
+
+  const projectIds = [...new Set(rows.map((r) => r.task.projectId))];
+  for (const pid of projectIds) {
+    await assertCanEditContent(actor, pid);
+  }
+  if (rows.some((r) => r.projectStatus === "archived")) {
+    throw new ApiError("conflict", "Archived projects are read-only");
+  }
+
+  if (parsed.statusId !== undefined) {
+    const [targetStatus] = await db
+      .select({ id: S.id, category: S.category, projectId: S.projectId })
+      .from(S)
+      .where(eq(S.id, parsed.statusId));
+    if (!targetStatus) throw new ApiError("bad_request", "Unknown status");
+    if ((CLOSED as readonly string[]).includes(targetStatus.category)) {
+      throw new ApiError("bad_request", "Bulk update cannot transition tasks into closed statuses");
+    }
+    if (targetStatus.projectId != null && rows.some((r) => r.task.projectId !== targetStatus.projectId)) {
+      throw new ApiError("bad_request", "Status does not belong to all selected tasks' projects");
+    }
+  }
+
+  if (parsed.priorityId != null) {
+    const [priority] = await db
+      .select({ id: schema.taskPriorities.id })
+      .from(schema.taskPriorities)
+      .where(eq(schema.taskPriorities.id, parsed.priorityId));
+    if (!priority) throw new ApiError("bad_request", "Unknown priority");
+  }
+
+  if (parsed.assigneeId != null) {
+    const [user] = await db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(and(eq(schema.users.id, parsed.assigneeId), eq(schema.users.isActive, true)));
+    if (!user) throw new ApiError("bad_request", "Unknown or inactive assignee");
+    for (const pid of projectIds) {
+      await assertMembers(pid, [parsed.assigneeId]);
+    }
+  }
+
+  const [statusLabels, priorityLabels, assigneeLabels] = await Promise.all([
+    parsed.statusId !== undefined
+      ? refLabels("statusId", [...rows.map((r) => r.task.statusId), parsed.statusId])
+      : Promise.resolve(new Map<number, RefLabel>()),
+    parsed.priorityId !== undefined
+      ? refLabels("priorityId", [...rows.map((r) => r.task.priorityId), parsed.priorityId])
+      : Promise.resolve(new Map<number, RefLabel>()),
+    parsed.assigneeId !== undefined
+      ? refLabels("assigneeId", [...rows.map((r) => r.task.assigneeId), parsed.assigneeId])
+      : Promise.resolve(new Map<number, RefLabel>()),
+  ]);
+
+  const refMap: Record<string, Map<number, RefLabel>> = {
+    statusId: statusLabels,
+    priorityId: priorityLabels,
+    assigneeId: assigneeLabels,
+  };
+
+  const fieldsToCheck: ("statusId" | "assigneeId" | "priorityId" | "nextFollowUpDate" | "waitingOn")[] = [
+    "statusId",
+    "assigneeId",
+    "priorityId",
+    "nextFollowUpDate",
+    "waitingOn",
+  ];
+
+  const updatedIds: number[] = [];
+  await db.transaction(async (tx) => {
+    for (const { task: before } of rows) {
+      const patch: Partial<typeof T.$inferInsert> = {};
+      const changes: FieldChange[] = [];
+      for (const field of fieldsToCheck) {
+        const value = parsed[field];
+        if (value === undefined) continue;
+        const prev = (before[field] ?? null) as string | number | null;
+        if (prev === (value ?? null)) continue;
+        (patch as Record<string, unknown>)[field] = value;
+        if (field in refMap) {
+          const labels = refMap[field];
+          changes.push({
+            field: field.replace(/Id$/, ""),
+            from: prev == null ? null : (labels.get(prev as number) ?? { id: prev, label: `#${prev}` }),
+            to: value == null ? null : (labels.get(value as number) ?? { id: value, label: `#${value}` }),
+          });
+        } else {
+          changes.push({ field, from: prev, to: value });
+        }
+      }
+      if (!changes.length) continue;
+      if (patch.statusId !== undefined) patch.completedAt = null;
+      await tx.update(T).set(patch).where(and(eq(T.id, before.id), isNull(T.deletedAt)));
+      await logChange(tx, actor, {
+        entityType: "task",
+        entityId: before.id,
+        projectId: before.projectId,
+        action: "updated",
+        changes,
+      });
+      if (patch.assigneeId != null) {
+        await notifyTaskPeople(tx, actor, before.id, { assigneeId: patch.assigneeId });
+      }
+      updatedIds.push(before.id);
+    }
+  });
+
+  return { updated: updatedIds.length, taskIds: updatedIds };
 }
 
 export async function deleteTask(actor: Actor, ref: string | number) {

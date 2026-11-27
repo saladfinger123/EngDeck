@@ -1,45 +1,49 @@
-# Design System — Vertex
+# Design System — EngDeck
 
 <!-- impeccable:design-schema 1 -->
 
 ## World
 
-**Mineral Specimen Cabinet** (Operate). Cool vitreous grounds; status color lives only inside bordered specimen plates; a cyan→violet ribbon marks the active course. Seed `dd18adc3`, grounded index 4. Light and dark are equal first-class scenes (daylight cabinet / evening matte case).
+**Macro-Calibrated Precision Workbench** (Operate). Pure achromatic neutral surfaces with a calibrated Surface 0–2 ramp and Palette A (Engineering Blue + Agent Teal). Light and dark are equal first-class scenes with zero decorative glows, radial washes, or background grids. Status, priority, and type colors live strictly inside bordered `.specimen-plate` chips.
 
 ## Color
 
-Restrained strategy with a committed shell tint.
+Achromatic neutral surface hierarchy paired with semantic Engineering Blue (human/workspace primary) and Signal Teal (AI Agent / MCP activity).
 
 | Token | Light | Dark | Role |
 |---|---|---|---|
-| `--background` | cool mist cyan-slate | matte mineral near-black | Canvas |
-| `--foreground` | deep slate-ink | soft mineral white | Body |
-| `--primary` | ribbon cyan | brighter cyan | Primary actions |
-| `--course` / violet | ribbon violet | luminous violet | Active course only |
-| `--sidebar` | misted cyan-violet tint | deeper matte with cyan wash | Shell rail |
+| `--background` | `#F7F7F7` (Surface 0) | `#0E0E0E` (Surface 0) | App canvas |
+| `--sidebar` | `#F7F7F7` (Surface 0) | `#0E0E0E` (Surface 0) | Shell rail |
+| `--card` | `#FFFFFF` (Surface 1) | `#141414` (Surface 1) | Main surface, cards, auth panel |
+| `--popover` | `#FFFFFF` (Surface 1) | `#1A1A1A` (Surface 2) | Menus & floating surfaces |
+| `--secondary` / `--muted` | `#F2F2F2` (Surface 2) | `#1A1A1A` (Surface 2) | Recessed controls & containers |
+| `--foreground` | `#111111` | `#F2F2F2` | Body text |
+| `--primary` | `#1D4ED8` (Engineering Blue) | `#3B82F6` (Engineering Blue) | Primary actions & active nav icon |
+| `--agent` | `#0D9488` (Agent Teal) | `#2DD4BF` (Agent Teal) | Agent / MCP attribution (`via Agent` badge, MCP icon) |
+| `--course` | `#1D4ED8` | `#3B82F6` | Active course / selection |
+| `--border` | `rgba(17, 17, 17, 0.09)` | `rgba(255, 255, 255, 0.08)` | Hairline borders |
 | `--specimen-*` / `.specimen-plate` | bordered plates (`@utility specimen-plate` in `src/app/globals.css`) | bordered plates | Status / priority / type color quarantine |
-| Semantic | destructive / warning / success | same jobs | State only |
-
-Atmosphere: soft radial cyan↔violet washes + hairline grid texture on shell and login — never flat single-color voids. Do not use purple as the default primary CTA on white; cyan owns actions, violet owns selection.
+| Semantic | `--destructive` / `--warning` / `--success` | same jobs | State only |
 
 ## Typography
 
-- **UI / headings:** Sora (purposeful geometric; not Inter/Geist/system).
-- **Data / keys:** Source Code Pro for `KEY-N`, digests, monospace data.
-- **CJK fallbacks:** PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC.
-- Scale ratio ~1.125–1.2; fixed rem steps (Operate). Tabular nums on counts and dates.
+- **UI / headings:** Google Sans (`--font-google-sans` via `next/font/google`).
+- **Data / keys:** Source Code Pro (`--font-source-code-pro`) for `KEY-N`, digests, monospace data.
+- **CJK fallbacks:** `PingFang SC`, `Hiragino Sans GB`, `Microsoft YaHei`, `Noto Sans SC`, `Noto Sans CJK SC`, `sans-serif`.
+- Scale ratio ~1.125–1.2; fixed rem steps (Operate). Tabular nums on counts and dates (`.tabular`).
 
 ## Layout & density
 
-- Sidebar + top bar shell (platform standard). Main content `max-w-7xl` with generous section gaps, tight within groups.
-- Cards only when they contain interaction or a coherent work unit; dashboard queue links are flat interactive rows/tiles without nested card chrome.
+- Sidebar + top bar shell (`src/components/app-shell.tsx`). Main workspace (`bg-card` Surface 1) separates cleanly from the sidebar (`bg-sidebar` Surface 0); main content `max-w-7xl` with generous section gaps and tight intra-group spacing.
+- Nav items use `min-h-9` density and clean `bg-sidebar-accent text-sidebar-accent-foreground` active highlighting (no gradient ribbons).
+- **Streamlined login page (`src/app/login/page.tsx`):** Two-column split with no background gradients or accent overlays. Left brand panel presents `Logo`, concise `heroTitle`, 1-line `heroBody`, a compact 3-item horizontal feature strip (`feature1`–`feature3`), and `&copy; EngDeck`. Right Surface 1 auth panel renders `title`, `LoginForm`, and compact `accessNote`.
 - Mobile: sidebar → sheet; denser padding; same token vocabulary.
 
 ## Components
 
 - shadcn/ui primitives restyled via CSS variables.
 - **Specimen plate:** small bordered color chip via the `.specimen-plate` utility in `src/app/globals.css` alongside `--specimen-*` tokens for status/priority/type (color never as left-border callouts).
-- **Ribbon course:** 2px cyan→violet gradient edge on active nav / selected column.
+- **Agent attribution:** `border border-agent/25 bg-agent/10 text-agent` distinguishes AI Agent actions and MCP setup chrome from primary blue human actions.
 - Buttons, inputs, tabs share one radius (`--radius`) and focus ring vocabulary.
 - Empty: teach next action. Loading: skeletons with stagger. Error: problem + recovery.
 
@@ -47,17 +51,21 @@ Atmosphere: soft radial cyan↔violet washes + hairline grid texture on shell an
 
 | Moment | Behavior |
 |---|---|
-| Page enter | `.vx-enter` fade+rise ~220ms ease-out |
-| List stagger | `.vx-stagger > *` delayed opacity/transform |
-| Board card lift | hover/drag: translateY + soft shadow |
-| Theme crossfade | `color`/`background-color`/`border-color` ~200ms on `html` |
+| Tokens | `--vx-ease-arrive` (`cubic-bezier(0.16, 1, 0.3, 1)`), `--vx-ease-depart` (`cubic-bezier(0.4, 0, 1, 1)`), `--vx-duration-feedback` (`150ms`), `--vx-duration-enter` (`220ms`), `--vx-duration-overlay` (`200ms`), `--vx-duration-exit` (`150ms`), `--vx-duration-exit-fast` (`120ms`), `--vx-duration-theme` (`200ms`) |
+| Page enter | `.vx-enter` fade+rise `220ms` `--vx-ease-arrive` |
+| List stagger | `.vx-stagger > *` `200ms` item enter, `24ms` step, capped at item 7 (`144ms`) |
+| ViewTransitions | Anchored shell (`vx-sidebar`, `vx-topbar`), `.vx-vt-fade` content/Suspense swap |
+| Overlays | Asymmetric timing: enter `160ms`/`200ms` `--vx-ease-arrive`, exit `120ms` (popovers/menus/selects/tooltips) or `150ms` (dialogs/sheets) `--vx-ease-depart` |
+| Disclosures | `.vx-details` smooth `block-size`/`opacity` expand via `interpolate-size: allow-keywords` where supported |
+| Drag & drop | `.vx-drag-overlay` lift + `180ms` `--vx-ease-arrive` `dropAnimation` (disabled on reduced motion) |
+| Theme crossfade | Scoped `document.startViewTransition` root crossfade (`html[data-vx-theme-transition]`, `200ms`) |
 
-Respect `prefers-reduced-motion`.
+Respect `prefers-reduced-motion` (including disabling `::view-transition-*` animations).
 
 ## Brand assets
 
-Official ribbon-V mark: `LogoMark` (`src/components/logo-mark.tsx`) renders `/icon-192.png`, while theme-variant SVG/PNG and favicon icon assets (`vertex-icon-light.svg`/`.png`, `vertex-icon-dark.svg`/`.png`, `vertex-favicon-v2.ico`, `icon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) live in `public/`. Product name always **Vertex**.
+Official **Stacked Deck** SVG Mark: `LogoMark` (`src/components/logo-mark.tsx`) renders an inline `28x28` SVG (`rx="6"`) composed of three stacked bars in `var(--primary)` with a Signal Teal Agent node (`var(--agent)`) on the middle row. Static theme-variant SVG and raster icon assets (`public/icon.svg`, `public/engdeck-icon-light.svg`, `public/engdeck-icon-dark.svg`, `public/icon-32.png`, `public/icon-192.png`, `public/icon-512.png`, `public/apple-touch-icon.png`, `public/favicon.ico`) live in `public/`. Product name always **EngDeck**.
 
 ## Anti-references
 
-Incumbent Geist + generic purple-primary shadcn skin; metric-card dashboard templates; purple-on-white SaaS cliché; flat single-color voids; card-for-everything layouts.
+Cyan-violet ambient glows, gradient ribbons, or decorative background grids; generic purple-on-white SaaS templates; metric-card dashboard clutter; card-for-everything layouts.
