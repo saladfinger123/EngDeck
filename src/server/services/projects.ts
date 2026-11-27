@@ -3,6 +3,7 @@ import { cache } from "react";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { intersectAllowedProjects, isProjectAllowedByScope } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
 import { logChange, userSummaryColumns, type DbOrTx, type UserSummary } from "./common";
@@ -19,20 +20,25 @@ export async function memberRole(projectId: number, userId: number, tx: DbOrTx =
 
 /** Project ids the actor can see; `null` means unrestricted (admin). */
 export const visibleProjectIds = cache(async function visibleProjectIds(actor: Actor): Promise<number[] | null> {
-  if (isAdmin(actor)) return null;
-  const rows = await db
-    .select({ id: schema.projectMembers.projectId })
-    .from(schema.projectMembers)
-    .where(eq(schema.projectMembers.userId, actor.user.id));
-  return rows.map((r) => r.id);
+  let userProjectIds: number[] | null = null;
+  if (!isAdmin(actor)) {
+    const rows = await db
+      .select({ id: schema.projectMembers.projectId })
+      .from(schema.projectMembers)
+      .where(eq(schema.projectMembers.userId, actor.user.id));
+    userProjectIds = rows.map((r) => r.id);
+  }
+  return intersectAllowedProjects(userProjectIds, actor.apiKeyScope);
 });
 
 export async function assertCanView(actor: Actor, projectId: number) {
+  if (!isProjectAllowedByScope(projectId, actor.apiKeyScope)) throw notFound("Project");
   if (isAdmin(actor)) return;
   if (!(await memberRole(projectId, actor.user.id))) throw notFound("Project");
 }
 
 export async function assertCanEditContent(actor: Actor, projectId: number) {
+  if (!isProjectAllowedByScope(projectId, actor.apiKeyScope)) throw notFound("Project");
   if (isAdmin(actor)) return;
   const role = await memberRole(projectId, actor.user.id);
   if (!role) throw notFound("Project");
@@ -40,6 +46,7 @@ export async function assertCanEditContent(actor: Actor, projectId: number) {
 }
 
 export async function assertCanManage(actor: Actor, projectId: number) {
+  if (!isProjectAllowedByScope(projectId, actor.apiKeyScope)) throw notFound("Project");
   if (isAdmin(actor)) return;
   const role = await memberRole(projectId, actor.user.id);
   if (!role) throw notFound("Project");

@@ -5,4 +5,6 @@ export async function register() {
   await bootstrap();
   const { startWebhookWorker } = await import("./server/webhooks/dispatch");
   startWebhookWorker();
+  const { startDailyDigestWorker } = await import("./server/webhooks/daily-digest");
+  startDailyDigestWorker();
 }
