@@ -61,7 +61,12 @@
     "navigation": "主导航",
     "collapseSidebar": "收起侧边栏",
     "expandSidebar": "展开侧边栏",
-    "guide": "使用说明"
+    "guide": "使用说明",
+    "showMoreProjects": "展开其余 {count} 个",
+    "showLessProjects": "收起部分项目",
+    "toggleProjects": "折叠或展开项目列表",
+    "toggleAdmin": "折叠或展开系统管理",
+    "customizeProject": "自定义项目图标与颜色"
   },
   "topbar": {
     "search": "搜索任务、项目和文档…",
@@ -94,14 +99,19 @@
     "required": "请输入用户名和密码",
     "showPassword": "显示密码",
     "hidePassword": "隐藏密码",
-    "accessNote": "仅供授权成员使用。",
-    "heroTitle": "工程交付与人机协同。",
+    "accessNote": "仅供授权成员使用 · 如需开通或重置请联系管理员",
+    "heroTitle": "工程交付与人机协同",
     "heroBody": "自托管项目管理、知识库与 MCP 工作台。",
     "feature1": "确认与跟进闭环",
     "feature2": "知识库双向互链",
     "feature3": "原生 MCP 留痕",
-    "pauseMotion": "暂停背景动效",
-    "playMotion": "开启背景动效"
+    "pauseMotion": "暂停动效",
+    "playMotion": "开启动效",
+    "usernamePlaceholder": "输入账号或邮箱",
+    "usernameRequired": "请输入用户名",
+    "passwordRequired": "请输入密码",
+    "capsLockOn": "已开启大写锁定（Caps Lock）",
+    "skipToSignIn": "跳至登录表单"
   },
   "dashboard": {
     "greetingMorning": "早上好，{name}",
@@ -555,7 +565,8 @@
       "endDate": "结束日期",
       "members": "初始成员",
       "created": "项目 {key} 已创建",
-      "editTitle": "项目设置"
+      "editTitle": "项目设置",
+      "appearance": "图标与颜色"
     },
     "overview": {
       "progress": "进度",
@@ -623,6 +634,34 @@
         "aiPolicy": "AI 策略",
         "linkedTasks": "关联任务数",
         "updatedAt": "更新时间"
+      }
+    },
+    "appearance": {
+      "color": "颜色",
+      "icon": "图标",
+      "defaultMonogram": "默认缩写",
+      "saved": "项目外观已更新",
+      "icons": {
+        "briefcase": "投标与商务",
+        "file-diff": "变更管理",
+        "wind": "暖通空调",
+        "flame": "能源与火炬",
+        "factory": "厂区与装置",
+        "wrench": "工程施工",
+        "zap": "电气动力",
+        "gauge": "仪表控制",
+        "hard-hat": "安全与现场",
+        "package": "采购包",
+        "truck": "物流与发运",
+        "building-2": "土建结构",
+        "compass": "规划与设计",
+        "layers": "多专业协同",
+        "shield-check": "质量与合规",
+        "cpu": "自动化与软件",
+        "globe": "海外与跨区",
+        "folder-kanban": "项目看板",
+        "milestone": "里程碑交付",
+        "clipboard-check": "验收与审查"
       }
     }
   },
@@ -891,15 +930,74 @@
     "resetPassword": "重置密码",
     "resetTitle": "重置 {name} 的密码",
     "newPassword": "新密码",
-    "resetDone": "密码已重置，该用户已在所有设备上退出登录。"
+    "resetDone": "密码已重置，该用户已在所有设备上退出登录。",
+    "generatePassword": "随机生成",
+    "showPassword": "显示密码",
+    "hidePassword": "隐藏密码",
+    "createAnother": "继续新建",
+    "done": "完成",
+    "invite": {
+      "action": "一键邀请",
+      "dialogTitle": "邀请 {name}",
+      "createdTitle": "账号已创建 · 一键邀请",
+      "createdDesc": "已为 {name}（@{username}）开通账号，可直接复制下方登录信息发送给对方。",
+      "resetReadyTitle": "密码已重置 · 复制登录信息",
+      "copyButton": "一键复制邀请信息",
+      "copyLinkOnly": "仅复制登录链接与账号",
+      "copiedButton": "已复制到剪贴板",
+      "copiedToast": "邀请信息已复制到剪贴板",
+      "resetAndCopiedToast": "已重置临时密码并复制邀请信息",
+      "copyFailed": "自动复制失败，请手动选中上方文本复制",
+      "noPlaintextHint": "系统不保存历史明文密码。你可以仅复制登录链接与账号，或一键重置临时密码并复制完整邀请。",
+      "activeSessionWarning": "该用户曾登录过系统，重置临时密码会使其当前登录立即失效。",
+      "resetAndCopy": "重置临时密码并复制邀请"
+    },
+    "delete": {
+      "action": "永久删除",
+      "dialogTitle": "永久删除用户 {name}？",
+      "warning": "该操作不可撤销，账号 @{username} 将被永久移除并释放该用户名。",
+      "loadingImpact": "正在检查关联业务记录…",
+      "impactLoadError": "无法加载关联影响摘要，请关闭后重试。",
+      "cleanAccount": "该已停用账号无关联任务、文档、工时、周报或部门负责人绑定，可直接删除。",
+      "cascadeTitle": "以下个人记录将被永久清除（不可恢复）：",
+      "preserveTitle": "以下业务记录将保留，但其关联人员将被置空：",
+      "itemWorkLogs": "工时记录：{count} 条",
+      "itemWeeklyReports": "周报：{count} 篇",
+      "itemTasks": "任务（负责人 / 确认人 / 创建人）：{count} 项",
+      "itemDocs": "知识库文档（作者 / 更新人）：{count} 篇",
+      "itemLedDepartments": "负责的部门：{count} 个",
+      "confirmLabel": "请输入用户名 {username} 以确认永久删除",
+      "confirmPlaceholder": "输入用户名 {username}",
+      "confirm": "确认永久删除",
+      "deleting": "删除中…",
+      "done": "已永久删除用户 {name}"
+    }
   },
   "departments": {
     "title": "专业与部门管理",
-    "subtitle": "管理工程专业空间与组织部门树，带专业标识的空间将在知识库中作为工程专业空间开放协作。",
+    "subtitle": "管理组织部门树、知识库空间开关与工程专业标识字典；启用专业或部门空间后将在知识库侧边栏展示。",
+    "tabs": {
+      "departments": "组织部门与空间",
+      "disciplines": "工程专业标识"
+    },
+    "searchPlaceholder": "搜索部门名称、专业标识或描述…",
+    "filter": {
+      "all": "全部类型",
+      "discipline": "专业空间",
+      "general": "普通行政部门"
+    },
     "new": "新建部门",
     "empty": "还没有部门。",
+    "emptySearch": "没有匹配的部门或专业空间。",
     "members": "{count, plural, =0 {暂无成员} other {# 名成员}}",
+    "docsCount": "{count, plural, =0 {0 篇文档} other {# 篇文档}}",
     "addChild": "添加子部门",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "docSpaceBadge": "知识库空间",
+    "deptDocSpaceBadge": "部门知识库",
+    "inactiveBadge": "已停用",
+    "leaderInactive": "已停用",
     "form": {
       "createTitle": "创建部门",
       "editTitle": "编辑部门",
@@ -912,12 +1010,45 @@
       "created": "部门已创建",
       "updated": "部门已更新",
       "disciplineCode": "工程专业标识",
-      "noDiscipline": "普通行政部门（非专业空间）"
+      "noDiscipline": "普通行政部门（非专业空间）",
+      "hasDocSpace": "在知识库中开放部门空间",
+      "hasDocSpaceHint": "绑定工程专业时默认开放全员协作；普通部门开启后仅本部门成员与管理员可写、全员可读。",
+      "duplicateDisciplineHint": "提示：已有部门绑定该专业标识（{names}），仍可保存用于多团队分室。"
     },
-    "deleteConfirm": "删除 {name}？其成员将被移出该部门。",
+    "deleteTitle": "删除「{name}」？",
+    "deleteConfirm": "删除「{name}」？其现有成员将被移出该部门。",
+    "deleteBlockedDocs": "该部门下仍有 {count} 篇知识库文档，无法直接删除；请先迁移或删除文档后再试。",
     "deleted": "部门已删除",
     "initDisciplines": "初始化工程专业空间",
-    "initDisciplinesDone": "专业空间初始化完成：新建 {created} 个，已有 {skipped} 个"
+    "initDisciplinesDone": "专业空间初始化完成：新建 {created} 个，已有 {skipped} 个",
+    "disciplinesTab": {
+      "hint": "自定义企业工程专业字典。编码创建后锁定；停用的专业不再出现在新建选项中，历史文档仍保留原名称展示。",
+      "new": "新建专业标识",
+      "empty": "暂无专业标识。",
+      "builtIn": "内置",
+      "usage": "{deptCount} 个部门 · {docCount} 篇文档",
+      "toggleActive": "切换 {name} 启用状态",
+      "enabledToast": "专业标识已启用",
+      "disabledToast": "专业标识已停用",
+      "created": "专业标识已创建",
+      "updated": "专业标识已更新",
+      "deleted": "专业标识已删除",
+      "deleteTitle": "删除专业标识「{name}」？",
+      "deleteConfirm": "确认删除专业标识（{code}）？删除后不可恢复。",
+      "deleteBlockedHint": "已被部门或文档引用，请先停用或清理引用",
+      "createTitle": "新建工程专业标识",
+      "editTitle": "编辑工程专业标识",
+      "form": {
+        "name": "中文名称",
+        "nameEn": "英文名称",
+        "code": "专业编码",
+        "codeHint": "仅限小写字母、数字和下划线且以字母开头；留空将按名称自动生成，创建后不可修改。",
+        "codeReadOnlyHint": "专业编码已锁定，不可修改；修改中英文名称会全站同步更新。",
+        "codeInvalid": "编码必须以小写字母开头，只能包含小写字母、数字和下划线（最多 32 位）。",
+        "description": "专业说明",
+        "isActive": "启用该专业标识"
+      }
+    }
   },
   "settings": {
     "title": "个人设置",
@@ -1055,7 +1186,11 @@
       "titlePlaceholder": "例如：发布检查清单",
       "created": "页面已创建",
       "noSpace": "你没有在任何空间创建页面的权限。",
-      "template": "工程文档模板"
+      "template": "工程文档模板",
+      "templateGroupCore": "工程常用模板",
+      "templateGroupWiki": "Wiki 索引与巡检治理",
+      "moreMeta": "展开文控字段",
+      "hideMeta": "收起文控字段"
     },
     "notFoundTitle": "页面不存在",
     "notFoundBody": "页面可能已被删除，或你没有访问权限。",
@@ -1090,7 +1225,8 @@
         "sourceParty": "来源方",
         "effectiveDate": "生效日期",
         "pinnedForAi": "AI 背景置顶",
-        "aiPolicy": "AI 写入策略"
+        "aiPolicy": "AI 写入策略",
+        "parent": "所属父页面 / 目录"
       },
       "docType": {
         "brief": "项目背景卡",
@@ -1183,7 +1319,7 @@
     "lint": {
       "button": "健康检查",
       "title": "知识库健康检查与自定义巡检",
-      "description": "零成本检查当前项目的文档结构问题；也可以自定义关注项，复制指令交给你的 AI 助手按规则巡检。",
+      "description": "零成本检查选定项目空间的文档结构问题（不含公共空间与专业空间）；也可复制指令交给 AI 助手按规则巡检。",
       "projectLabel": "检查项目",
       "selectProject": "选择项目…",
       "loading": "正在检查项目文档结构…",
@@ -1228,7 +1364,31 @@
       "customNotePlaceholder": "例如：重点核对 HIPS 变更或 VDR-03 采购包",
       "promptPreview": "生成的巡检指令（可复制发给你的 AI 助手）",
       "copyPrompt": "一键复制巡检指令",
-      "copied": "已复制巡检指令，可直接粘贴给你的 AI 助手执行"
+      "copied": "已复制巡检指令，可直接粘贴给你的 AI 助手执行",
+      "ruleDetails": {
+        "pinnedOverflowCount": "当前项目「AI 背景置顶」共 {count} 篇，已超过建议上限 {max} 篇。",
+        "pinnedOverflowLength": "置顶文档正文共 {length} 字，已超过建议上限 {max} 字。",
+        "duplicateDocNo": "文号「{docNo}」同时存在 {count} 篇生效文档，请核对并标记旧版为已替代。",
+        "supersededRef": "正文中仍引用了已作废文档 #{targetId}（{targetTitle}）。",
+        "supersededRefDeleted": "正文中引用了已删除文档 #{targetId}。",
+        "staleDraft": "草稿已 {days} 天未更新复核（超过 {maxDays} 天阈值）。",
+        "missingMeta": "已生效文档尚未填写「文控类别」。",
+        "orphanDoc": "当前无子页面、无关联任务，也暂无其他文档引用此页。"
+      }
+    },
+    "filterTree": "筛选目录…",
+    "clearFilter": "清除筛选",
+    "noMatchingDocs": "未找到匹配页面",
+    "archivedBadge": "已归档",
+    "openProjectRegister": "打开项目文档台账",
+    "deleteBodyWithSubpages": "该页面及其下属 {count} 篇子页面都会从知识库树中移除，确定要删除吗？",
+    "filters": {
+      "project": "项目",
+      "allProjects": "全部项目",
+      "docType": "文档类别",
+      "allDocTypes": "全部类别",
+      "includeSuperseded": "包含已作废",
+      "clear": "清空筛选"
     }
   },
   "handoffs": {
@@ -1576,7 +1736,8 @@
       "password_short": "密码少于 6 位",
       "email_invalid": "邮箱格式不正确",
       "department_unknown": "部门不存在",
-      "role_unknown": "角色无法识别"
+      "role_unknown": "角色无法识别",
+      "department_ambiguous": "部门名称不唯一，请填写完整路径（如 上级/下级）"
     },
     "fileErrors": {
       "invalid_file": "无法读取该文件，请上传 .xlsx 工作簿（可以从模板开始）。",
@@ -1641,7 +1802,8 @@
       "adminUsers": "用户管理",
       "adminTaskConfig": "任务配置",
       "adminWebhooks": "Webhook 设置",
-      "draftDocs": "查看待确认草稿"
+      "draftDocs": "查看待确认草稿",
+      "adminDepartments": "专业与部门"
     },
     "sections": {
       "quickStart": {
@@ -1796,7 +1958,7 @@
             "title": "管理员极简速查",
             "what": "统一维护团队账号、专业部门、项目自定义栏目和每日自动推送。",
             "where": "左侧「系统管理」分组 → 分别进入「用户管理」「专业与部门」「任务配置」「Webhook」。",
-            "tip": "工程台账需要新增文件号、版次、CO 编号或金额栏时，在「任务配置」按项目添加自定义字段即可。"
+            "tip": "在「专业与部门」的「工程专业标识」页签可增改停用专业编码，并按需为普通行政部门单独开启知识库空间；工程台账字段可在「任务配置」按项目添加。"
           }
         }
       }

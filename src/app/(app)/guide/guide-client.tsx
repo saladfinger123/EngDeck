@@ -113,6 +113,7 @@ const SECTIONS: GuideSectionSpec[] = [
     links: [
       { href: "/api-keys", labelKey: "apiKeys" },
       { href: "/admin/users", labelKey: "adminUsers", adminOnly: true },
+      { href: "/admin/departments", labelKey: "adminDepartments", adminOnly: true },
       { href: "/admin/task-config", labelKey: "adminTaskConfig", adminOnly: true },
       { href: "/admin/webhooks", labelKey: "adminWebhooks", adminOnly: true },
     ],

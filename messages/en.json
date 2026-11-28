@@ -61,7 +61,12 @@
     "navigation": "Main navigation",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
-    "guide": "Guide"
+    "guide": "Guide",
+    "showMoreProjects": "Show {count} more",
+    "showLessProjects": "Show fewer",
+    "toggleProjects": "Toggle projects list",
+    "toggleAdmin": "Toggle administration",
+    "customizeProject": "Customize project icon & color"
   },
   "topbar": {
     "search": "Search tasks, projects and docs…",
@@ -94,14 +99,19 @@
     "required": "Enter your username and password",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
-    "accessNote": "Authorized team members only.",
-    "heroTitle": "Engineering handoffs, human and agent.",
+    "accessNote": "Authorized members only · Contact your admin for access or reset",
+    "heroTitle": "Engineering handoffs, human and agent",
     "heroBody": "Self-hosted projects, docs, and MCP.",
     "feature1": "Confirmation & follow-ups",
     "feature2": "Linked knowledge base",
     "feature3": "Audited native MCP",
-    "pauseMotion": "Pause background motion",
-    "playMotion": "Play background motion"
+    "pauseMotion": "Pause motion",
+    "playMotion": "Play motion",
+    "usernamePlaceholder": "Username or email",
+    "usernameRequired": "Enter your username",
+    "passwordRequired": "Enter your password",
+    "capsLockOn": "Caps Lock is on",
+    "skipToSignIn": "Skip to sign in"
   },
   "dashboard": {
     "greetingMorning": "Good morning, {name}",
@@ -555,7 +565,8 @@
       "endDate": "End date",
       "members": "Initial members",
       "created": "Project {key} created",
-      "editTitle": "Project settings"
+      "editTitle": "Project settings",
+      "appearance": "Icon & color"
     },
     "overview": {
       "progress": "Progress",
@@ -623,6 +634,34 @@
         "aiPolicy": "AI policy",
         "linkedTasks": "Tasks",
         "updatedAt": "Updated"
+      }
+    },
+    "appearance": {
+      "color": "Color",
+      "icon": "Icon",
+      "defaultMonogram": "Default monogram",
+      "saved": "Project appearance updated",
+      "icons": {
+        "briefcase": "Bid & commercial",
+        "file-diff": "Change orders",
+        "wind": "HVAC",
+        "flame": "Energy & flare",
+        "factory": "Plant & facility",
+        "wrench": "Engineering",
+        "zap": "Electrical",
+        "gauge": "Instrumentation",
+        "hard-hat": "Site & safety",
+        "package": "Procurement",
+        "truck": "Logistics",
+        "building-2": "Civil & structural",
+        "compass": "Design & planning",
+        "layers": "Multi-discipline",
+        "shield-check": "QA & compliance",
+        "cpu": "Systems & software",
+        "globe": "Global & regional",
+        "folder-kanban": "Project board",
+        "milestone": "Milestones",
+        "clipboard-check": "Review & sign-off"
       }
     }
   },
@@ -891,15 +930,74 @@
     "resetPassword": "Reset password",
     "resetTitle": "Reset password for {name}",
     "newPassword": "New password",
-    "resetDone": "Password reset. The user has been signed out everywhere."
+    "resetDone": "Password reset. The user has been signed out everywhere.",
+    "generatePassword": "Generate",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "createAnother": "Create another",
+    "done": "Done",
+    "invite": {
+      "action": "Invite",
+      "dialogTitle": "Invite {name}",
+      "createdTitle": "Account created · Ready to invite",
+      "createdDesc": "Account created for {name} (@{username}). Copy the invitation below to share sign-in details.",
+      "resetReadyTitle": "Password reset · Copy credentials",
+      "copyButton": "Copy invitation",
+      "copyLinkOnly": "Copy sign-in link & username",
+      "copiedButton": "Copied to clipboard",
+      "copiedToast": "Invitation copied to clipboard",
+      "resetAndCopiedToast": "Temporary password reset & invitation copied",
+      "copyFailed": "Copy failed. Please select and copy the text above.",
+      "noPlaintextHint": "Existing passwords are stored hashed and cannot be read. Copy the sign-in link & username, or reset a temporary password and copy the full invitation.",
+      "activeSessionWarning": "This user has signed in previously; resetting a temporary password will sign them out everywhere.",
+      "resetAndCopy": "Reset temp password & copy invite"
+    },
+    "delete": {
+      "action": "Delete permanently",
+      "dialogTitle": "Permanently delete {name}?",
+      "warning": "This action cannot be undone. Account @{username} will be permanently removed and the username will be released.",
+      "loadingImpact": "Checking associated records…",
+      "impactLoadError": "Could not load impact summary. Close this dialog and try again.",
+      "cleanAccount": "This deactivated account has no associated tasks, docs, work logs, weekly reports, or led departments and can be deleted directly.",
+      "cascadeTitle": "These personal records will be permanently deleted:",
+      "preserveTitle": "These records will remain intact, with their user reference cleared:",
+      "itemWorkLogs": "Work logs: {count}",
+      "itemWeeklyReports": "Weekly reports: {count}",
+      "itemTasks": "Tasks (assignee / reviewer / creator): {count}",
+      "itemDocs": "Docs (author / updater): {count}",
+      "itemLedDepartments": "Led departments: {count}",
+      "confirmLabel": "Type username {username} to confirm permanent deletion",
+      "confirmPlaceholder": "Type {username}",
+      "confirm": "Delete permanently",
+      "deleting": "Deleting…",
+      "done": "Permanently deleted user {name}"
+    }
   },
   "departments": {
     "title": "Disciplines & departments",
-    "subtitle": "Manage engineering discipline spaces and organizational departments. Spaces with a discipline code appear in the Knowledge Base for cross-team engineering collaboration.",
+    "subtitle": "Manage the department tree, Knowledge Base space visibility, and custom engineering discipline dictionary.",
+    "tabs": {
+      "departments": "Departments & spaces",
+      "disciplines": "Engineering disciplines"
+    },
+    "searchPlaceholder": "Search departments, discipline codes, or descriptions…",
+    "filter": {
+      "all": "All types",
+      "discipline": "Discipline spaces",
+      "general": "General departments"
+    },
     "new": "New department",
     "empty": "No departments yet.",
+    "emptySearch": "No matching departments or spaces.",
     "members": "{count, plural, =0 {No members} one {# member} other {# members}}",
+    "docsCount": "{count, plural, =0 {0 docs} one {# doc} other {# docs}}",
     "addChild": "Add sub-department",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "docSpaceBadge": "KB space",
+    "deptDocSpaceBadge": "Dept KB",
+    "inactiveBadge": "Inactive",
+    "leaderInactive": "Inactive",
     "form": {
       "createTitle": "Create department",
       "editTitle": "Edit department",
@@ -912,12 +1010,45 @@
       "created": "Department created",
       "updated": "Department updated",
       "disciplineCode": "Engineering discipline",
-      "noDiscipline": "General department (non-discipline)"
+      "noDiscipline": "General department (non-discipline)",
+      "hasDocSpace": "Enable Knowledge Base space",
+      "hasDocSpaceHint": "Discipline spaces allow all active users to collaborate; general department spaces are writable by members & admins.",
+      "duplicateDisciplineHint": "Note: {names} already use this discipline code. You can still save for multi-team splits."
     },
-    "deleteConfirm": "Delete {name}? Members will be moved out of this department.",
+    "deleteTitle": "Delete {name}?",
+    "deleteConfirm": "Delete {name}? Current members will be unassigned from this department.",
+    "deleteBlockedDocs": "This department still contains {count} Knowledge Base document(s). Move or delete them before deleting.",
     "deleted": "Department deleted",
     "initDisciplines": "Init engineering disciplines",
-    "initDisciplinesDone": "Discipline spaces initialized: {created} created, {skipped} already existed"
+    "initDisciplinesDone": "Discipline spaces initialized: {created} created, {skipped} already existed",
+    "disciplinesTab": {
+      "hint": "Manage engineering discipline codes. Codes are immutable after creation; deactivating hides them from new forms while preserving historical documents.",
+      "new": "New discipline",
+      "empty": "No disciplines configured.",
+      "builtIn": "Built-in",
+      "usage": "{deptCount} dept(s) · {docCount} doc(s)",
+      "toggleActive": "Toggle {name} active status",
+      "enabledToast": "Discipline enabled",
+      "disabledToast": "Discipline deactivated",
+      "created": "Discipline created",
+      "updated": "Discipline updated",
+      "deleted": "Discipline deleted",
+      "deleteTitle": "Delete discipline {name}?",
+      "deleteConfirm": "Delete discipline ({code})? This cannot be undone.",
+      "deleteBlockedHint": "Referenced by departments or documents; deactivate or unlink first",
+      "createTitle": "Create engineering discipline",
+      "editTitle": "Edit engineering discipline",
+      "form": {
+        "name": "Name",
+        "nameEn": "English name",
+        "code": "Discipline code",
+        "codeHint": "Lowercase letters, digits, and underscores starting with a letter; leave empty to auto-generate. Immutable once created.",
+        "codeReadOnlyHint": "Discipline code is locked after creation; updating names syncs across the workspace.",
+        "codeInvalid": "Must start with a lowercase letter and use only lowercase letters, digits, or underscores (max 32 chars).",
+        "description": "Description",
+        "isActive": "Active"
+      }
+    }
   },
   "settings": {
     "title": "Settings",
@@ -1055,7 +1186,11 @@
       "titlePlaceholder": "e.g. Release checklist",
       "created": "Page created",
       "noSpace": "You don't have permission to create pages in any space.",
-      "template": "Engineering template"
+      "template": "Engineering template",
+      "templateGroupCore": "Engineering templates",
+      "templateGroupWiki": "Wiki index & lint governance",
+      "moreMeta": "Show doc control fields",
+      "hideMeta": "Hide doc control fields"
     },
     "notFoundTitle": "Page not found",
     "notFoundBody": "It may have been deleted, or you may not have access to it.",
@@ -1090,7 +1225,8 @@
         "sourceParty": "Source party",
         "effectiveDate": "Effective date",
         "pinnedForAi": "Pin for AI context",
-        "aiPolicy": "AI write policy"
+        "aiPolicy": "AI write policy",
+        "parent": "Parent folder / page"
       },
       "docType": {
         "brief": "Project brief",
@@ -1183,7 +1319,7 @@
     "lint": {
       "button": "Health Check",
       "title": "Knowledge Base Health Check & Custom AI Lint",
-      "description": "Instantly detect structural issues in this project at zero AI cost, or build a safe semantic lint prompt for your AI assistant.",
+      "description": "Detect structural issues across project spaces at zero AI cost (org & discipline spaces excluded), or build a safe semantic lint instruction.",
       "projectLabel": "Project",
       "selectProject": "Select project…",
       "loading": "Checking project documents…",
@@ -1228,7 +1364,31 @@
       "customNotePlaceholder": "e.g. Focus on HIPS scope changes or VDR-03 package",
       "promptPreview": "Generated lint instruction (copy & paste to your AI assistant)",
       "copyPrompt": "Copy Lint Instruction",
-      "copied": "Copied lint instruction — paste it to your AI assistant"
+      "copied": "Copied lint instruction — paste it to your AI assistant",
+      "ruleDetails": {
+        "pinnedOverflowCount": "Project has {count} AI-pinned active docs (recommended max: {max}).",
+        "pinnedOverflowLength": "AI-pinned doc body is {length} chars (recommended max: {max}).",
+        "duplicateDocNo": "Doc No. \"{docNo}\" is shared across {count} effective documents.",
+        "supersededRef": "Still links to superseded doc #{targetId} ({targetTitle}).",
+        "supersededRefDeleted": "Links to deleted doc #{targetId}.",
+        "staleDraft": "Draft untouched for {days} days (threshold: {maxDays} days).",
+        "missingMeta": "Effective document is missing a doc category.",
+        "orphanDoc": "No subpages, linked tasks, or incoming document backlinks yet."
+      }
+    },
+    "filterTree": "Filter tree…",
+    "clearFilter": "Clear filter",
+    "noMatchingDocs": "No matching pages",
+    "archivedBadge": "Archived",
+    "openProjectRegister": "Open project doc register",
+    "deleteBodyWithSubpages": "This will delete the page and all {count} subpage(s) beneath it from the knowledge base.",
+    "filters": {
+      "project": "Project",
+      "allProjects": "All projects",
+      "docType": "Category",
+      "allDocTypes": "All categories",
+      "includeSuperseded": "Include superseded",
+      "clear": "Reset"
     }
   },
   "handoffs": {
@@ -1576,7 +1736,8 @@
       "password_short": "Password is shorter than 6 characters",
       "email_invalid": "Invalid email",
       "department_unknown": "Unknown department",
-      "role_unknown": "Unknown role"
+      "role_unknown": "Unknown role",
+      "department_ambiguous": "Duplicate department name; use the full path (e.g. Parent/Child)"
     },
     "fileErrors": {
       "invalid_file": "This file can't be read. Upload an .xlsx workbook (you can start from the template).",
@@ -1641,7 +1802,8 @@
       "adminUsers": "Users",
       "adminTaskConfig": "Task Config",
       "adminWebhooks": "Webhooks",
-      "draftDocs": "View Drafts"
+      "draftDocs": "View Drafts",
+      "adminDepartments": "Disciplines & depts"
     },
     "sections": {
       "quickStart": {
@@ -1796,7 +1958,7 @@
             "title": "Administrator Quick Reference",
             "what": "Centralize user onboarding, departments/disciplines, project custom columns, and daily digest schedules.",
             "where": "Left sidebar 'Administration' -> Users, Disciplines & depts, Task configuration, and Webhooks.",
-            "tip": "Need columns like Doc No., Rev, CO#, or Amount? Add per-project Custom Fields under Task configuration."
+            "tip": "Use the Engineering disciplines tab in Disciplines & depts to add or deactivate discipline codes and toggle department KB spaces; add per-project fields in Task configuration."
           }
         }
       }
