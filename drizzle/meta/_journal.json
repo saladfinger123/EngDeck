@@ -29,6 +29,20 @@
       "when": 1795771600000,
       "tag": "0003_api_key_scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795824000000,
+      "tag": "0004_engineering_kb",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795900000000,
+      "tag": "0005_doc_links",
+      "breakpoints": true
     }
   ]
 }

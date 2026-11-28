@@ -1,7 +1,7 @@
 import "server-only";
-import { markdownToTiptap, sanitizeLinkHref } from "@/lib/markdown";
+import { markdownToTiptap, sanitizeLinkHref, tiptapText, tiptapToMarkdown } from "@/lib/markdown";
 
-export { markdownToTiptap, sanitizeLinkHref };
+export { markdownToTiptap, sanitizeLinkHref, tiptapText, tiptapToMarkdown };
 
 type Mark = { type: string; attrs?: Record<string, unknown> };
 type Node = {
@@ -11,24 +11,6 @@ type Node = {
   attrs?: Record<string, unknown>;
   marks?: Mark[];
 };
-
-const BLOCKS = new Set(["paragraph", "heading", "listItem", "taskItem", "blockquote", "codeBlock", "horizontalRule"]);
-
-/** Plain text of a Tiptap JSON document, used for search and previews. */
-export function tiptapText(doc: unknown): string {
-  const out: string[] = [];
-  const walk = (n: Node) => {
-    if (n.type === "text" && n.text) out.push(n.text);
-    if (n.type === "hardBreak") out.push("\n");
-    n.content?.forEach(walk);
-    if (n.type && BLOCKS.has(n.type)) out.push("\n");
-  };
-  if (doc && typeof doc === "object") walk(doc as Node);
-  return out
-    .join("")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 /** Plain text of stored rich-text HTML (or legacy plain text). */
 export function htmlText(html: string | null | undefined): string {
@@ -50,96 +32,6 @@ export function htmlText(html: string | null | undefined): string {
 export function excerpt(text: string | null | undefined, max = 160) {
   const v = (text ?? "").replace(/\s+/g, " ").trim();
   return v.length > max ? `${v.slice(0, max)}…` : v;
-}
-
-function marksToMd(text: string, marks?: Mark[]): string {
-  let out = text.replace(/([\\`*_[\]()])/g, "\\$1");
-  if (!marks?.length) return out;
-  const types = new Set(marks.map((m) => m.type));
-  if (types.has("code")) out = `\`${text}\``;
-  if (types.has("bold")) out = `**${out}**`;
-  if (types.has("italic")) out = `*${out}*`;
-  const link = marks.find((m) => m.type === "link");
-  if (link?.attrs?.href) out = `[${out}](${String(link.attrs.href)})`;
-  return out;
-}
-
-function inlineToMd(nodes: Node[] | undefined): string {
-  if (!nodes?.length) return "";
-  return nodes
-    .map((n) => {
-      if (n.type === "hardBreak") return "\n";
-      if (n.type === "text") return marksToMd(n.text ?? "", n.marks);
-      if (n.content) return inlineToMd(n.content);
-      return "";
-    })
-    .join("");
-}
-
-/** TipTap JSON → Markdown for agent-friendly round-trips. */
-export function tiptapToMarkdown(doc: unknown): string {
-  if (!doc || typeof doc !== "object") return "";
-  const root = doc as Node;
-  const blocks = root.content ?? [];
-  const out: string[] = [];
-
-  const renderBlock = (n: Node, indent = ""): string => {
-    switch (n.type) {
-      case "heading": {
-        const level = Math.min(3, Math.max(1, Number(n.attrs?.level ?? 1)));
-        return `${"#".repeat(level)} ${inlineToMd(n.content)}`;
-      }
-      case "paragraph":
-        return inlineToMd(n.content);
-      case "blockquote":
-        return (n.content ?? []).map((c) => `> ${renderBlock(c)}`).join("\n");
-      case "codeBlock": {
-        const lang = n.attrs?.language ? String(n.attrs.language) : "";
-        const code = (n.content ?? []).map((c) => c.text ?? "").join("");
-        return `\`\`\`${lang}\n${code}\n\`\`\``;
-      }
-      case "horizontalRule":
-        return "---";
-      case "bulletList":
-        return (n.content ?? [])
-          .map((item) => {
-            const body = (item.content ?? []).map((c) => renderBlock(c)).join("\n");
-            const [first, ...rest] = body.split("\n");
-            return [`${indent}- ${first}`, ...rest.map((l) => `${indent}  ${l}`)].join("\n");
-          })
-          .join("\n");
-      case "orderedList":
-        return (n.content ?? [])
-          .map((item, i) => {
-            const body = (item.content ?? []).map((c) => renderBlock(c)).join("\n");
-            const [first, ...rest] = body.split("\n");
-            return [`${indent}${i + 1}. ${first}`, ...rest.map((l) => `${indent}   ${l}`)].join("\n");
-          })
-          .join("\n");
-      case "taskList":
-        return (n.content ?? [])
-          .map((item) => {
-            const checked = !!item.attrs?.checked;
-            const body = (item.content ?? []).map((c) => renderBlock(c)).join("\n");
-            const [first, ...rest] = body.split("\n");
-            return [`${indent}- [${checked ? "x" : " "}] ${first}`, ...rest.map((l) => `${indent}  ${l}`)].join("\n");
-          })
-          .join("\n");
-      case "image": {
-        const src = String(n.attrs?.src ?? "");
-        const alt = String(n.attrs?.alt ?? "");
-        return src ? `![${alt}](${src})` : "";
-      }
-      default:
-        return inlineToMd(n.content);
-    }
-  };
-
-  for (const block of blocks) {
-    const rendered = renderBlock(block);
-    if (rendered.trim()) out.push(rendered);
-  }
-  return out.join("\n\n").trim();
 }
 
 function sanitizeTiptapNode(node: Node): Node | null {

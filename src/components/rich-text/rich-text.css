@@ -18,6 +18,7 @@
   line-height: 1.35;
   color: var(--foreground);
   text-wrap: balance;
+  scroll-margin-top: 5rem;
 }
 .rich-text p,
 .rich-text li,
@@ -140,4 +141,43 @@
 .rich-text-lg {
   font-size: 0.95rem;
   line-height: 1.8;
+}
+.rich-text-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 0.85em 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.rich-text table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85em;
+  line-height: 1.5;
+  margin: 0;
+}
+.rich-text th,
+.rich-text td {
+  border: 1px solid var(--border);
+  padding: 0.45em 0.65em;
+  vertical-align: top;
+  text-align: start;
+  min-width: 5rem;
+}
+.rich-text th {
+  background: var(--muted);
+  font-weight: 600;
+  color: var(--foreground);
+}
+.rich-text th > p,
+.rich-text td > p {
+  margin: 0;
+}
+.rich-text th > p + p,
+.rich-text td > p + p {
+  margin-top: 0.35em;
+}
+.rich-text td.selectedCell,
+.rich-text th.selectedCell {
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
 }

@@ -62,6 +62,56 @@ function flushList(kind: ListKind | null, items: Node[]): Node | null {
   return { type: kind, content: items };
 }
 
+function splitTableRow(raw: string): string[] {
+  let s = raw.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const cells: string[] = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\" && s[i + 1] === "|") {
+      cur += "|";
+      i++;
+    } else if (s[i] === "|") {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += s[i];
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  if (!line || !line.includes("-")) return false;
+  const cells = splitTableRow(line);
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+}
+
+function isTableStart(lines: string[], idx: number): boolean {
+  if (idx + 1 >= lines.length) return false;
+  const header = lines[idx];
+  const sep = lines[idx + 1];
+  if (!header.includes("|") || !sep.includes("|")) return false;
+  const hCells = splitTableRow(header);
+  const sCells = splitTableRow(sep);
+  return hCells.length >= 1 && sCells.length === hCells.length && isTableSeparatorLine(sep);
+}
+
+function buildTableRow(cells: string[], colCount: number, cellType: "tableHeader" | "tableCell"): Node {
+  const normalized: Node[] = [];
+  for (let c = 0; c < colCount; c++) {
+    const text = cells[c] ?? "";
+    normalized.push({
+      type: cellType,
+      attrs: { colspan: 1, rowspan: 1, colwidth: null },
+      content: [para(text)],
+    });
+  }
+  return { type: "tableRow", content: normalized };
+}
+
 /**
  * Convert a Markdown (or plain-text) string into a TipTap JSON document.
  * Supports headings, paragraphs, bullet/ordered/check lists, blockquotes,
@@ -106,6 +156,20 @@ export function markdownToTiptap(md: string): { type: "doc"; content: Node[] } {
       pushList();
       content.push({ type: "horizontalRule" });
       i++;
+      continue;
+    }
+
+    if (isTableStart(lines, i)) {
+      pushList();
+      const headerCells = splitTableRow(lines[i]);
+      const colCount = headerCells.length;
+      const rows: Node[] = [buildTableRow(headerCells, colCount, "tableHeader")];
+      i += 2; // skip header + separator
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        rows.push(buildTableRow(splitTableRow(lines[i]), colCount, "tableCell"));
+        i++;
+      }
+      content.push({ type: "table", content: rows });
       continue;
     }
 
@@ -190,7 +254,12 @@ export function markdownToTiptap(md: string): { type: "doc"; content: Node[] } {
     pushList();
     const paraLines = [line];
     i++;
-    while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|[-*+]\s|\d+[.)]\s|>|```|---+$)/.test(lines[i])) {
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,3}\s|[-*+]\s|\d+[.)]\s|>|```|---+$)/.test(lines[i]) &&
+      !isTableStart(lines, i)
+    ) {
       paraLines.push(lines[i]);
       i++;
     }
@@ -199,4 +268,153 @@ export function markdownToTiptap(md: string): { type: "doc"; content: Node[] } {
 
   pushList();
   return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
+}
+
+const TEXT_BLOCKS = new Set([
+  "paragraph",
+  "heading",
+  "listItem",
+  "taskItem",
+  "blockquote",
+  "codeBlock",
+  "horizontalRule",
+  "tableRow",
+]);
+
+/** Plain text of a Tiptap JSON document, used for search and previews. */
+export function tiptapText(doc: unknown): string {
+  const out: string[] = [];
+  const walk = (n: Node) => {
+    if (n.type === "text" && n.text) out.push(n.text);
+    if (n.type === "hardBreak") out.push("\n");
+    if (n.type === "tableCell" || n.type === "tableHeader") {
+      const cellParts: string[] = [];
+      const walkCell = (c: Node) => {
+        if (c.type === "text" && c.text) cellParts.push(c.text);
+        if (c.type === "hardBreak") cellParts.push(" ");
+        c.content?.forEach(walkCell);
+        if (c.type === "paragraph") cellParts.push(" ");
+      };
+      n.content?.forEach(walkCell);
+      out.push(cellParts.join("").trim(), " ");
+      return;
+    }
+    n.content?.forEach(walk);
+    if (n.type && TEXT_BLOCKS.has(n.type)) out.push("\n");
+  };
+  if (doc && typeof doc === "object") walk(doc as Node);
+  return out
+    .join("")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function marksToMd(text: string, marks?: Mark[]): string {
+  let out = text.replace(/([\\`*_[\]()])/g, "\\$1");
+  if (!marks?.length) return out;
+  const types = new Set(marks.map((m) => m.type));
+  if (types.has("code")) out = `\`${text}\``;
+  if (types.has("bold")) out = `**${out}**`;
+  if (types.has("italic")) out = `*${out}*`;
+  const link = marks.find((m) => m.type === "link");
+  if (link?.attrs?.href) out = `[${out}](${String(link.attrs.href)})`;
+  return out;
+}
+
+function inlineToMd(nodes: Node[] | undefined): string {
+  if (!nodes?.length) return "";
+  return nodes
+    .map((n) => {
+      if (n.type === "hardBreak") return "\n";
+      if (n.type === "text") return marksToMd(n.text ?? "", n.marks);
+      if (n.content) return inlineToMd(n.content);
+      return "";
+    })
+    .join("");
+}
+
+/** TipTap JSON → Markdown for agent-friendly round-trips (including GFM tables). */
+export function tiptapToMarkdown(doc: unknown): string {
+  if (!doc || typeof doc !== "object") return "";
+  const root = doc as Node;
+  const blocks = root.content ?? [];
+  const out: string[] = [];
+
+  const renderBlock = (n: Node, indent = ""): string => {
+    switch (n.type) {
+      case "heading": {
+        const level = Math.min(3, Math.max(1, Number(n.attrs?.level ?? 1)));
+        return `${"#".repeat(level)} ${inlineToMd(n.content)}`;
+      }
+      case "paragraph":
+        return inlineToMd(n.content);
+      case "blockquote":
+        return (n.content ?? []).map((c) => `> ${renderBlock(c)}`).join("\n");
+      case "codeBlock": {
+        const lang = n.attrs?.language ? String(n.attrs.language) : "";
+        const code = (n.content ?? []).map((c) => c.text ?? "").join("");
+        return `\`\`\`${lang}\n${code}\n\`\`\``;
+      }
+      case "horizontalRule":
+        return "---";
+      case "bulletList":
+        return (n.content ?? [])
+          .map((item) => {
+            const body = (item.content ?? []).map((c) => renderBlock(c)).join("\n");
+            const [first, ...rest] = body.split("\n");
+            return [`${indent}- ${first}`, ...rest.map((l) => `${indent}  ${l}`)].join("\n");
+          })
+          .join("\n");
+      case "orderedList":
+        return (n.content ?? [])
+          .map((item, i) => {
+            const body = (item.content ?? []).map((c) => renderBlock(c)).join("\n");
+            const [first, ...rest] = body.split("\n");
+            return [`${indent}${i + 1}. ${first}`, ...rest.map((l) => `${indent}   ${l}`)].join("\n");
+          })
+          .join("\n");
+      case "taskList":
+        return (n.content ?? [])
+          .map((item) => {
+            const checked = !!item.attrs?.checked;
+            const body = (item.content ?? []).map((c) => renderBlock(c)).join("\n");
+            const [first, ...rest] = body.split("\n");
+            return [`${indent}- [${checked ? "x" : " "}] ${first}`, ...rest.map((l) => `${indent}  ${l}`)].join("\n");
+          })
+          .join("\n");
+      case "image": {
+        const src = String(n.attrs?.src ?? "");
+        const alt = String(n.attrs?.alt ?? "");
+        return src ? `![${alt}](${src})` : "";
+      }
+      case "table": {
+        const rows = (n.content ?? []).filter((r) => r.type === "tableRow");
+        if (!rows.length) return "";
+        const formatCell = (cell: Node) =>
+          (cell.content ?? [])
+            .map((c) => renderBlock(c))
+            .join(" ")
+            .replace(/\s*\n\s*/g, " ")
+            .replace(/\|/g, "\\|")
+            .trim();
+        const matrix = rows.map((r) => (r.content ?? []).map(formatCell));
+        const colCount = Math.max(...matrix.map((r) => r.length), 1);
+        const padRow = (r: string[]) => Array.from({ length: colCount }, (_, i) => r[i] ?? "");
+        const header = padRow(matrix[0]);
+        const sep = Array.from({ length: colCount }, () => "---");
+        const body = matrix.slice(1).map(padRow);
+        const toLine = (r: string[]) => `| ${r.join(" | ")} |`;
+        return [toLine(header), toLine(sep), ...body.map(toLine)].join("\n");
+      }
+      default:
+        return inlineToMd(n.content);
+    }
+  };
+
+  for (const block of blocks) {
+    const rendered = renderBlock(block);
+    if (rendered.trim()) out.push(rendered);
+  }
+  return out.join("\n\n").trim();
 }

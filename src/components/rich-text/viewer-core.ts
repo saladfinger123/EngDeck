@@ -84,6 +84,7 @@ const ALLOWED_TAGS = new Set([
   "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote",
   "pre", "code", "hr", "br", "strong", "b", "em", "i", "u", "s", "del", "strike",
   "a", "img", "div", "span", "label", "input",
+  "table", "thead", "tbody", "tr", "th", "td",
 ]);
 
 function findTagEnd(html: string, start: number): number {
@@ -139,6 +140,13 @@ function sanitizeAttrs(tag: string, rawAttrs: string): Record<string, string> | 
   } else if (tag === "code" && raw.class) {
     const lang = raw.class.split(/\s+/).find((c) => /^language-[a-z0-9_-]+$/i.test(c));
     if (lang) attrs.class = lang;
+  } else if (tag === "td" || tag === "th") {
+    if (raw.colspan && /^\d+$/.test(raw.colspan) && Number(raw.colspan) >= 1 && Number(raw.colspan) <= 50) {
+      attrs.colspan = raw.colspan;
+    }
+    if (raw.rowspan && /^\d+$/.test(raw.rowspan) && Number(raw.rowspan) >= 1 && Number(raw.rowspan) <= 50) {
+      attrs.rowspan = raw.rowspan;
+    }
   }
   return attrs;
 }

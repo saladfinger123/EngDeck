@@ -140,11 +140,36 @@ export async function addAttachment(actor: Actor, taskRef: string | number, file
   return listAttachments(actor, taskId);
 }
 
-/** Attach a file to a wiki page (used by the rich-text image uploader). */
+/** List all attachments uploaded to a wiki page (original files & images). */
+export async function listDocAttachments(actor: Actor, docId: number) {
+  const { getDoc } = await import("./docs");
+  const doc = await getDoc(actor, docId);
+  const rows = await db
+    .select({ a: A, uploader: userSummaryColumns })
+    .from(A)
+    .leftJoin(schema.users, eq(schema.users.id, A.uploaderId))
+    .where(eq(A.docId, doc.id))
+    .orderBy(desc(A.createdAt));
+  return rows.map((r) => ({
+    id: r.a.id,
+    filename: r.a.filename,
+    mimeType: r.a.mimeType,
+    size: r.a.size,
+    createdAt: r.a.createdAt,
+    uploader: r.uploader,
+    url: `/api/v1/attachments/${r.a.id}`,
+    canDelete: doc.canEdit || isAdmin(actor) || r.a.uploaderId === actor.user.id,
+  }));
+}
+
+/** Attach a file to a wiki page (used by the rich-text image uploader and original-files panel). */
 export async function addDocAttachment(actor: Actor, docId: number, file: File) {
   const { getDoc } = await import("./docs");
   const doc = await getDoc(actor, docId);
   if (!doc.canEdit) throw forbidden("You cannot attach files to this document");
+  if (actor.viaApiKey && doc.aiPolicy === "read_only") {
+    throw forbidden("This document has aiPolicy=read_only; AI agents cannot attach files");
+  }
   return storeFile(actor, file, { docId, projectId: doc.projectId });
 }
 
@@ -209,6 +234,9 @@ export async function deleteAttachment(actor: Actor, id: number) {
       });
     });
   } else if (doc) {
+    if (actor.viaApiKey && doc.aiPolicy !== "editable") {
+      throw forbidden("This document's aiPolicy blocks AI agents from deleting attachments");
+    }
     if (!doc.canEdit && !isAdmin(actor) && row.uploaderId !== actor.user.id) {
       throw forbidden("You cannot delete this file");
     }

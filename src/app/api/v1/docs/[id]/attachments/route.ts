@@ -1,9 +1,14 @@
 import { requireActor } from "@/server/auth";
 import { ApiError } from "@/server/errors";
-import { created, intParam, route } from "@/server/http";
-import { addDocAttachment } from "@/server/services/attachments";
+import { created, intParam, ok, route } from "@/server/http";
+import { addDocAttachment, listDocAttachments } from "@/server/services/attachments";
 
-/** multipart/form-data with a `file` field — used by the wiki editor image upload. */
+export const GET = route<{ id: string }>(async (_req, { id }) => {
+  const actor = await requireActor();
+  return ok(await listDocAttachments(actor, intParam(id)));
+});
+
+/** multipart/form-data with a `file` field — used by the wiki editor image upload and original-files attachment panel. */
 export const POST = route<{ id: string }>(async (req, { id }) => {
   const actor = await requireActor();
   const form = await req.formData().catch(() => {

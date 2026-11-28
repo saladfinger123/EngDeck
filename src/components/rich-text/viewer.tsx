@@ -67,51 +67,59 @@ function renderTextWithMarks(node: JSONContent, key: string): ReactNode {
   return <Fragment key={key}>{out}</Fragment>;
 }
 
+type RenderCtx = {
+  onToggle?: (path: number[], checked: boolean) => void;
+  withHeadingIds?: boolean;
+  headingIndex: number;
+};
+
 function renderJsonChildren(
   nodes: JSONContent[] | undefined,
   path: number[],
-  onToggle?: (path: number[], checked: boolean) => void,
+  ctx: RenderCtx,
 ): ReactNode {
   if (!nodes?.length) return null;
-  return nodes.map((child, idx) => renderJsonNode(child, [...path, idx], `${path.join("-")}-${idx}`, onToggle));
+  return nodes.map((child, idx) => renderJsonNode(child, [...path, idx], `${path.join("-")}-${idx}`, ctx));
 }
 
 function renderJsonNode(
   node: JSONContent,
   path: number[],
   key: string,
-  onToggle?: (path: number[], checked: boolean) => void,
+  ctx: RenderCtx,
 ): ReactNode {
   switch (node.type) {
     case "doc":
-      return <Fragment key={key}>{renderJsonChildren(node.content, path, onToggle)}</Fragment>;
+      return <Fragment key={key}>{renderJsonChildren(node.content, path, ctx)}</Fragment>;
     case "paragraph": {
-      const children = renderJsonChildren(node.content, path, onToggle);
+      const children = renderJsonChildren(node.content, path, ctx);
       return <p key={key}>{children ?? <br />}</p>;
     }
     case "heading": {
       const level = Math.min(3, Math.max(1, Number(node.attrs?.level ?? 1)));
-      const children = renderJsonChildren(node.content, path, onToggle);
-      if (level === 1) return <h1 key={key}>{children}</h1>;
-      if (level === 2) return <h2 key={key}>{children}</h2>;
-      return <h3 key={key}>{children}</h3>;
+      const id = ctx.withHeadingIds ? `doc-h-${ctx.headingIndex}` : undefined;
+      ctx.headingIndex++;
+      const children = renderJsonChildren(node.content, path, ctx);
+      if (level === 1) return <h1 key={key} id={id}>{children}</h1>;
+      if (level === 2) return <h2 key={key} id={id}>{children}</h2>;
+      return <h3 key={key} id={id}>{children}</h3>;
     }
     case "bulletList":
-      return <ul key={key}>{renderJsonChildren(node.content, path, onToggle)}</ul>;
+      return <ul key={key}>{renderJsonChildren(node.content, path, ctx)}</ul>;
     case "orderedList": {
       const start = typeof node.attrs?.start === "number" && node.attrs.start !== 1 ? node.attrs.start : undefined;
       return (
         <ol key={key} start={start}>
-          {renderJsonChildren(node.content, path, onToggle)}
+          {renderJsonChildren(node.content, path, ctx)}
         </ol>
       );
     }
     case "listItem":
-      return <li key={key}>{renderJsonChildren(node.content, path, onToggle)}</li>;
+      return <li key={key}>{renderJsonChildren(node.content, path, ctx)}</li>;
     case "taskList":
       return (
         <ul key={key} data-type="taskList">
-          {renderJsonChildren(node.content, path, onToggle)}
+          {renderJsonChildren(node.content, path, ctx)}
         </ul>
       );
     case "taskItem": {
@@ -122,16 +130,16 @@ function renderJsonNode(
             <input
               type="checkbox"
               checked={checked}
-              disabled={!onToggle}
-              onChange={(e) => onToggle?.(path, e.target.checked)}
+              disabled={!ctx.onToggle}
+              onChange={(e) => ctx.onToggle?.(path, e.target.checked)}
             />
           </label>
-          <div>{renderJsonChildren(node.content, path, onToggle)}</div>
+          <div>{renderJsonChildren(node.content, path, ctx)}</div>
         </li>
       );
     }
     case "blockquote":
-      return <blockquote key={key}>{renderJsonChildren(node.content, path, onToggle)}</blockquote>;
+      return <blockquote key={key}>{renderJsonChildren(node.content, path, ctx)}</blockquote>;
     case "codeBlock": {
       const lang = typeof node.attrs?.language === "string" && /^[a-z0-9_-]+$/i.test(node.attrs.language) ? node.attrs.language : null;
       const code = (node.content ?? []).map((c) => c.text ?? "").join("");
@@ -139,6 +147,46 @@ function renderJsonNode(
         <pre key={key}>
           <code className={lang ? `language-${lang}` : undefined}>{code}</code>
         </pre>
+      );
+    }
+    case "table":
+      return (
+        <div key={key} className="rich-text-table-wrap">
+          <table>
+            <tbody>{renderJsonChildren(node.content, path, ctx)}</tbody>
+          </table>
+        </div>
+      );
+    case "tableRow":
+      return <tr key={key}>{renderJsonChildren(node.content, path, ctx)}</tr>;
+    case "tableHeader": {
+      const colSpan =
+        typeof node.attrs?.colspan === "number" && Number.isInteger(node.attrs.colspan) && node.attrs.colspan > 1
+          ? Math.min(20, node.attrs.colspan)
+          : undefined;
+      const rowSpan =
+        typeof node.attrs?.rowspan === "number" && Number.isInteger(node.attrs.rowspan) && node.attrs.rowspan > 1
+          ? Math.min(20, node.attrs.rowspan)
+          : undefined;
+      return (
+        <th key={key} colSpan={colSpan} rowSpan={rowSpan}>
+          {renderJsonChildren(node.content, path, ctx)}
+        </th>
+      );
+    }
+    case "tableCell": {
+      const colSpan =
+        typeof node.attrs?.colspan === "number" && Number.isInteger(node.attrs.colspan) && node.attrs.colspan > 1
+          ? Math.min(20, node.attrs.colspan)
+          : undefined;
+      const rowSpan =
+        typeof node.attrs?.rowspan === "number" && Number.isInteger(node.attrs.rowspan) && node.attrs.rowspan > 1
+          ? Math.min(20, node.attrs.rowspan)
+          : undefined;
+      return (
+        <td key={key} colSpan={colSpan} rowSpan={rowSpan}>
+          {renderJsonChildren(node.content, path, ctx)}
+        </td>
       );
     }
     case "horizontalRule":
@@ -156,7 +204,7 @@ function renderJsonNode(
     case "text":
       return renderTextWithMarks(node, key);
     default:
-      return node.content ? <Fragment key={key}>{renderJsonChildren(node.content, path, onToggle)}</Fragment> : null;
+      return node.content ? <Fragment key={key}>{renderJsonChildren(node.content, path, ctx)}</Fragment> : null;
   }
 }
 
@@ -186,6 +234,15 @@ function renderHtmlNode(node: HtmlNode, key: string): ReactNode {
   if (attrs["data-checked"]) props["data-checked"] = attrs["data-checked"];
   if (attrs.start) props.start = Number(attrs.start);
   if (attrs.class) props.className = attrs.class;
+  if (attrs.colspan) props.colSpan = Number(attrs.colspan);
+  if (attrs.rowspan) props.rowSpan = Number(attrs.rowspan);
+  if (tag === "table") {
+    return (
+      <div key={key} className="rich-text-table-wrap">
+        {createElement(tag, {}, ...children)}
+      </div>
+    );
+  }
   return createElement(tag, props, ...children);
 }
 
@@ -211,11 +268,13 @@ export function RichTextView({
   className,
   size = "default",
   onTaskToggle,
+  withHeadingIds = false,
 }: {
   content: RichContent;
   className?: string;
   size?: "default" | "lg";
   onTaskToggle?: (content: JSONContent) => Promise<boolean> | boolean;
+  withHeadingIds?: boolean;
 }) {
   const [optimistic, setOptimistic] = useState<{ base: JSONContent; doc: JSONContent } | null>(null);
   const [pending, setPending] = useState(false);
@@ -257,5 +316,10 @@ export function RichTextView({
     return <div className={classes}>{renderPlainText(content)}</div>;
   }
 
-  return <div className={classes}>{renderJsonNode(activeDoc!, [], "doc", onTaskToggle ? handleToggle : undefined)}</div>;
+  const ctx: RenderCtx = {
+    onToggle: onTaskToggle ? handleToggle : undefined,
+    withHeadingIds,
+    headingIndex: 0,
+  };
+  return <div className={classes}>{renderJsonNode(activeDoc!, [], "doc", ctx)}</div>;
 }

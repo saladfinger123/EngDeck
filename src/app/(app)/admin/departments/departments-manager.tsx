@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Building2, CornerDownRight, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Building2, CornerDownRight, Layers, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { DOC_DISCIPLINES, type DocDiscipline } from "@/lib/doc-engineering";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -43,11 +44,26 @@ function flattenTree(list: DepartmentDTO[]): Node[] {
 
 export function DepartmentsManager({ departments }: { departments: DepartmentDTO[] }) {
   const t = useTranslations("departments");
+  const td = useTranslations("docs.engineering.discipline");
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
   const tree = useMemo(() => flattenTree(departments), [departments]);
   const [dialog, setDialog] = useState<{ dept: DepartmentDTO | null; parentId: number | null } | null>(null);
+  const [initPending, setInitPending] = useState(false);
+
+  async function initDisciplines() {
+    setInitPending(true);
+    try {
+      const res = await api<{ created: number; skipped: number }>("/departments/init-disciplines", { method: "POST" });
+      toast.success(t("initDisciplinesDone", { created: res.created, skipped: res.skipped }));
+      router.refresh();
+    } catch (err) {
+      apiError.show(err);
+    } finally {
+      setInitPending(false);
+    }
+  }
 
   async function remove(d: DepartmentDTO) {
     if (!window.confirm(t("deleteConfirm", { name: d.name }))) return;
@@ -62,7 +78,11 @@ export function DepartmentsManager({ departments }: { departments: DepartmentDTO
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => void initDisciplines()} disabled={initPending}>
+          {initPending ? <Loader2 className="animate-spin" /> : <Layers />}
+          {t("initDisciplines")}
+        </Button>
         <Button onClick={() => setDialog({ dept: null, parentId: null })}>
           <Plus />
           {t("new")}
@@ -78,11 +98,18 @@ export function DepartmentsManager({ departments }: { departments: DepartmentDTO
                 <CornerDownRight className="size-4 shrink-0 text-muted-foreground/60" />
               ) : (
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Building2 className="size-4" />
+                  {d.code ? <Layers className="size-4" /> : <Building2 className="size-4" />}
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{d.name}</p>
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-sm font-medium">{d.name}</p>
+                  {d.code && (DOC_DISCIPLINES as readonly string[]).includes(d.code) && (
+                    <span className="rounded border border-primary/25 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                      {td(d.code as DocDiscipline)}
+                    </span>
+                  )}
+                </div>
                 <p className="truncate text-xs text-muted-foreground">
                   {t("members", { count: d.memberCount })}
                   {d.leaderName && ` · ${t("form.leader")}: ${d.leaderName}`}
@@ -132,6 +159,7 @@ function DepartmentDialog({
   onClose: () => void;
 }) {
   const t = useTranslations("departments");
+  const td = useTranslations("docs.engineering.discipline");
   const tc = useTranslations("common");
   const { users } = useAppData();
   const router = useRouter();
@@ -139,6 +167,7 @@ function DepartmentDialog({
   const [pending, setPending] = useState(false);
   const [form, setForm] = useState({
     name: dept?.name ?? "",
+    code: (dept?.code as DocDiscipline | null) ?? null,
     description: dept?.description ?? "",
     parentId: dept ? dept.parentId : parentId,
     leaderId: dept?.leaderId ?? null,
@@ -174,6 +203,22 @@ function DepartmentDialog({
           <div className="grid gap-2">
             <Label htmlFor="df-name">{t("form.name")}</Label>
             <Input id="df-name" autoFocus value={form.name} onChange={(e) => set("name", e.target.value)} />
+          </div>
+          <div className="grid gap-2">
+            <Label>{t("form.disciplineCode")}</Label>
+            <Select value={form.code ?? NONE} onValueChange={(v) => set("code", v === NONE ? null : (v as DocDiscipline))}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>{t("form.noDiscipline")}</SelectItem>
+                {DOC_DISCIPLINES.map((ds) => (
+                  <SelectItem key={ds} value={ds}>
+                    {td(ds)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-2">
             <Label>{t("form.parent")}</Label>

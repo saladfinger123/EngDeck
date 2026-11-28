@@ -3,21 +3,39 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Loader2 } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import {
+  DOC_AI_POLICIES,
+  DOC_DISCIPLINES,
+  DOC_STATUSES,
+  DOC_TEMPLATES,
+  DOC_TEMPLATE_KEYS,
+  DOC_TYPES,
+  type DocAiPolicy,
+  type DocDiscipline,
+  type DocStatus,
+  type DocTemplateKey,
+  type DocType,
+} from "@/lib/doc-engineering";
 import { api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
+import { cn } from "@/lib/utils";
 import { indexTree, parseSpaceKey, spaceKey, type SpaceRef, type TreeData } from "./tree";
 
 export type CreateDocDefaults = SpaceRef & { parentId?: number | null };
 
+const NONE = "__none__";
+
 /**
- * Creates a page and navigates to it. `onCreated` lets callers (e.g. a task linking a new doc) act on the new id instead.
+ * Creates an engineering wiki page with optional template & document control header fields.
+ * `onCreated` lets callers (e.g. a task linking a new doc) act on the new id instead.
  */
 export function CreateDocDialog({
   open,
@@ -40,9 +58,18 @@ export function CreateDocDialog({
   const titleRef = useRef<HTMLInputElement>(null);
   const [fetched, setFetched] = useState<TreeData | null>(null);
   const tree = data ?? fetched;
+  const [template, setTemplate] = useState<DocTemplateKey>("blank");
   const [space, setSpace] = useState(defaults ? spaceKey(defaults) : "org");
   const [parentId, setParentId] = useState<number | null>(defaults?.parentId ?? null);
   const [title, setTitle] = useState("");
+  const [docNo, setDocNo] = useState("");
+  const [docType, setDocType] = useState<DocType | null>(null);
+  const [discipline, setDiscipline] = useState<DocDiscipline | null>(null);
+  const [revision, setRevision] = useState("");
+  const [docStatus, setDocStatus] = useState<DocStatus>("draft");
+  const [sourceParty, setSourceParty] = useState("");
+  const [aiPolicy, setAiPolicy] = useState<DocAiPolicy>("editable");
+  const [pinnedForAi, setPinnedForAi] = useState(false);
   const [pending, setPending] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -65,10 +92,12 @@ export function CreateDocDialog({
 
   const spaces = useMemo(() => {
     if (!tree) return [];
+    const activeProjects = tree.spaces.projects.filter((p) => p.canCreate);
+    const disciplineSpaces = tree.spaces.departments.filter((d) => d.canCreate && (d.code || tree.nodes.some((n) => n.departmentId === d.id)));
     return [
-      { key: "org", label: t("orgSpace"), group: "org" as const },
-      ...tree.spaces.departments.filter((d) => d.canCreate).map((d) => ({ key: `department:${d.id}`, label: d.name, group: "department" as const })),
-      ...tree.spaces.projects.filter((p) => p.canCreate).map((p) => ({ key: `project:${p.id}`, label: `${p.key} · ${p.name}`, group: "project" as const })),
+      ...activeProjects.map((p) => ({ key: `project:${p.id}`, label: `${p.key} · ${p.name}`, group: "project" as const, code: null as string | null })),
+      ...disciplineSpaces.map((d) => ({ key: `department:${d.id}`, label: d.name, group: "department" as const, code: d.code })),
+      { key: "org", label: t("orgSpace"), group: "org" as const, code: null as string | null },
     ];
   }, [tree, t]);
 
@@ -86,6 +115,20 @@ export function CreateDocDialog({
     return out;
   }, [tree, space]);
 
+  function applyTemplate(nextKey: DocTemplateKey) {
+    const prevDefault = DOC_TEMPLATES[template].defaultTitle;
+    setTemplate(nextKey);
+    const def = DOC_TEMPLATES[nextKey];
+    setDocType(def.docType);
+    setDocStatus(def.docStatus);
+    setAiPolicy(def.aiPolicy);
+    setPinnedForAi(def.pinnedForAi);
+    const cur = title.trim();
+    if (!cur || (prevDefault && cur === prevDefault)) {
+      setTitle(def.defaultTitle);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitted(true);
@@ -96,7 +139,23 @@ export function CreateDocDialog({
     setPending(true);
     try {
       const ref = parseSpaceKey(space);
-      const doc = await api<{ id: number }>("/docs", { body: { title: title.trim(), ...ref, parentId } });
+      const tpl = DOC_TEMPLATES[template];
+      const doc = await api<{ id: number }>("/docs", {
+        body: {
+          title: title.trim(),
+          ...ref,
+          parentId,
+          docNo: docNo.trim() || null,
+          docType,
+          discipline,
+          revision: revision.trim() || null,
+          docStatus,
+          sourceParty: sourceParty.trim() || null,
+          aiPolicy,
+          pinnedForAi,
+          ...(tpl.markdown ? { markdown: tpl.markdown } : {}),
+        },
+      });
       toast.success(t("create.created"));
       handleOpenChange(false);
       if (onCreated) await onCreated(doc.id);
@@ -109,11 +168,11 @@ export function CreateDocDialog({
     }
   }
 
-  const groupLabel = { org: t("spaces.org"), department: t("spaces.department"), project: t("spaces.project") };
+  const groupLabel = { project: t("spaces.project"), department: t("spaces.department"), org: t("spaces.org") };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{defaults?.parentId ? t("newSub") : t("create.title")}</DialogTitle>
           <DialogDescription>{t("create.description")}</DialogDescription>
@@ -124,6 +183,30 @@ export function CreateDocDialog({
           </div>
         ) : (
           <form id="create-doc" onSubmit={submit} noValidate className="grid gap-4">
+            <div className="grid gap-2">
+              <Label>{t("create.template")}</Label>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {DOC_TEMPLATE_KEYS.map((k) => {
+                  const selected = template === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => applyTemplate(k)}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-2 text-start text-xs transition-colors",
+                        selected
+                          ? "border-primary bg-primary/8 font-medium text-primary"
+                          : "border-border bg-card text-foreground/85 hover:bg-muted/60",
+                      )}
+                    >
+                      <span className="block truncate">{t(`templates.${k}`)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid gap-2">
               <Label htmlFor="doc-title">{t("create.titleLabel")}</Label>
               <Input
@@ -144,53 +227,139 @@ export function CreateDocDialog({
                 </p>
               )}
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="doc-space">{t("create.space")}</Label>
-              <Select
-                value={space}
-                onValueChange={(v) => {
-                  setSpace(v);
-                  setParentId(null);
-                }}
-              >
-                <SelectTrigger id="doc-space" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(["org", "department", "project"] as const).map((g) => {
-                    const items = spaces.filter((s) => s.group === g);
-                    if (!items.length) return null;
-                    return (
-                      <SelectGroup key={g}>
-                        <SelectLabel>{groupLabel[g]}</SelectLabel>
-                        {items.map((s) => (
-                          <SelectItem key={s.key} value={s.key}>
-                            {s.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="doc-space">{t("create.space")}</Label>
+                <Select
+                  value={space}
+                  onValueChange={(v) => {
+                    setSpace(v);
+                    setParentId(null);
+                    const matched = spaces.find((s) => s.key === v);
+                    if (matched?.code && (DOC_DISCIPLINES as readonly string[]).includes(matched.code)) {
+                      setDiscipline(matched.code as DocDiscipline);
+                    }
+                  }}
+                >
+                  <SelectTrigger id="doc-space" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["project", "department", "org"] as const).map((g) => {
+                      const items = spaces.filter((s) => s.group === g);
+                      if (!items.length) return null;
+                      return (
+                        <SelectGroup key={g}>
+                          <SelectLabel>{groupLabel[g]}</SelectLabel>
+                          {items.map((s) => (
+                            <SelectItem key={s.key} value={s.key}>
+                              {s.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="doc-parent">{t("create.parent")}</Label>
+                <Select value={parentId ? String(parentId) : "none"} onValueChange={(v) => setParentId(v === "none" ? null : Number(v))}>
+                  <SelectTrigger id="doc-parent" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">{t("create.noParent")}</SelectItem>
+                    {parents.map((p) => (
+                      <SelectItem key={p.id} value={String(p.id)}>
+                        <span style={{ paddingLeft: p.depth * 12 }} className="truncate">
+                          {p.title}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="doc-parent">{t("create.parent")}</Label>
-              <Select value={parentId ? String(parentId) : "none"} onValueChange={(v) => setParentId(v === "none" ? null : Number(v))}>
-                <SelectTrigger id="doc-parent" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{t("create.noParent")}</SelectItem>
-                  {parents.map((p) => (
-                    <SelectItem key={p.id} value={String(p.id)}>
-                      <span style={{ paddingLeft: p.depth * 12 }} className="truncate">
-                        {p.title}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+
+            <div className="rounded-lg border bg-muted/25 p-3">
+              <p className="mb-2.5 text-xs font-medium text-muted-foreground">{t("engineering.headerTitle")}</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="doc-no" className="text-xs">{t("engineering.fields.docNo")}</Label>
+                  <Input id="doc-no" value={docNo} onChange={(e) => setDocNo(e.target.value)} placeholder="e.g. PJ-TQ-001" maxLength={80} className="h-8 font-mono text-xs" />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="doc-rev" className="text-xs">{t("engineering.fields.revision")}</Label>
+                  <Input id="doc-rev" value={revision} onChange={(e) => setRevision(e.target.value)} placeholder="Rev 0" maxLength={24} className="h-8 font-mono text-xs" />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">{t("engineering.fields.docType")}</Label>
+                  <Select value={docType ?? NONE} onValueChange={(v) => setDocType(v === NONE ? null : (v as DocType))}>
+                    <SelectTrigger className="h-8 w-full text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>{tc("none")}</SelectItem>
+                      {DOC_TYPES.map((dt) => (
+                        <SelectItem key={dt} value={dt}>{t(`engineering.docType.${dt}`)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">{t("engineering.fields.discipline")}</Label>
+                  <Select value={discipline ?? NONE} onValueChange={(v) => setDiscipline(v === NONE ? null : (v as DocDiscipline))}>
+                    <SelectTrigger className="h-8 w-full text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>{tc("none")}</SelectItem>
+                      {DOC_DISCIPLINES.map((ds) => (
+                        <SelectItem key={ds} value={ds}>{t(`engineering.discipline.${ds}`)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">{t("engineering.fields.docStatus")}</Label>
+                  <Select value={docStatus} onValueChange={(v) => setDocStatus(v as DocStatus)}>
+                    <SelectTrigger className="h-8 w-full text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DOC_STATUSES.map((st) => (
+                        <SelectItem key={st} value={st}>{t(`engineering.docStatus.${st}`)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">{t("engineering.fields.aiPolicy")}</Label>
+                  <Select value={aiPolicy} onValueChange={(v) => setAiPolicy(v as DocAiPolicy)}>
+                    <SelectTrigger className="h-8 w-full text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DOC_AI_POLICIES.map((ap) => (
+                        <SelectItem key={ap} value={ap}>{t(`engineering.aiPolicy.${ap}`)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5 sm:col-span-2">
+                  <Label htmlFor="doc-source" className="text-xs">{t("engineering.fields.sourceParty")}</Label>
+                  <Input id="doc-source" value={sourceParty} onChange={(e) => setSourceParty(e.target.value)} placeholder={t("engineering.sourcePlaceholder")} maxLength={120} className="h-8 text-xs" />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-md border bg-background px-2.5 py-2 sm:col-span-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Sparkles className="size-3.5 text-agent" />
+                    <span className="font-medium">{t("engineering.fields.pinnedForAi")}</span>
+                  </div>
+                  <Switch checked={pinnedForAi} onCheckedChange={setPinnedForAi} aria-label={t("engineering.fields.pinnedForAi")} />
+                </div>
+              </div>
             </div>
           </form>
         )}

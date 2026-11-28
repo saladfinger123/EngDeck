@@ -26,11 +26,16 @@ import {
   Minus,
   Quote,
   Redo2,
+  Rows3,
+  Columns3,
   SquareCode,
   Strikethrough,
+  Table2,
+  Trash2,
   Underline,
   Undo2,
 } from "lucide-react";
+import { insertMarkdownTable, runTableCommand, tableCommands, tableExtensions } from "./table-extension";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -56,6 +61,7 @@ const extensions = (placeholder?: string) => [
   Image.configure({ inline: false, allowBase64: false }),
   TaskList,
   TaskItem.configure({ nested: true }),
+  ...tableExtensions,
   Placeholder.configure({ placeholder: placeholder ?? "" }),
 ];
 
@@ -198,6 +204,7 @@ function Toolbar({ editor, onUploadImage }: { editor: Editor; onUploadImage?: Im
       quote: e.isActive("blockquote"),
       codeBlock: e.isActive("codeBlock"),
       link: e.isActive("link"),
+      inTable: e.isActive("table"),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
     }),
@@ -234,6 +241,29 @@ function Toolbar({ editor, onUploadImage }: { editor: Editor; onUploadImage?: Im
       )}
       <LinkButton editor={editor} active={state.link} />
       {onUploadImage && <ImageButton editor={editor} upload={onUploadImage} />}
+      <span className="mx-1 h-4 w-px bg-border" />
+      <ToolButton label={t("table")} active={state.inTable} onClick={() => insertMarkdownTable(editor, 3, 3, t("tableCol"))}>
+        <Table2 />
+      </ToolButton>
+      {state.inTable && (
+        <>
+          <ToolButton label={t("addRow")} onClick={() => runTableCommand(editor, tableCommands.addRowAfter)}>
+            <Rows3 />
+          </ToolButton>
+          <ToolButton label={t("addColumn")} onClick={() => runTableCommand(editor, tableCommands.addColumnAfter)}>
+            <Columns3 />
+          </ToolButton>
+          <ToolButton label={t("deleteRow")} onClick={() => runTableCommand(editor, tableCommands.deleteRow)}>
+            <span className="font-mono text-[10px] font-semibold">-R</span>
+          </ToolButton>
+          <ToolButton label={t("deleteColumn")} onClick={() => runTableCommand(editor, tableCommands.deleteColumn)}>
+            <span className="font-mono text-[10px] font-semibold">-C</span>
+          </ToolButton>
+          <ToolButton label={t("deleteTable")} onClick={() => runTableCommand(editor, tableCommands.deleteTable)}>
+            <Trash2 />
+          </ToolButton>
+        </>
+      )}
       <span className="ml-auto flex items-center gap-0.5">
         <ToolButton label={t("undo")} onClick={() => chain().undo().run()} disabled={!state.canUndo}>
           <Undo2 />

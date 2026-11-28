@@ -21,7 +21,7 @@ import { TaskFilters } from "../../tasks/task-filters";
 import { customFieldsForProject } from "@/server/services/custom-fields";
 import { ProjectTaskTable } from "./project-task-table";
 import { buildHeaderFacets, matchesHeaders, parseHeaderFilters } from "./task-header-filters";
-import { listDocTree } from "@/server/services/docs";
+import { listProjectDocRegister } from "@/server/services/docs";
 import { listWeeklyReports, weekQuery, weekStartOf } from "@/server/services/weekly-reports";
 import { StatusBar } from "./status-bar";
 import { RANGES, VIEWS, type Range, type View } from "./views/constants";
@@ -81,7 +81,8 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
     tabPanel = (
       <LazyProjectDocs
         projectId={project.id}
-        nodes={await listDocTree(actor, { projectId: project.id })}
+        projectKey={project.key}
+        nodes={await listProjectDocRegister(actor, project.id)}
         canCreate={!archived && project.myRole !== "viewer" && (project.myRole != null || actor.user.role === "super_admin")}
       />
     );
@@ -300,7 +301,7 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
       </div>
     );
   }
-  const hierarchy = raw.hierarchy === "1";
+  const hierarchy = raw.hierarchy !== "0";
   const listRaw = { ...raw, scope: "all", project: project.key, ...(hierarchy ? { pageSize: "200" } : {}) };
   const parsed = listTasksQuery.safeParse(listRaw);
   const query = parsed.success ? parsed.data : listTasksQuery.parse({ scope: "all", project: project.key });
@@ -331,7 +332,15 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
     result = { items: await listTasksByIds(actor, pageIds), total: matching.length, page, pageSize };
   }
   const hasHeaderFilters = Object.keys(headerFilters).length > 0;
-  const filtered = hasHeaderFilters || ["q", "status", "type", "priority", "assignee", "due", "followUp", "waiting"].some((k) => raw[k]) || (raw.state && raw.state !== "open");
+  const filtered = hasHeaderFilters || ["q", "status", "type", "priority", "assignee", "due", "followUp", "waiting", "level", "parent"].some((k) => raw[k]) || (raw.state && raw.state !== "open");
+  let contextParents: Awaited<ReturnType<typeof listTasksByIds>> = [];
+  if (hierarchy && result.items.length > 0) {
+    const present = new Set(result.items.map((t) => t.id));
+    const missingParentIds = [...new Set(result.items.map((t) => t.parentId).filter((pid): pid is number => pid != null && !present.has(pid)))];
+    if (missingParentIds.length > 0) {
+      contextParents = await listTasksByIds(actor, missingParentIds);
+    }
+  }
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start">
@@ -341,7 +350,7 @@ async function ProjectTasks({ actor, project, canEdit, sp }: { actor: Actor; pro
         </div>
       </div>
       <ViewTransition key={view} name="vx-project-task-view" share="vx-vt-fade" enter="vx-vt-fade" default="none">
-        <ProjectTaskTable tasks={result.items} total={result.total} page={result.page} pageSize={result.pageSize} filtered={!!filtered} projectKey={project.key} hierarchy={hierarchy} customFields={customFields} headerFilters={headerFilters} headerFacets={headerFacets} hasHeaderFilters={hasHeaderFilters} />
+        <ProjectTaskTable tasks={result.items} contextParents={contextParents} canEdit={canEdit} total={result.total} page={result.page} pageSize={result.pageSize} filtered={!!filtered} projectKey={project.key} hierarchy={hierarchy} customFields={customFields} headerFilters={headerFilters} headerFacets={headerFacets} hasHeaderFilters={hasHeaderFilters} />
       </ViewTransition>
     </div>
   );

@@ -2,6 +2,7 @@ import "server-only";
 import { asc, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { DOC_DISCIPLINES, ENGINEERING_DISCIPLINE_SPACES } from "@/lib/doc-engineering";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden, notFound } from "../errors";
 import { logChange } from "./common";
@@ -19,6 +20,7 @@ export async function listDepartments() {
     .select({
       id: schema.departments.id,
       name: schema.departments.name,
+      code: schema.departments.code,
       description: schema.departments.description,
       parentId: schema.departments.parentId,
       leaderId: schema.departments.leaderId,
@@ -35,6 +37,7 @@ export async function listDepartments() {
 
 export const departmentInput = z.object({
   name: z.string().trim().min(1).max(120),
+  code: z.enum(DOC_DISCIPLINES).nullish(),
   description: z.string().trim().max(2000).nullish(),
   parentId: z.number().int().nullish(),
   leaderId: z.number().int().nullish(),
@@ -77,4 +80,26 @@ export async function deleteDepartment(actor: Actor, id: number) {
   const [row] = await db.delete(schema.departments).where(eq(schema.departments.id, id)).returning();
   if (!row) throw notFound("Department");
   await logChange(db, actor, { entityType: "department", entityId: id, action: "deleted", meta: { name: row.name } });
+}
+
+export async function initEngineeringDisciplines(actor: Actor) {
+  if (!isAdmin(actor)) throw forbidden();
+  const existing = await db.select({ code: schema.departments.code, name: schema.departments.name }).from(schema.departments);
+  const existingCodes = new Set(existing.map((d) => d.code).filter(Boolean));
+  const existingNames = new Set(existing.map((d) => d.name.trim()));
+  let created = 0;
+  let skipped = 0;
+  for (const space of ENGINEERING_DISCIPLINE_SPACES) {
+    if (existingCodes.has(space.code) || existingNames.has(space.name)) {
+      skipped++;
+      continue;
+    }
+    const [row] = await db
+      .insert(schema.departments)
+      .values({ name: space.name, code: space.code, description: space.description, sortOrder: space.sortOrder })
+      .returning();
+    await logChange(db, actor, { entityType: "department", entityId: row.id, action: "created" });
+    created++;
+  }
+  return { created, skipped };
 }

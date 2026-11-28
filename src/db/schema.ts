@@ -1,4 +1,5 @@
 import { relations, sql } from "drizzle-orm";
+import type { DocAiPolicy, DocDiscipline, DocStatus, DocType } from "@/lib/doc-engineering";
 import {
   boolean,
   date,
@@ -53,6 +54,7 @@ export const departments = pgTable(
   {
     id: serial("id").primaryKey(),
     name: varchar("name", { length: 120 }).notNull(),
+    code: varchar("code", { length: 32 }),
     description: text("description"),
     parentId: integer("parent_id"),
     leaderId: integer("leader_id"),
@@ -513,6 +515,16 @@ export const docs = pgTable(
     departmentId: integer("department_id").references(() => departments.id, { onDelete: "cascade" }),
     projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
     title: varchar("title", { length: 300 }).notNull(),
+    docNo: varchar("doc_no", { length: 80 }),
+    docType: varchar("doc_type", { length: 32 }).$type<DocType>(),
+    discipline: varchar("discipline", { length: 32 }).$type<DocDiscipline>(),
+    revision: varchar("revision", { length: 24 }),
+    docStatus: varchar("doc_status", { length: 24 }).$type<DocStatus>().notNull().default("effective"),
+    supersededByDocId: integer("superseded_by_doc_id"),
+    sourceParty: varchar("source_party", { length: 120 }),
+    effectiveDate: date("effective_date"),
+    pinnedForAi: boolean("pinned_for_ai").notNull().default(false),
+    aiPolicy: varchar("ai_policy", { length: 24 }).$type<DocAiPolicy>().notNull().default("editable"),
     /** Tiptap JSON document. */
     content: jsonb("content"),
     contentText: text("content_text"),
@@ -522,7 +534,34 @@ export const docs = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("docs_parent_idx").on(t.parentId), index("docs_scope_idx").on(t.scope, t.departmentId, t.projectId)],
+  (t) => [
+    index("docs_parent_idx").on(t.parentId),
+    index("docs_scope_idx").on(t.scope, t.departmentId, t.projectId),
+    index("docs_project_type_status_idx").on(t.projectId, t.docType, t.docStatus),
+    index("docs_pinned_ai_idx").on(t.pinnedForAi, t.docStatus),
+    index("docs_doc_no_idx").on(t.docNo),
+  ],
+);
+
+export const docRevisions = pgTable(
+  "doc_revisions",
+  {
+    id: serial("id").primaryKey(),
+    docId: integer("doc_id")
+      .notNull()
+      .references(() => docs.id, { onDelete: "cascade" }),
+    versionNo: integer("version_no").notNull(),
+    title: varchar("title", { length: 300 }).notNull(),
+    content: jsonb("content"),
+    contentText: text("content_text"),
+    revision: varchar("revision", { length: 24 }),
+    docStatus: varchar("doc_status", { length: 24 }).$type<DocStatus>(),
+    changeNote: varchar("change_note", { length: 300 }),
+    authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
+    viaAgent: boolean("via_agent").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("doc_revisions_doc_version_idx").on(t.docId, t.versionNo)],
 );
 
 export const docFavorites = pgTable(
@@ -579,6 +618,20 @@ export const taskDocs = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.taskId, t.docId] })],
+);
+
+export const docLinks = pgTable(
+  "doc_links",
+  {
+    fromDocId: integer("from_doc_id")
+      .notNull()
+      .references(() => docs.id, { onDelete: "cascade" }),
+    toDocId: integer("to_doc_id")
+      .notNull()
+      .references(() => docs.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.fromDocId, t.toDocId] }), index("doc_links_to_idx").on(t.toDocId)],
 );
 
 // ── Integrations ────────────────────────────────────────────────────────────

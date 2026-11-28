@@ -6,7 +6,10 @@ import { Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUrlState } from "../tasks/use-url-state";
+import { DocLintDialogButton } from "@/components/docs/doc-lint-dialog";
 import { useDocs } from "./docs-shell";
+
+export { DocLintDialogButton };
 
 export function NewDocButton() {
   const t = useTranslations("docs");
