@@ -6,13 +6,10 @@ import { getActor } from "@/server/auth";
 import { getDashboard } from "@/server/services/dashboard";
 import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
-import { PriorityIcon, StatusBadge } from "@/components/task-badges";
 import { TaskLine } from "@/components/task-row";
-import { UserAvatar } from "@/components/user-avatar";
 import { DashboardActions } from "./dashboard-actions";
 import { Card, CardContent, CardHeader, CardTitle, CardAction } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { daysFromToday } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
 export async function generateMetadata() {
@@ -49,7 +46,7 @@ export default async function DashboardPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-8 p-4 sm:p-6 lg:p-8">
+    <div className="mx-auto w-full max-w-[1600px] space-y-8 p-4 sm:p-6 lg:p-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5">
           <p className="text-sm text-muted-foreground">{format.dateTime(new Date(), { dateStyle: "full" })}</p>
@@ -96,144 +93,115 @@ export default async function DashboardPage() {
         ))}
       </div>
 
-      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
-        <div className="min-w-0 space-y-6 lg:col-span-2">
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
-                <ListChecks className="size-4 text-muted-foreground" />
-                {t("dashboard.upcoming")}
-              </h2>
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/tasks?scope=assigned&sort=due">
-                  {t("common.viewAll")}
-                  <ArrowRight />
-                </Link>
-              </Button>
-            </div>
-            <div className="rounded-xl border border-border/80 bg-card/50">
-              {data.upcoming.length ? (
-                <div className="vx-stagger divide-y divide-border/60">
-                  {data.upcoming.map((task) => (
-                    <TaskLine key={task.id} task={task} />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState compact icon={CalendarRange} description={t("dashboard.upcomingEmpty")} />
-              )}
-            </div>
-          </section>
-
-          <section id="follow-up-queue" className="scroll-mt-16 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
-                  <BellRing className="size-4 text-muted-foreground" />
-                  {t("dashboard.followUpQueue")}
-                </h2>
-                {counts.followUpDue > 0 && (
-                  <span className="specimen-plate text-warning tabular">{counts.followUpDue}</span>
-                )}
-              </div>
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/tasks?scope=all&followUp=due&sort=followUp">
-                  {t("common.viewAll")}
-                  <ArrowRight />
-                </Link>
-              </Button>
-            </div>
-            <div className="rounded-xl border border-border/80 bg-card/50">
-              {data.followUpQueue.length ? (
-                <div className="vx-stagger divide-y divide-border/60">
-                  {data.followUpQueue.map((task) => (
-                    <TaskLine key={task.id} task={task} />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState compact icon={BellRing} description={t("dashboard.followUpEmpty")} />
-              )}
-            </div>
-          </section>
-
-          <section id="waiting-queue" className="scroll-mt-16 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
-                  <Hourglass className="size-4 text-muted-foreground" />
-                  {t("dashboard.waitingQueue")}
-                </h2>
-                {counts.waiting > 0 && (
-                  <span className="specimen-plate text-agent tabular">{counts.waiting}</span>
-                )}
-              </div>
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/tasks?scope=all&waiting=true">
-                  {t("common.viewAll")}
-                  <ArrowRight />
-                </Link>
-              </Button>
-            </div>
-            <div className="rounded-xl border border-border/80 bg-card/50">
-              {data.waitingQueue.length ? (
-                <div className="vx-stagger divide-y divide-border/60">
-                  {data.waitingQueue.map((task) => {
-                    const waitingDays = task.waitingSince ? Math.max(0, -daysFromToday(task.waitingSince)) : null;
-                    return (
-                      <Link
-                        key={task.id}
-                        href={`/tasks/${task.key}`}
-                        className="group flex min-w-0 items-center gap-2 rounded-lg px-2 py-2.5 transition-colors hover:bg-muted/60 sm:gap-3 sm:px-3"
-                      >
-                        <PriorityIcon priority={task.priority} />
-                        <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground sm:w-16">{task.key}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm">{task.title}</span>
-                        {task.waitingOn && (
-                          <span
-                            className="inline-flex max-w-36 shrink-0 items-center truncate rounded-md border border-border bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
-                            title={task.waitingOn}
-                          >
-                            {task.waitingOn}
-                          </span>
-                        )}
-                        {waitingDays !== null && (
-                          <span className="shrink-0 text-xs text-muted-foreground tabular">
-                            {t("tasks.waitingDays", { days: waitingDays })}
-                          </span>
-                        )}
-                        <StatusBadge status={task.status} className="hidden sm:inline-flex" />
-                        <UserAvatar user={task.assignee} size="sm" />
-                      </Link>
-                    );
-                  })}
-                </div>
-              ) : (
-                <EmptyState compact icon={Hourglass} description={t("dashboard.waitingEmpty")} />
-              )}
-            </div>
-          </section>
-
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
-                <Eye className="size-4 text-muted-foreground" />
-                {t("dashboard.reviewQueue")}
-              </h2>
-              {counts.pendingReview > 0 && (
-                <span className="specimen-plate text-course tabular">{counts.pendingReview}</span>
-              )}
-            </div>
-            <div className="rounded-xl border border-border/80 bg-card/50">
-              {data.reviewQueue.length ? (
-                <div className="vx-stagger divide-y divide-border/60">
-                  {data.reviewQueue.map((task) => (
-                    <TaskLine key={task.id} task={task} />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState compact icon={CheckCheck} description={t("dashboard.reviewEmpty")} />
-              )}
-            </div>
-          </section>
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0 space-y-6">
+          {[
+            {
+              key: "upcoming",
+              id: undefined,
+              icon: ListChecks,
+              title: t("dashboard.upcoming"),
+              count: null as number | null,
+              badgeTone: "",
+              viewAllHref: "/tasks?scope=assigned&sort=due",
+              items: data.upcoming,
+              dateMode: "due" as const,
+              emptyText: t("dashboard.upcomingEmpty"),
+            },
+            {
+              key: "followUp",
+              id: "follow-up-queue",
+              icon: BellRing,
+              title: t("dashboard.followUpQueue"),
+              count: counts.followUpDue > 0 ? counts.followUpDue : null,
+              badgeTone: "text-warning",
+              viewAllHref: "/tasks?scope=all&followUp=due&sort=followUp",
+              items: data.followUpQueue,
+              dateMode: "followUp" as const,
+              emptyText: t("dashboard.followUpEmpty"),
+            },
+            {
+              key: "waiting",
+              id: "waiting-queue",
+              icon: Hourglass,
+              title: t("dashboard.waitingQueue"),
+              count: counts.waiting > 0 ? counts.waiting : null,
+              badgeTone: "text-agent",
+              viewAllHref: "/tasks?scope=all&waiting=true",
+              items: data.waitingQueue,
+              dateMode: "followUp" as const,
+              emptyText: t("dashboard.waitingEmpty"),
+            },
+            {
+              key: "review",
+              id: undefined,
+              icon: Eye,
+              title: t("dashboard.reviewQueue"),
+              count: counts.pendingReview > 0 ? counts.pendingReview : null,
+              badgeTone: "text-course",
+              viewAllHref: null as string | null,
+              items: data.reviewQueue,
+              dateMode: "due" as const,
+              emptyText: t("dashboard.reviewEmpty"),
+            },
+          ]
+            .sort((a, b) => Number(b.items.length > 0) - Number(a.items.length > 0))
+            .map((q) => {
+              const Icon = q.icon;
+              if (q.items.length === 0) {
+                return (
+                  <section
+                    key={q.key}
+                    id={q.id}
+                    className="scroll-mt-16 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border/70 bg-card/30 px-4 py-2.5 text-sm"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Icon className="size-4 shrink-0 text-muted-foreground" />
+                      <h2 className="font-heading font-medium tracking-tight text-foreground/90">{q.title}</h2>
+                      <span className="truncate text-xs text-muted-foreground">— {q.emptyText}</span>
+                    </div>
+                    {q.viewAllHref && (
+                      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" asChild>
+                        <Link href={q.viewAllHref}>
+                          {t("common.viewAll")}
+                          <ArrowRight />
+                        </Link>
+                      </Button>
+                    )}
+                  </section>
+                );
+              }
+              return (
+                <section key={q.key} id={q.id} className="scroll-mt-16 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
+                        <Icon className="size-4 text-muted-foreground" />
+                        {q.title}
+                      </h2>
+                      {q.count !== null && (
+                        <span className={cn("specimen-plate tabular", q.badgeTone)}>{q.count}</span>
+                      )}
+                    </div>
+                    {q.viewAllHref && (
+                      <Button variant="ghost" size="sm" asChild>
+                        <Link href={q.viewAllHref}>
+                          {t("common.viewAll")}
+                          <ArrowRight />
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
+                  <div className="rounded-xl border border-border/80 bg-card/50">
+                    <div className="vx-stagger divide-y divide-border/60">
+                      {q.items.map((task) => (
+                        <TaskLine key={task.id} task={task} dateMode={q.dateMode} />
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              );
+            })}
         </div>
 
         <div className="min-w-0 space-y-6">

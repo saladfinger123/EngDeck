@@ -9,6 +9,7 @@ import {
   Activity,
   BookOpen,
   Building2,
+  CircleHelp,
   FolderKanban,
   KeyRound,
   LayoutDashboard,
@@ -46,7 +47,6 @@ import { NewTaskProvider, useNewTask } from "@/components/new-task-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserAvatar } from "@/components/user-avatar";
 import { api } from "@/lib/api-client";
-import { clearUserDocDrafts } from "@/lib/doc-draft";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -240,6 +240,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
       <div className={cn("space-y-0.5 border-t border-sidebar-border", collapsed ? "p-2" : "p-3")}>
         <NavLink href="/api-keys" icon={KeyRound} label={t("nav.apiKeys")} collapsed={collapsed} />
         <NavLink href="/settings" icon={Settings} label={t("nav.settings")} collapsed={collapsed} />
+        <NavLink href="/guide" icon={CircleHelp} label={t("nav.guide")} collapsed={collapsed} />
       </div>
     </div>
   );
@@ -280,11 +281,6 @@ function UserMenu() {
   const router = useRouter();
   async function logout() {
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
-    try {
-      clearUserDocDrafts(window.sessionStorage, me.id);
-    } catch {
-      // Storage may be unavailable; signing out must still continue.
-    }
     router.replace("/login");
     router.refresh();
   }

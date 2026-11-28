@@ -36,7 +36,7 @@ Achromatic neutral surface hierarchy paired with semantic Engineering Blue (huma
 
 - Sidebar + top bar shell (`src/components/app-shell.tsx`). Main workspace (`bg-card` Surface 1) separates cleanly from the sidebar (`bg-sidebar` Surface 0); main content `max-w-7xl` with generous section gaps and tight intra-group spacing.
 - Nav items use `min-h-9` density and clean `bg-sidebar-accent text-sidebar-accent-foreground` active highlighting (no gradient ribbons).
-- **Streamlined login page (`src/app/login/page.tsx`):** Two-column split with no background gradients or accent overlays. Left brand panel presents `Logo`, concise `heroTitle`, 1-line `heroBody`, a compact 3-item horizontal feature strip (`feature1`–`feature3`), and `&copy; EngDeck`. Right Surface 1 auth panel renders `title`, `LoginForm`, and compact `accessNote`.
+- **Centered Antigravity login stage (`src/app/login/page.tsx`, `login-stage.tsx`, `antigravity-field.tsx`):** Single-stage full-bleed viewport (`#FFFFFF` light / `#0E0E0E` dark) framed by an interactive multi-hue radial capsule particle canvas with a central quiet clear-zone, top bar controls (`Logo`, pause/play motion toggle, `LocaleSwitcher`, `ThemeToggle`), centered brand hero + frosted Surface 1 `LoginForm` card (`max-w-[408px]`), and bottom feature strip + `&copy; EngDeck`.
 - Mobile: sidebar → sheet; denser padding; same token vocabulary.
 
 ## Components

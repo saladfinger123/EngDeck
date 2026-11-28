@@ -48,7 +48,7 @@
     "projects": "项目",
     "admin": "系统管理",
     "users": "用户管理",
-    "departments": "部门管理",
+    "departments": "专业与部门",
     "settings": "个人设置",
     "recentProjects": "项目",
     "noProjects": "暂无项目",
@@ -60,7 +60,8 @@
     "webhooks": "Webhook",
     "navigation": "主导航",
     "collapseSidebar": "收起侧边栏",
-    "expandSidebar": "展开侧边栏"
+    "expandSidebar": "展开侧边栏",
+    "guide": "使用说明"
   },
   "topbar": {
     "search": "搜索任务、项目和文档…",
@@ -98,7 +99,9 @@
     "heroBody": "自托管项目管理、知识库与 MCP 工作台。",
     "feature1": "确认与跟进闭环",
     "feature2": "知识库双向互链",
-    "feature3": "原生 MCP 留痕"
+    "feature3": "原生 MCP 留痕",
+    "pauseMotion": "暂停背景动效",
+    "playMotion": "开启背景动效"
   },
   "dashboard": {
     "greetingMorning": "早上好，{name}",
@@ -199,7 +202,11 @@
       "followUpDue": "今日及逾期跟进",
       "anyWaiting": "外部等待",
       "waitingOnly": "等待外部方",
-      "notWaiting": "未等待外部方"
+      "notWaiting": "未等待外部方",
+      "level": "层级",
+      "anyLevel": "全部层级",
+      "topOnly": "仅主任务",
+      "subOnly": "仅子任务"
     },
     "columns": {
       "key": "编号",
@@ -254,7 +261,10 @@
       "nextFollowUpDate": "下次跟进日期",
       "nextAction": "下一步行动",
       "waitingOn": "等待对象",
-      "completionCriteria": "完成标准"
+      "completionCriteria": "完成标准",
+      "parent": "所属主任务",
+      "noParent": "无（独立主任务）",
+      "parentPlaceholder": "可选：关联为子任务"
     },
     "detail": {
       "details": "详细信息",
@@ -278,7 +288,10 @@
       "unlink": "取消关联",
       "noLinkedDocs": "暂无关联文档。",
       "searchDocs": "搜索文档…",
-      "createDoc": "新建页面"
+      "createDoc": "新建页面",
+      "deleteHasSubtasks": "当前任务包含 {count} 个活跃子任务，请选择处理方式：",
+      "deleteStrategyPromote": "将子任务提升为独立主任务",
+      "deleteStrategyCascade": "连同全部子任务一并删除"
     },
     "waitingDays": "已等待 {days} 天",
     "followUpOverdue": "跟进已逾期",
@@ -315,7 +328,8 @@
       "attachmentsEvidence": "关联任务附件",
       "urlEvidence": "证据链接",
       "evidenceItem": "{kind} #{id}",
-      "submit": "保存关闭记录"
+      "submit": "保存关闭记录",
+      "openSubtasksWarning": "注意：仍有 {count} 个未完成子任务，关闭主任务不会自动关闭子任务。"
     },
     "table": {
       "columns": "显示字段",
@@ -341,7 +355,14 @@
       "openFull": "展开任务",
       "returnToView": "返回上一视图",
       "viewStateError": "无法保存或恢复上一视图。",
-      "storageError": "无法保存字段显示偏好。"
+      "storageError": "无法保存字段显示偏好。",
+      "subtaskProgress": "子任务 {done}/{total}",
+      "subtaskOverdue": "含 {count} 项逾期",
+      "addSubtaskInline": "添加子任务",
+      "subtaskPlaceholder": "输入子任务标题，回车创建（Esc 取消）",
+      "setParent": "设为子任务",
+      "promote": "提升为主任务",
+      "contextParent": "上下文主任务"
     },
     "excel": {
       "export": "导出 Excel",
@@ -357,7 +378,10 @@
       "clearSelection": "取消选择",
       "selectAll": "全选本页",
       "selectRow": "选择任务 {key}",
-      "updated": "已更新 {count} 个任务"
+      "updated": "已更新 {count} 个任务",
+      "setParent": "设为子任务",
+      "promote": "提升为主任务",
+      "chooseParent": "搜索主任务"
     },
     "import": {
       "title": "从 Excel 导入任务",
@@ -395,7 +419,9 @@
         "due_date_invalid": "截止日期格式需为 YYYY-MM-DD",
         "date_order_invalid": "开始日期不能晚于截止日期",
         "follow_up_date_invalid": "跟进日期格式需为 YYYY-MM-DD",
-        "estimate_invalid": "预估工时格式不正确"
+        "estimate_invalid": "预估工时格式不正确",
+        "parent_unknown": "所属主任务编号不存在",
+        "parent_depth_exceeded": "父任务已达最大 3 级深度限制"
       },
       "fileErrors": {
         "invalid_file": "无法读取该文件，请上传 .xlsx 工作簿（可以从模板开始）。",
@@ -461,7 +487,14 @@
       "waitingSince": "开始等待日期",
       "nextFollowUpDate": "下次跟进日期",
       "nextAction": "下一步行动",
-      "completionCriteria": "完成标准"
+      "completionCriteria": "完成标准",
+      "docNo": "文号",
+      "docType": "文档类别",
+      "discipline": "所属专业",
+      "revision": "版次",
+      "docStatus": "文控状态",
+      "pinnedForAi": "AI 背景置顶",
+      "aiPolicy": "AI 写入策略"
     },
     "doc_linked": "关联了文档「{title}」",
     "doc_unlinked": "取消关联文档「{title}」",
@@ -565,8 +598,32 @@
       "deleteNeedsArchive": "请先归档项目再删除。"
     },
     "docsTab": {
-      "empty": "还没有项目文档，可以在这里写需求、会议纪要和决策记录。",
-      "new": "新建文档"
+      "empty": "还没有项目文档，可一键初始化工程标准目录，或新建项目背景卡、澄清、变更与会议纪要。",
+      "new": "新建文档",
+      "viewTree": "目录树",
+      "viewRegister": "文控台账",
+      "initSkeleton": "初始化工程目录",
+      "skeletonDone": "目录初始化完成：新建 {created} 项，保留已有 {skipped} 项",
+      "filteredCount": "显示 {shown} / {total} 个文档",
+      "filterPlaceholder": "按文号、标题或来源方筛选…",
+      "allTypes": "全部类别",
+      "allDisciplines": "全部专业",
+      "allStatuses": "全部状态",
+      "onlyBaselines": "仅看有效基线",
+      "onlyAiPinned": "仅看 AI 置顶",
+      "tasksCount": "{count} 任务",
+      "columns": {
+        "docNo": "文号",
+        "title": "标题",
+        "docType": "类别",
+        "discipline": "专业",
+        "revision": "版次",
+        "docStatus": "状态",
+        "sourceParty": "来源方",
+        "aiPolicy": "AI 策略",
+        "linkedTasks": "关联任务数",
+        "updatedAt": "更新时间"
+      }
     }
   },
   "views": {
@@ -594,7 +651,11 @@
     "moved": "已将 {key} 移至「{status}」",
     "addTask": "新建任务",
     "closedHint": "已关闭且 30 天内无更新的任务不在看板中显示。",
-    "count": "{count}"
+    "count": "{count}",
+    "subtasksCollapsed": "主任务卡片",
+    "subtasksFlat": "展开全部",
+    "expandSubtasks": "展开 {count} 个子任务",
+    "collapseSubtasks": "收起子任务"
   },
   "timeline": {
     "day": "日",
@@ -612,7 +673,8 @@
     "next": "下个月",
     "more": "还有 {count} 个",
     "hint": "任务显示在截止日期当天，拖到其他日期即可改期。",
-    "milestoneDue": "里程碑截止"
+    "milestoneDue": "里程碑截止",
+    "showSubtasks": "显示子任务"
   },
   "milestones": {
     "title": "里程碑",
@@ -709,7 +771,11 @@
     "searchTask": "按标题或编号搜索任务",
     "noDependencies": "尚未关联其他任务。",
     "remove": "取消关联",
-    "blockedNotice": "等待 {count} 个未完成任务"
+    "blockedNotice": "等待 {count} 个未完成任务",
+    "linkExistingSubtask": "关联已有任务",
+    "unlinkSubtask": "解除父子关联（提升为主任务）",
+    "clearParent": "设为独立主任务",
+    "searchParent": "按编号或标题搜索同项目任务"
   },
   "customFields": {
     "title": "自定义字段",
@@ -828,8 +894,8 @@
     "resetDone": "密码已重置，该用户已在所有设备上退出登录。"
   },
   "departments": {
-    "title": "部门管理",
-    "subtitle": "以树形结构组织团队成员。",
+    "title": "专业与部门管理",
+    "subtitle": "管理工程专业空间与组织部门树，带专业标识的空间将在知识库中作为工程专业空间开放协作。",
     "new": "新建部门",
     "empty": "还没有部门。",
     "members": "{count, plural, =0 {暂无成员} other {# 名成员}}",
@@ -844,10 +910,14 @@
       "leader": "负责人",
       "noLeader": "无负责人",
       "created": "部门已创建",
-      "updated": "部门已更新"
+      "updated": "部门已更新",
+      "disciplineCode": "工程专业标识",
+      "noDiscipline": "普通行政部门（非专业空间）"
     },
     "deleteConfirm": "删除 {name}？其成员将被移出该部门。",
-    "deleted": "部门已删除"
+    "deleted": "部门已删除",
+    "initDisciplines": "初始化工程专业空间",
+    "initDisciplinesDone": "专业空间初始化完成：新建 {created} 个，已有 {skipped} 个"
   },
   "settings": {
     "title": "个人设置",
@@ -906,11 +976,18 @@
     "imageUploadFailed": "图片上传失败",
     "undo": "撤销",
     "redo": "重做",
-    "saveHint": "Ctrl + S 保存"
+    "saveHint": "Ctrl + S 保存",
+    "table": "插入表格",
+    "addRow": "下方插入行",
+    "addColumn": "右侧插入列",
+    "deleteRow": "删除当前行",
+    "deleteColumn": "删除当前列",
+    "deleteTable": "删除表格",
+    "tableCol": "列"
   },
   "docs": {
     "title": "知识库",
-    "subtitle": "公司、部门和项目文档，统一放在一棵树里。",
+    "subtitle": "项目文控、工程专业知识与公共模板，人机协同与 AI 背景检索统一入口。",
     "new": "新建页面",
     "newSub": "新建子页面",
     "searchPlaceholder": "按标题或正文搜索页面",
@@ -918,21 +995,27 @@
       "recent": "最近更新",
       "favorites": "我的收藏",
       "following": "我关注的",
-      "visited": "最近访问"
+      "visited": "最近访问",
+      "ai_context": "AI 背景页",
+      "baselines": "有效基线",
+      "drafts": "待确认草稿"
     },
     "empty": {
       "recent": "还没有页面，创建第一篇来搭建知识库吧。",
       "favorites": "收藏的页面会显示在这里。",
       "following": "关注页面后，有人修改时会通知你。",
       "visited": "你打开过的页面会显示在这里。",
-      "search": "没有匹配的页面。"
+      "search": "没有匹配的页面。",
+      "ai_context": "暂无置顶为 AI 背景的文档。在项目背景卡或关键基线页中开启「AI 背景置顶」后将显示在这里。",
+      "baselines": "暂无已生效的基线文档。",
+      "drafts": "当前没有草稿或待复核文档。"
     },
     "spaces": {
-      "org": "组织",
-      "department": "部门",
-      "project": "项目"
+      "org": "公共模板与术语",
+      "department": "专业空间",
+      "project": "项目空间"
     },
-    "orgSpace": "公司知识库",
+    "orgSpace": "公共模板与术语",
     "noPages": "暂无页面",
     "pages": "{count, plural, =0 {暂无页面} other {# 个页面}}",
     "tree": "页面",
@@ -941,7 +1024,6 @@
     "save": "保存",
     "saved": "页面已保存",
     "cancelEdit": "取消",
-    "discardConfirm": "放弃未保存的修改？",
     "unsaved": "有未保存的修改",
     "favorite": "收藏",
     "unfavorite": "取消收藏",
@@ -972,17 +1054,182 @@
       "titleLabel": "标题",
       "titlePlaceholder": "例如：发布检查清单",
       "created": "页面已创建",
-      "noSpace": "你没有在任何空间创建页面的权限。"
+      "noSpace": "你没有在任何空间创建页面的权限。",
+      "template": "工程文档模板"
     },
     "notFoundTitle": "页面不存在",
     "notFoundBody": "页面可能已被删除，或你没有访问权限。",
-    "draftRecoveryTitle": "恢复未保存的页面修改？",
-    "draftRecoveryBody": "此标签页保存了该页面尚未提交的修改。你可以恢复或放弃草稿。",
-    "draftRecoveryChanged": "从开始编辑草稿后，服务器上的页面已发生变化。保存恢复的草稿可能覆盖较新的修改。",
-    "draftViewLatest": "在新标签页查看最新页面。",
-    "draftRestore": "恢复草稿",
-    "draftDiscard": "放弃草稿",
-    "draftUnavailable": "此标签页无法保存恢复草稿。离开页面前请先保存修改。"
+    "toc": "本页目录",
+    "templates": {
+      "blank": "空白页",
+      "brief": "项目背景卡",
+      "tq_rfi": "TQ/RFI 澄清单",
+      "co_claim": "变更 CO 档案",
+      "vendor_vdr": "供应商评审纪要",
+      "mom": "会议纪要 MOM",
+      "wiki_index": "知识库总索引",
+      "lint_schema": "知识库巡检规则",
+      "wiki_log": "知识库维护与巡检日志"
+    },
+    "engineering": {
+      "headerTitle": "工程文控头属性",
+      "editMeta": "编辑文控",
+      "metaSaved": "文控属性已保存",
+      "metaEmptyHint": "未设置文号与工程分类，点击右侧完善文控头。",
+      "aiPinnedShort": "AI 背景",
+      "sourcePlaceholder": "例如：业主 / 供应商 A / 内部",
+      "supersededBanner": "此文档已被替代（已作废），AI 检索与默认列表已自动排除。",
+      "goToReplacement": "前往替代版本：{title}",
+      "fields": {
+        "docNo": "文号",
+        "docType": "类别",
+        "discipline": "专业",
+        "revision": "版次",
+        "docStatus": "状态",
+        "supersededBy": "替代文档（最新版）",
+        "sourceParty": "来源方",
+        "effectiveDate": "生效日期",
+        "pinnedForAi": "AI 背景置顶",
+        "aiPolicy": "AI 写入策略"
+      },
+      "docType": {
+        "brief": "项目背景卡",
+        "baseline": "基线决策",
+        "tq_rfi": "技术澄清 TQ/RFI",
+        "co_claim": "变更/索赔 CO",
+        "vendor_vdr": "供应商资料 VDR",
+        "mom": "会议纪要 MOM",
+        "lesson": "经验教训",
+        "archive": "历史归档"
+      },
+      "discipline": {
+        "general": "综合/管理",
+        "process": "工艺",
+        "piping": "管道",
+        "mechanical": "机械",
+        "electrical": "电气",
+        "instrument": "仪控",
+        "hvac": "暖通",
+        "civil_steel": "土建钢结构",
+        "procurement": "采购商务"
+      },
+      "docStatus": {
+        "draft": "草稿",
+        "review": "待确认",
+        "effective": "有效",
+        "superseded": "已替代"
+      },
+      "aiPolicy": {
+        "read_only": "AI 只读",
+        "append_only": "AI 仅追加",
+        "editable": "AI 可编辑"
+      }
+    },
+    "attachments": {
+      "title": "原始文件附件区",
+      "hint": "存放 PDF 规范、图纸、Excel 清单、往来邮件（.msg/.eml）等原始交付文件。",
+      "empty": "暂无原始附件，拖入或点击上传。"
+    },
+    "revisions": {
+      "title": "版本历史快照",
+      "description": "每次编辑正文、修改版次或 AI 追加前自动保存历史快照，可预览并一键回滚。",
+      "button": "版本历史",
+      "empty": "尚无历史快照，文档发生修改后会自动留存版本。",
+      "preview": "预览",
+      "hidePreview": "收起预览",
+      "restore": "恢复此版本",
+      "restoreTitle": "恢复到快照 v{version}？",
+      "restoreBody": "恢复前系统会自动将当前内容保存为一条新快照，不会丢失现有内容。",
+      "restoreConfirm": "确认恢复",
+      "restored": "已恢复到快照 v{version}"
+    },
+    "distill": {
+      "title": "一键沉淀到项目文档",
+      "description": "将 {key} 的描述、跟进记录、关闭结论与附件清单沉淀为项目工程文档并自动建立互链。",
+      "button": "沉淀到项目文档",
+      "buttonShort": "沉淀",
+      "modes": {
+        "create": "新建项目文档",
+        "append": "追加到已有文档"
+      },
+      "targetDoc": "目标项目文档",
+      "selectTargetDoc": "请选择要追加的项目文档…",
+      "sectionHeading": "追加章节标题",
+      "contentLabel": "沉淀内容（Markdown，可留空自动生成）",
+      "contentPlaceholder": "留空将自动汇总任务基本信息、描述、最新跟进记录、关闭结论与附件清单；也可在此直接编辑自定义内容。",
+      "contentHint": "支持标准 Markdown 标题、列表与表格。",
+      "submit": "确认沉淀并关联",
+      "success": "已沉淀到项目文档「{title}」并自动关联",
+      "openDoc": "打开文档",
+      "afterClosure": "保存关闭记录后，立即打开「一键沉淀到项目文档」",
+      "searchTargetDoc": "搜索文档标题或文件号…",
+      "noAppendableDocs": "当前项目下没有可追加的文档（仅展示非只读且未作废页面）。",
+      "appendHint": "仅显示非「AI 只读」且未作废的文档，追加后会自动与当前任务互链。"
+    },
+    "hideTree": "隐藏目录",
+    "showTree": "显示目录",
+    "resizeTree": "调整目录宽度（双击重置）",
+    "hideToc": "隐藏本页目录",
+    "showToc": "显示本页目录",
+    "resizeToc": "调整本页目录宽度（双击重置）",
+    "leaveConfirmTitle": "有未保存的页面修改",
+    "leaveConfirmBody": "离开或退出编辑前，请选择保存当前修改、放弃修改，或留在本页继续编辑。",
+    "saveAndLeave": "保存并离开",
+    "discardAndLeave": "放弃并离开",
+    "continueEditing": "继续编辑",
+    "saveConflict": "文档在你编辑期间已被他人或 AI 更新，请先复制需要保留的内容并刷新后再提交。",
+    "backlinks": "反向引用",
+    "noBacklinks": "暂无其他文档在正文中引用此页。",
+    "lint": {
+      "button": "健康检查",
+      "title": "知识库健康检查与自定义巡检",
+      "description": "零成本检查当前项目的文档结构问题；也可以自定义关注项，复制指令交给你的 AI 助手按规则巡检。",
+      "projectLabel": "检查项目",
+      "selectProject": "选择项目…",
+      "loading": "正在检查项目文档结构…",
+      "scannedDocs": "已扫描 {count} 篇文档",
+      "emptyTitle": "结构健康检查全部通过",
+      "emptyBody": "未发现置顶超限、同文号生效冲突、超期草稿或作废页引用。",
+      "openSchemaDoc": "打开巡检规则",
+      "openLogDoc": "打开巡检日志",
+      "openDoc": "打开文档",
+      "relatedDoc": "引用目标",
+      "tabs": {
+        "audit": "结构健康检查",
+        "ai": "自定义 AI 巡检"
+      },
+      "severity": {
+        "error": "需处理",
+        "warn": "建议核查",
+        "info": "提示"
+      },
+      "rules": {
+        "pinned_overflow": "AI 置顶过多或过长",
+        "duplicate_doc_no": "同文号多篇同时有效",
+        "superseded_ref": "引用了已作废/已删除文档",
+        "stale_draft": "草稿长期未复核",
+        "missing_meta": "生效文档缺少分类",
+        "orphan_doc": "孤立无引用页面"
+      },
+      "aiFocusLabel": "1. 勾选本次想让 AI 重点核查的内容",
+      "focuses": {
+        "conflicts": "对照近期任务最新跟进，排查专题页过时或矛盾处",
+        "unarchived_done": "排查已完成（done）但尚未归档/沉淀的任务",
+        "pinned_bloat": "检查「AI 背景置顶」页面是否篇幅过长或内容重复"
+      },
+      "outputModeLabel": "2. 选择 AI 查完后的输出方式",
+      "outputModes": {
+        "report_only": "只输出报告，不改任何文档",
+        "append_log": "出报告 + 追加记录到巡检日志",
+        "create_draft": "出报告 + 仅新建待确认草稿"
+      },
+      "outputSafetyHint": "无论选哪种方式，都会要求 AI 严格遵守《知识库巡检规则》，绝不直接改写「有效基线」。",
+      "customNoteLabel": "3. 补充范围或重点关注对象（可选）",
+      "customNotePlaceholder": "例如：重点核对 HIPS 变更或 VDR-03 采购包",
+      "promptPreview": "生成的巡检指令（可复制发给你的 AI 助手）",
+      "copyPrompt": "一键复制巡检指令",
+      "copied": "已复制巡检指令，可直接粘贴给你的 AI 助手执行"
+    }
   },
   "handoffs": {
     "title": "交接单",
@@ -1350,5 +1597,209 @@
     "tooLarge": "“{name}”超出大小限制",
     "download": "下载",
     "loadFailed": "附件加载失败"
+  },
+  "guide": {
+    "title": "使用说明",
+    "subtitle": "按工程日常协同场景整理的操作速查，不熟悉 AI 工具也能快速上手。",
+    "searchPlaceholder": "搜索关键词，例如：跟进、子任务、Excel、AI 背景置顶…",
+    "clearSearch": "清除搜索",
+    "tabsLabel": "使用说明场景分类",
+    "tocTitle": "本页章节",
+    "agentTag": "AI 协同",
+    "adminBadge": "含管理员",
+    "adminContactNote": "成员管理、自定义字段与定时推送需由系统管理员配置。",
+    "emptyTitle": "没有找到匹配的使用说明",
+    "emptyBody": "换个关键词试试，或切回「全部」查看完整章节。",
+    "resetFilters": "查看全部说明",
+    "labels": {
+      "what": "做什么",
+      "where": "点哪里",
+      "tip": "提醒"
+    },
+    "tabs": {
+      "all": "全部",
+      "quickStart": "3分钟上手",
+      "tasks": "任务与跟进",
+      "hierarchy": "主/子任务",
+      "excel": "Excel 批量",
+      "docs": "知识库与AI背景",
+      "aiAdmin": "接入AI与管理"
+    },
+    "links": {
+      "dashboard": "前往工作台",
+      "followUpDue": "今日/逾期应跟进",
+      "waitingExternal": "等待外部方清单",
+      "allTasks": "打开全部任务",
+      "reviewingTasks": "我负责确认的",
+      "projects": "浏览项目列表",
+      "topTasks": "只看顶层主任务",
+      "openListForExcel": "去列表导出/导入",
+      "docsHome": "打开知识库",
+      "aiPinnedDocs": "查看 AI 背景页",
+      "baselineDocs": "查看有效基线",
+      "apiKeys": "管理 API 密钥",
+      "adminUsers": "用户管理",
+      "adminTaskConfig": "任务配置",
+      "adminWebhooks": "Webhook 设置",
+      "draftDocs": "查看待确认草稿"
+    },
+    "sections": {
+      "quickStart": {
+        "shortTitle": "1. 上班3分钟工作台",
+        "title": "每天上班 3 分钟怎么看工作台",
+        "summary": "打开首页先按三张队列处理当天最紧要的催办和确认事项。",
+        "cards": {
+          "followUpQueue": {
+            "title": "今日/逾期应跟进",
+            "what": "集中列出到期该跟进或已逾期未跟进的任务，防止接口人久拖遗忘。",
+            "where": "工作台「今日/逾期应跟进」板块 → 点「查看全部」进入专页逐条处理。",
+            "tip": "每催办完一条记得更新「下次跟进日期」，它就会从今天队列里挪走。"
+          },
+          "waitingQueue": {
+            "title": "等待外部方清单",
+            "what": "一眼看出业主、设计院或供应商已经卡了多少天，按等待天数从久到近排序。",
+            "where": "工作台「等待外部方」快捷数 → 点进后按等待天数重点发函或电话催办。",
+            "tip": "只有填了「等待对象」或「开始等待日期」的未关闭任务才会进入此队列。"
+          },
+          "reviewAndSearch": {
+            "title": "待确认任务与 Ctrl+K 快搜",
+            "what": "复核同事或 AI 助手提交的结果，或用键盘 1 秒直达任意任务、项目与文档。",
+            "where": "工作台上方「待确认」卡片，或任意页面按 Ctrl + K 输入编号/关键字。",
+            "tip": "输入精确任务编号（如 PJ-1）回车可直接跳进详情页。"
+          }
+        }
+      },
+      "tasks": {
+        "shortTitle": "2. 任务字段分工",
+        "title": "任务字段怎么填不混淆",
+        "summary": "写对字段位置，团队接手和 AI 总结都不会抓错重点。",
+        "cards": {
+          "assigneeVsReviewer": {
+            "title": "负责人 vs 确认人",
+            "what": "区分“谁去推着办”和“谁来把关验收”。",
+            "where": "任务详情右侧「详细信息」→ 分别选择「负责人」与「确认人」。",
+            "tip": "设置了确认人后，任务会自动出现在对方工作台的「待确认」栏里。"
+          },
+          "descVsFollowUp": {
+            "title": "正文描述 vs 跟进记录",
+            "what": "正文保留任务范围、背景依据和验收要求；日常邮件回复与沟通纪要走跟进记录。",
+            "where": "任务详情下方切换到「跟进记录」，填写每次进展并顺带更新下一步行动。",
+            "tip": "不要每次来回改写正文描述，让历史进展按时间留在跟进记录和关联文档里。"
+          },
+          "waitingAndClosure": {
+            "title": "外部等待与结项证据",
+            "what": "跟踪无账号的外部单位，并在关闭任务时留下经得起审计的结论依据。",
+            "where": "右侧「等待对象 / 开始等待日期」记录外部责任人；切完成或取消时按弹窗填「关闭结果」并挂文档或链接。",
+            "tip": "拒绝空关任务：有批复邮件或签字件链接时，随手附到结项证据里。"
+          }
+        }
+      },
+      "hierarchy": {
+        "shortTitle": "3. 主任务与子任务",
+        "title": "主任务与子任务怎么拆",
+        "summary": "用最多 3 层结构把复杂变更和采购包拆细，四套视图协同推进。",
+        "cards": {
+          "splitWbs": {
+            "title": "最多 3 级拆解与各自生命周期",
+            "what": "主任务管总体变更/工作包，子任务（及最多第 3 级孙任务）承载可独立关闭的动作。",
+            "where": "在任务详情下方点「添加子任务」或「关联已有任务」，也可在列表右键/批量「设为子任务」。",
+            "tip": "关闭主任务不会自动关闭未完成的子任务，系统在关闭时会给出提醒。"
+          },
+          "fourViews": {
+            "title": "列表 / 看板 / 时间线 / 日历怎么切",
+            "what": "同一批任务在不同视图按需折叠或展开，适合例会汇报与个人排期。",
+            "where": "项目「任务」页顶部切 4 个视图；列表默认「父子层级」并支持悬停「+ 子任务」；看板默认「主任务卡片」（点数字展开子任务，可切「展开全部」）；日历可一键开关「显示子任务」。",
+            "tip": "看板和日历的展开偏好会记住在当前浏览器，不影响其他人。"
+          },
+          "deleteProtection": {
+            "title": "删除主任务二选一保护",
+            "what": "防止删主单时把底下还在推进的子任务误删掉。",
+            "where": "点任务右上角菜单「删除」时按弹窗选择处理方式。",
+            "tip": "默认「将子任务提升为独立主任务」，确实不要才选「连同全部子任务一并删除」。"
+          }
+        }
+      },
+      "excel": {
+        "shortTitle": "4. Excel 导出导入",
+        "title": "Excel 怎么批量导出和导入",
+        "summary": "台账导出汇报、多行批量建单都能直接和表格往返。",
+        "cards": {
+          "exportXlsx": {
+            "title": "按当前筛选导出 16 列台账",
+            "what": "把目前筛出来的任务整表导成 Excel，包含所属主任务编号、等待天数、最新进展与关闭结果。",
+            "where": "在全局任务或项目列表页先选好筛选条件，点表格右上角「导出 Excel」。",
+            "tip": "导出的内容和界面筛选结果一致，开周例会前先筛选再导出最省事。"
+          },
+          "importTemplate": {
+            "title": "下载模板批量导入（含主子关系）",
+            "what": "一次性导入几十条新任务或给已有主单挂一批子任务。",
+            "where": "点列表右上角「导入 Excel」→ 先下载模板填表，若要挂子任务则在「所属主任务」列填父单编号（如 PJ-1）。",
+            "tip": "上传后先看系统「预检」提示确认没有未知状态或超 3 层报错，再点确认导入。"
+          }
+        }
+      },
+      "docs": {
+        "shortTitle": "5. 知识库与 AI 置顶",
+        "title": "知识库文控与「AI 背景置顶」怎么用",
+        "summary": "正文需要显式点击保存；文控头和 AI 开关决定团队与助手如何读取文档。",
+        "cards": {
+          "explicitSave": {
+            "title": "正文编辑：点「保存」才生效",
+            "what": "修改正文时不会悄悄覆盖或弹窗强塞旧草稿，只有你点「保存」才写入服务端。",
+            "where": "文档详情页点右上角「编辑」改正文；未保存切走其他页面时会弹出「保存并离开 / 放弃并离开 / 继续编辑」。",
+            "tip": "若他人或 AI 刚改过同一页，点保存会提示版本冲突，方便核对后再存。"
+          },
+          "effectiveBaselines": {
+            "title": "什么进入「有效基线」，和「AI 背景置顶」有何区别？",
+            "what": "把文控类别设为「设计基准/规范」且状态设为「有效」的文档，会自动归入「有效基线」视图；它是施工采购的正式执行依据，「AI 背景置顶」则是让 AI 开工前必读的背景卡或总索引。",
+            "where": "文档详情页点「编辑文控」，选对文控类别与状态；旧版被替换后把状态改成「已替代/作废」并关联新版，可配合设为「AI 只读」防止误改。",
+            "tip": "只把当前有效依据放进有效基线；旧版改成作废后，列表和 AI 会自动跳过它。"
+          },
+          "aiPinned": {
+            "title": "「AI 背景置顶」怎么勾最顺手",
+            "what": "勾上后，AI 助手每次帮这个项目整理邮件、查进度或写周报前会自动先读这几页，不用每次反复介绍项目背景。",
+            "where": "文档详情页点「编辑文控」→ 打开「AI 背景置顶」；「AI 背景页」视图可集中查看已置顶页面。",
+            "tip": "每个项目只勾 1～3 篇简短概览、总索引或核心接口表，超过 4000 字的历史流水账不要置顶。"
+          },
+          "aiWritePolicy": {
+            "title": "「AI 写入权限」与项目巡检规则",
+            "what": "分三档管住 AI 改动边界：「只读」只能看不能改；「仅追加」只能在末尾补记录，不能改旧内容；「可编辑」允许更新正文。初始化目录还会生成「知识库巡检规则」（只读）与「维护与巡检日志」（仅追加）。",
+            "where": "「编辑文控」→ 选择 AI 权限；团队约定让 AI 遵守的规矩，由工程师写在「知识库巡检规则」里勾选生效。",
+            "tip": "合同基线和巡检规则设为「只读」，会议纪要、维护日志和历史归档设为「仅追加」。"
+          },
+          "kbLintAndAiAudit": {
+            "title": "文档健康检查与自定义 AI 巡检",
+            "what": "点一下即可免费查出 6 类结构隐患（置顶过多/过长、同文号多生效版、超期草稿、引用已作废页、缺分类、孤立页）；也可按项目需要自选关注项让 AI 帮查错。",
+            "where": "知识库顶部或项目文档页点击「健康检查」；切到「自定义 AI 巡检」，勾选关注项与输出方式（仅出报告 / 写巡检日志 / 建草稿），一键复制指令发给你的 AI 助手。",
+            "tip": "输出方式默认不改库，即使建草稿也只会新建待确认版本，不会偷偷覆盖正式基线。"
+          },
+          "wikiBacklinksDistill": {
+            "title": "「反向引用」与任务结项追加到专题页",
+            "what": "文档之间互引后能反向追查影响范围；重要任务关闭时也能直接把结论追加进已有专题页，越滚越厚，不必堆一堆零散单页。",
+            "where": "正文里贴入本系统文档链接（/docs/编号），目标页底部「反向引用」会自动列出引用页；任务详情点「沉淀到项目文档」→ 切到「追加到已有文档」，搜索选定专题页即可。",
+            "tip": "把旧文档改作废前，先看一眼它底部的「反向引用」，顺手把还在引用它的专题页链接更新掉。"
+          }
+        }
+      },
+      "aiAdmin": {
+        "shortTitle": "6. 接入 AI 与管理",
+        "title": "怎么把 AI 助手接进来一起干活",
+        "summary": "三步把外部 AI 工具安全接入当前工作台，日常只需管理钥匙与授权范围。",
+        "cards": {
+          "connectAgent": {
+            "title": "三步连接你的 AI 助手",
+            "what": "让你的 AI 助手替你查项目进度、补跟进记录、查知识库或起草周报，且每条操作都会标明「通过 Agent」。",
+            "where": "① 在左下角「API 密钥」新建一个密钥并保留默认推荐档位；② 复制页面给出的一键配置发给你的 AI 工具；③ 若只让它管特定项目，勾选项目白名单即可。",
+            "tip": "不想让 AI 改动任何数据时选「只读」档位；不授予管理员级别权限时它无法删单或改系统配置。"
+          },
+          "adminQuick": {
+            "title": "管理员极简速查",
+            "what": "统一维护团队账号、专业部门、项目自定义栏目和每日自动推送。",
+            "where": "左侧「系统管理」分组 → 分别进入「用户管理」「专业与部门」「任务配置」「Webhook」。",
+            "tip": "工程台账需要新增文件号、版次、CO 编号或金额栏时，在「任务配置」按项目添加自定义字段即可。"
+          }
+        }
+      }
+    }
   }
 }

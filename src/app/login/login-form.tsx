@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
@@ -20,7 +20,15 @@ function safeInternalPath(next?: string) {
   }
 }
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({
+  next,
+  onFocusChange,
+  onPendingChange,
+}: {
+  next?: string;
+  onFocusChange?: (focused: boolean) => void;
+  onPendingChange?: (pending: boolean) => void;
+}) {
   const t = useTranslations("auth");
   const te = useTranslations("errors");
   const router = useRouter();
@@ -29,6 +37,16 @@ export function LoginForm({ next }: { next?: string }) {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    onPendingChange?.(pending);
+  }, [pending, onPendingChange]);
+
+  useEffect(() => {
+    return () => {
+      onPendingChange?.(false);
+    };
+  }, [onPendingChange]);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -57,8 +75,19 @@ export function LoginForm({ next }: { next?: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-5" noValidate aria-busy={pending}>
-      <div className="space-y-2.5">
+    <form
+      onSubmit={onSubmit}
+      onFocusCapture={() => onFocusChange?.(true)}
+      onBlurCapture={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          onFocusChange?.(false);
+        }
+      }}
+      className="space-y-4"
+      noValidate
+      aria-busy={pending}
+    >
+      <div className="space-y-2">
         <Label htmlFor="username" className="text-sm font-medium">{t("username")}</Label>
         <Input
           ref={usernameRef}
@@ -71,12 +100,12 @@ export function LoginForm({ next }: { next?: string }) {
           autoCapitalize="none"
           enterKeyHint="next"
           disabled={pending}
-          className="h-12 rounded-xl border-border/80 bg-card/70 px-4 text-base shadow-none sm:text-sm"
+          className="h-11 rounded-xl border-input bg-background/60 dark:bg-secondary/60 px-3.5 text-base shadow-none transition-colors focus-visible:bg-card sm:text-sm"
           aria-invalid={!!error}
           aria-describedby={error ? "login-error" : undefined}
         />
       </div>
-      <div className="space-y-2.5">
+      <div className="space-y-2">
         <Label htmlFor="password" className="text-sm font-medium">{t("password")}</Label>
         <div className="relative">
           <Input
@@ -88,11 +117,18 @@ export function LoginForm({ next }: { next?: string }) {
             autoComplete="current-password"
             enterKeyHint="done"
             disabled={pending}
-            className="h-12 rounded-xl border-border/80 bg-card/70 px-4 pr-12 text-base shadow-none sm:text-sm"
+            className="h-11 rounded-xl border-input bg-background/60 dark:bg-secondary/60 px-3.5 pr-11 text-base shadow-none transition-colors focus-visible:bg-card sm:text-sm"
             aria-invalid={!!error}
             aria-describedby={error ? "login-error" : undefined}
           />
-          <button type="button" aria-label={t(passwordVisible ? "hidePassword" : "showPassword")} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((value) => !value)} disabled={pending} className="absolute inset-y-0 right-1 flex min-w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+          <button
+            type="button"
+            aria-label={t(passwordVisible ? "hidePassword" : "showPassword")}
+            aria-pressed={passwordVisible}
+            onClick={() => setPasswordVisible((value) => !value)}
+            disabled={pending}
+            className="absolute inset-y-0 right-1 flex min-w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+          >
             {passwordVisible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
           </button>
         </div>
@@ -102,7 +138,7 @@ export function LoginForm({ next }: { next?: string }) {
         role="alert"
         className={
           error
-            ? "flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive/8 px-3.5 py-3 text-sm leading-6 text-destructive"
+            ? "flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive/8 px-3.5 py-2.5 text-sm leading-6 text-destructive"
             : "sr-only"
         }
       >
@@ -113,10 +149,19 @@ export function LoginForm({ next }: { next?: string }) {
           </>
         ) : null}
       </div>
-      <Button type="submit" className="mt-2 h-12 w-full rounded-xl text-sm font-semibold shadow-[0_8px_24px_-14px_rgba(0,0,0,0.45)]" disabled={pending}>
+      <Button
+        type="submit"
+        className="group mt-1 h-11 w-full rounded-xl text-sm font-semibold shadow-[0_10px_24px_-14px_rgba(29,78,216,0.55)] dark:shadow-[0_12px_28px_-14px_rgba(0,0,0,0.75)]"
+        disabled={pending}
+      >
         {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
         <span>{pending ? t("signingIn") : t("signIn")}</span>
-        {!pending && <ArrowRight className="ml-auto size-4" aria-hidden />}
+        {!pending && (
+          <ArrowRight
+            className="ml-auto size-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+            aria-hidden
+          />
+        )}
       </Button>
     </form>
   );

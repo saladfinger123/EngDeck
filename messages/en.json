@@ -48,7 +48,7 @@
     "projects": "Projects",
     "admin": "Administration",
     "users": "Users",
-    "departments": "Departments",
+    "departments": "Disciplines & depts",
     "settings": "Settings",
     "recentProjects": "Projects",
     "noProjects": "No projects yet",
@@ -60,7 +60,8 @@
     "webhooks": "Webhooks",
     "navigation": "Main navigation",
     "collapseSidebar": "Collapse sidebar",
-    "expandSidebar": "Expand sidebar"
+    "expandSidebar": "Expand sidebar",
+    "guide": "Guide"
   },
   "topbar": {
     "search": "Search tasks, projects and docs…",
@@ -98,7 +99,9 @@
     "heroBody": "Self-hosted projects, docs, and MCP.",
     "feature1": "Confirmation & follow-ups",
     "feature2": "Linked knowledge base",
-    "feature3": "Audited native MCP"
+    "feature3": "Audited native MCP",
+    "pauseMotion": "Pause background motion",
+    "playMotion": "Play background motion"
   },
   "dashboard": {
     "greetingMorning": "Good morning, {name}",
@@ -199,7 +202,11 @@
       "followUpDue": "Due today or overdue",
       "anyWaiting": "External waiting",
       "waitingOnly": "Waiting on external",
-      "notWaiting": "Not waiting"
+      "notWaiting": "Not waiting",
+      "level": "Level",
+      "anyLevel": "All levels",
+      "topOnly": "Master tasks",
+      "subOnly": "Subtasks"
     },
     "columns": {
       "key": "Key",
@@ -254,7 +261,10 @@
       "nextFollowUpDate": "Next follow-up date",
       "nextAction": "Next action",
       "waitingOn": "Waiting on",
-      "completionCriteria": "Completion criteria"
+      "completionCriteria": "Completion criteria",
+      "parent": "Parent task",
+      "noParent": "None (top-level)",
+      "parentPlaceholder": "Optional: attach as subtask"
     },
     "detail": {
       "details": "Details",
@@ -278,7 +288,10 @@
       "unlink": "Unlink",
       "noLinkedDocs": "No linked docs.",
       "searchDocs": "Search docs…",
-      "createDoc": "New page"
+      "createDoc": "New page",
+      "deleteHasSubtasks": "This task has {count} active subtasks. Choose how to proceed:",
+      "deleteStrategyPromote": "Promote subtasks to top-level tasks",
+      "deleteStrategyCascade": "Delete together with all subtasks"
     },
     "waitingDays": "Waiting {days} days",
     "followUpOverdue": "Follow-up overdue",
@@ -315,7 +328,8 @@
       "attachmentsEvidence": "Link task attachments",
       "urlEvidence": "Evidence URL",
       "evidenceItem": "{kind} #{id}",
-      "submit": "Save closure"
+      "submit": "Save closure",
+      "openSubtasksWarning": "Note: {count} subtasks are still open. Closing this master task will not close its subtasks."
     },
     "table": {
       "columns": "Display fields",
@@ -341,7 +355,14 @@
       "openFull": "Open full task",
       "returnToView": "Back to previous view",
       "viewStateError": "Could not save or restore the previous view.",
-      "storageError": "Could not save your field display preference."
+      "storageError": "Could not save your field display preference.",
+      "subtaskProgress": "Subtasks {done}/{total}",
+      "subtaskOverdue": "{count} overdue",
+      "addSubtaskInline": "Add subtask",
+      "subtaskPlaceholder": "Subtask title, Enter to create (Esc to cancel)",
+      "setParent": "Set parent",
+      "promote": "Promote to top-level",
+      "contextParent": "Context parent"
     },
     "excel": {
       "export": "Export Excel",
@@ -357,7 +378,10 @@
       "clearSelection": "Clear",
       "selectAll": "Select all on page",
       "selectRow": "Select {key}",
-      "updated": "Updated {count} tasks"
+      "updated": "Updated {count} tasks",
+      "setParent": "Set parent",
+      "promote": "Promote to top-level",
+      "chooseParent": "Search parent task"
     },
     "import": {
       "title": "Import tasks from Excel",
@@ -395,7 +419,9 @@
         "due_date_invalid": "Due date must be YYYY-MM-DD",
         "date_order_invalid": "Start date must be on or before due date",
         "follow_up_date_invalid": "Follow-up date must be YYYY-MM-DD",
-        "estimate_invalid": "Invalid estimate hours"
+        "estimate_invalid": "Invalid estimate hours",
+        "parent_unknown": "Parent task key not found",
+        "parent_depth_exceeded": "Parent exceeds max depth (3 levels)"
       },
       "fileErrors": {
         "invalid_file": "Could not read the file. Upload an .xlsx workbook.",
@@ -461,7 +487,14 @@
       "waitingSince": "waiting since",
       "nextFollowUpDate": "next follow-up date",
       "nextAction": "next action",
-      "completionCriteria": "completion criteria"
+      "completionCriteria": "completion criteria",
+      "docNo": "Doc number",
+      "docType": "Document type",
+      "discipline": "Discipline",
+      "revision": "Revision",
+      "docStatus": "Control status",
+      "pinnedForAi": "Pinned for AI",
+      "aiPolicy": "AI write policy"
     },
     "doc_linked": "linked the doc {title}",
     "doc_unlinked": "unlinked the doc {title}",
@@ -565,8 +598,32 @@
       "deleteNeedsArchive": "Archive the project before deleting it."
     },
     "docsTab": {
-      "empty": "No project docs yet. Write specs, meeting notes and decisions here.",
-      "new": "New doc"
+      "empty": "No project documents yet. Initialize the engineering folder skeleton or create a project brief, TQ/RFI, CO, or MOM.",
+      "new": "New doc",
+      "viewTree": "Tree",
+      "viewRegister": "Document register",
+      "initSkeleton": "Init engineering folders",
+      "skeletonDone": "Engineering folders initialized: {created} created, {skipped} existing kept",
+      "filteredCount": "Showing {shown} of {total} docs",
+      "filterPlaceholder": "Filter by doc no., title, or source…",
+      "allTypes": "All types",
+      "allDisciplines": "All disciplines",
+      "allStatuses": "All statuses",
+      "onlyBaselines": "Effective baselines",
+      "onlyAiPinned": "Pinned for AI",
+      "tasksCount": "{count} tasks",
+      "columns": {
+        "docNo": "Doc No.",
+        "title": "Title",
+        "docType": "Type",
+        "discipline": "Discipline",
+        "revision": "Rev",
+        "docStatus": "Status",
+        "sourceParty": "Source",
+        "aiPolicy": "AI policy",
+        "linkedTasks": "Tasks",
+        "updatedAt": "Updated"
+      }
     }
   },
   "views": {
@@ -594,7 +651,11 @@
     "moved": "Moved {key} to {status}",
     "addTask": "Add task",
     "closedHint": "Closed tasks untouched for 30 days are hidden.",
-    "count": "{count}"
+    "count": "{count}",
+    "subtasksCollapsed": "Master cards",
+    "subtasksFlat": "Show all",
+    "expandSubtasks": "Expand {count} subtasks",
+    "collapseSubtasks": "Collapse subtasks"
   },
   "timeline": {
     "day": "Days",
@@ -612,7 +673,8 @@
     "next": "Next month",
     "more": "+{count} more",
     "hint": "Tasks appear on their due date. Drag a task to another day to reschedule it.",
-    "milestoneDue": "Milestone due"
+    "milestoneDue": "Milestone due",
+    "showSubtasks": "Show subtasks"
   },
   "milestones": {
     "title": "Milestones",
@@ -709,7 +771,11 @@
     "searchTask": "Search tasks by title or key",
     "noDependencies": "Not linked to other tasks.",
     "remove": "Remove link",
-    "blockedNotice": "{count, plural, one {Waiting on # open task} other {Waiting on # open tasks}}"
+    "blockedNotice": "{count, plural, one {Waiting on # open task} other {Waiting on # open tasks}}",
+    "linkExistingSubtask": "Link existing task",
+    "unlinkSubtask": "Promote to top-level",
+    "clearParent": "Set as top-level task",
+    "searchParent": "Search project tasks by key or title"
   },
   "customFields": {
     "title": "Custom fields",
@@ -828,8 +894,8 @@
     "resetDone": "Password reset. The user has been signed out everywhere."
   },
   "departments": {
-    "title": "Departments",
-    "subtitle": "Organize people into a department tree.",
+    "title": "Disciplines & departments",
+    "subtitle": "Manage engineering discipline spaces and organizational departments. Spaces with a discipline code appear in the Knowledge Base for cross-team engineering collaboration.",
     "new": "New department",
     "empty": "No departments yet.",
     "members": "{count, plural, =0 {No members} one {# member} other {# members}}",
@@ -844,10 +910,14 @@
       "leader": "Leader",
       "noLeader": "No leader",
       "created": "Department created",
-      "updated": "Department updated"
+      "updated": "Department updated",
+      "disciplineCode": "Engineering discipline",
+      "noDiscipline": "General department (non-discipline)"
     },
     "deleteConfirm": "Delete {name}? Members will be moved out of this department.",
-    "deleted": "Department deleted"
+    "deleted": "Department deleted",
+    "initDisciplines": "Init engineering disciplines",
+    "initDisciplinesDone": "Discipline spaces initialized: {created} created, {skipped} already existed"
   },
   "settings": {
     "title": "Settings",
@@ -906,11 +976,18 @@
     "imageUploadFailed": "Could not upload image",
     "undo": "Undo",
     "redo": "Redo",
-    "saveHint": "Ctrl + S to save"
+    "saveHint": "Ctrl + S to save",
+    "table": "Insert table",
+    "addRow": "Add row below",
+    "addColumn": "Add column after",
+    "deleteRow": "Delete row",
+    "deleteColumn": "Delete column",
+    "deleteTable": "Delete table",
+    "tableCol": "Col"
   },
   "docs": {
     "title": "Knowledge base",
-    "subtitle": "Company, department and project documentation in one tree.",
+    "subtitle": "Project document control, engineering discipline knowledge, and shared templates built for human+AI collaboration.",
     "new": "New page",
     "newSub": "New subpage",
     "searchPlaceholder": "Search pages by title or content",
@@ -918,21 +995,27 @@
       "recent": "Recently updated",
       "favorites": "Favorites",
       "following": "Watching",
-      "visited": "Recently visited"
+      "visited": "Recently visited",
+      "ai_context": "AI context",
+      "baselines": "Active baselines",
+      "drafts": "Drafts & review"
     },
     "empty": {
       "recent": "No pages yet. Create the first one to start your knowledge base.",
       "favorites": "Star a page to keep it here.",
       "following": "Watch a page to get notified when it changes.",
       "visited": "Pages you open will show up here.",
-      "search": "No pages match your search."
+      "search": "No pages match your search.",
+      "ai_context": "No AI-pinned background pages yet. Enable “Pinned for AI” on a project brief or key baseline.",
+      "baselines": "No effective baseline documents yet.",
+      "drafts": "No draft or pending-review documents right now."
     },
     "spaces": {
-      "org": "Organization",
-      "department": "Departments",
-      "project": "Projects"
+      "org": "Templates & glossary",
+      "department": "Discipline spaces",
+      "project": "Project spaces"
     },
-    "orgSpace": "Company wiki",
+    "orgSpace": "Templates & glossary",
     "noPages": "No pages",
     "pages": "{count, plural, =0 {No pages} one {# page} other {# pages}}",
     "tree": "Pages",
@@ -941,7 +1024,6 @@
     "save": "Save",
     "saved": "Page saved",
     "cancelEdit": "Cancel",
-    "discardConfirm": "Discard your unsaved changes?",
     "unsaved": "Unsaved changes",
     "favorite": "Add to favorites",
     "unfavorite": "Remove from favorites",
@@ -972,17 +1054,182 @@
       "titleLabel": "Title",
       "titlePlaceholder": "e.g. Release checklist",
       "created": "Page created",
-      "noSpace": "You don't have permission to create pages in any space."
+      "noSpace": "You don't have permission to create pages in any space.",
+      "template": "Engineering template"
     },
     "notFoundTitle": "Page not found",
     "notFoundBody": "It may have been deleted, or you may not have access to it.",
-    "draftRecoveryTitle": "Recover unsaved page edits?",
-    "draftRecoveryBody": "This tab has unsaved edits to this page. Restore them or discard the draft.",
-    "draftRecoveryChanged": "This page changed since your draft began. Saving a restored draft could replace newer edits.",
-    "draftViewLatest": "View the latest page in a new tab.",
-    "draftRestore": "Restore draft",
-    "draftDiscard": "Discard draft",
-    "draftUnavailable": "This tab cannot keep a recovery draft. Save your changes before leaving this page."
+    "toc": "On this page",
+    "templates": {
+      "blank": "Blank page",
+      "brief": "Project brief",
+      "tq_rfi": "TQ / RFI log",
+      "co_claim": "Change order (CO)",
+      "vendor_vdr": "Vendor VDR review",
+      "mom": "Meeting minutes (MOM)",
+      "wiki_index": "Wiki index",
+      "lint_schema": "KB lint rules (Schema)",
+      "wiki_log": "KB maintenance & lint log"
+    },
+    "engineering": {
+      "headerTitle": "Engineering document control",
+      "editMeta": "Edit control",
+      "metaSaved": "Document control metadata saved",
+      "metaEmptyHint": "No doc number or engineering metadata set yet.",
+      "aiPinnedShort": "AI context",
+      "sourcePlaceholder": "e.g. Owner / Vendor A / Internal",
+      "supersededBanner": "This document is superseded and excluded from default lists and AI retrieval.",
+      "goToReplacement": "Open replacement: {title}",
+      "fields": {
+        "docNo": "Doc No.",
+        "docType": "Category",
+        "discipline": "Discipline",
+        "revision": "Revision",
+        "docStatus": "Status",
+        "supersededBy": "Superseded by",
+        "sourceParty": "Source party",
+        "effectiveDate": "Effective date",
+        "pinnedForAi": "Pin for AI context",
+        "aiPolicy": "AI write policy"
+      },
+      "docType": {
+        "brief": "Project brief",
+        "baseline": "Baseline",
+        "tq_rfi": "TQ / RFI",
+        "co_claim": "CO / Claim",
+        "vendor_vdr": "Vendor VDR",
+        "mom": "MOM",
+        "lesson": "Lesson learned",
+        "archive": "Archive"
+      },
+      "discipline": {
+        "general": "General",
+        "process": "Process",
+        "piping": "Piping",
+        "mechanical": "Mechanical",
+        "electrical": "Electrical",
+        "instrument": "Instrument",
+        "hvac": "HVAC",
+        "civil_steel": "Civil & Steel",
+        "procurement": "Procurement"
+      },
+      "docStatus": {
+        "draft": "Draft",
+        "review": "In review",
+        "effective": "Effective",
+        "superseded": "Superseded"
+      },
+      "aiPolicy": {
+        "read_only": "AI read-only",
+        "append_only": "AI append-only",
+        "editable": "AI editable"
+      }
+    },
+    "attachments": {
+      "title": "Original file attachments",
+      "hint": "Store source PDFs, drawings, Excel schedules, and correspondence (.msg/.eml) alongside this document.",
+      "empty": "No original files attached yet. Drag and drop or click Upload."
+    },
+    "revisions": {
+      "title": "Revision history",
+      "description": "Automatic snapshots saved before content edits, revision updates, or AI appends. Preview and restore anytime.",
+      "button": "History",
+      "empty": "No revision snapshots yet. Snapshots are created automatically on edits.",
+      "preview": "Preview",
+      "hidePreview": "Hide preview",
+      "restore": "Restore",
+      "restoreTitle": "Restore snapshot v{version}?",
+      "restoreBody": "Your current version will be backed up as a new snapshot automatically before restoring.",
+      "restoreConfirm": "Restore version",
+      "restored": "Restored to snapshot v{version}"
+    },
+    "distill": {
+      "title": "Distill to project doc",
+      "description": "Archive {key}'s description, follow-ups, closure result, and attachments into a project document and link it automatically.",
+      "button": "Distill to project doc",
+      "buttonShort": "Distill",
+      "modes": {
+        "create": "Create new doc",
+        "append": "Append to existing doc"
+      },
+      "targetDoc": "Target project document",
+      "selectTargetDoc": "Choose a project document to append to…",
+      "sectionHeading": "Section heading",
+      "contentLabel": "Content (Markdown, leave blank to auto-generate)",
+      "contentPlaceholder": "Leave blank to auto-summarize task details, follow-ups, closure results, and attachments — or write custom Markdown here.",
+      "contentHint": "Supports headings, lists, checklists, and GFM tables.",
+      "submit": "Distill & link",
+      "success": "Distilled into “{title}” and linked to task",
+      "openDoc": "Open doc",
+      "afterClosure": "Open “Distill to project doc” right after saving closure",
+      "searchTargetDoc": "Search by doc title or Doc No.…",
+      "noAppendableDocs": "No writable, active documents found in this project (read-only and superseded docs are hidden).",
+      "appendHint": "Shows active, non-read-only docs only. Appending also links the doc to this task automatically."
+    },
+    "hideTree": "Hide sidebar",
+    "showTree": "Show sidebar",
+    "resizeTree": "Resize sidebar (double-click to reset)",
+    "hideToc": "Hide outline",
+    "showToc": "Show outline",
+    "resizeToc": "Resize outline (double-click to reset)",
+    "leaveConfirmTitle": "Unsaved edits on this page",
+    "leaveConfirmBody": "Save your changes before leaving, discard them, or stay on this page to keep editing.",
+    "saveAndLeave": "Save & leave",
+    "discardAndLeave": "Discard & leave",
+    "continueEditing": "Keep editing",
+    "saveConflict": "This document changed while you were editing. Copy any text you need, refresh, and save again.",
+    "backlinks": "Backlinks",
+    "noBacklinks": "No other documents reference this page yet.",
+    "lint": {
+      "button": "Health Check",
+      "title": "Knowledge Base Health Check & Custom AI Lint",
+      "description": "Instantly detect structural issues in this project at zero AI cost, or build a safe semantic lint prompt for your AI assistant.",
+      "projectLabel": "Project",
+      "selectProject": "Select project…",
+      "loading": "Checking project documents…",
+      "scannedDocs": "{count} docs scanned",
+      "emptyTitle": "All structural checks passed",
+      "emptyBody": "No pinned overflow, duplicate active doc numbers, stale drafts, or superseded links found.",
+      "openSchemaDoc": "Open Lint Rules",
+      "openLogDoc": "Open Lint Log",
+      "openDoc": "Open",
+      "relatedDoc": "Referenced doc",
+      "tabs": {
+        "audit": "Health Check",
+        "ai": "Custom AI Lint"
+      },
+      "severity": {
+        "error": "Action needed",
+        "warn": "Review suggested",
+        "info": "Notice"
+      },
+      "rules": {
+        "pinned_overflow": "Too many / long AI-pinned docs",
+        "duplicate_doc_no": "Duplicate effective Doc No.",
+        "superseded_ref": "Links to superseded/deleted doc",
+        "stale_draft": "Stale draft",
+        "missing_meta": "Effective doc missing category",
+        "orphan_doc": "Unlinked orphan page"
+      },
+      "aiFocusLabel": "1. Choose what your AI assistant should review",
+      "focuses": {
+        "conflicts": "Compare recent task follow-ups against topic docs for outdated or conflicting statements",
+        "unarchived_done": "Find closed (done) tasks whose decisions are not yet archived in docs",
+        "pinned_bloat": "Check if AI-pinned background docs are bloated or redundant"
+      },
+      "outputModeLabel": "2. Choose how AI reports findings",
+      "outputModes": {
+        "report_only": "Report only (make no changes)",
+        "append_log": "Report + append summary to Lint Log",
+        "create_draft": "Report + create draft docs for review"
+      },
+      "outputSafetyHint": "Every mode instructs the AI to obey the project's read-only Lint Rules doc and never overwrite effective baselines.",
+      "customNoteLabel": "3. Extra focus scope or Doc/CO refs (optional)",
+      "customNotePlaceholder": "e.g. Focus on HIPS scope changes or VDR-03 package",
+      "promptPreview": "Generated lint instruction (copy & paste to your AI assistant)",
+      "copyPrompt": "Copy Lint Instruction",
+      "copied": "Copied lint instruction — paste it to your AI assistant"
+    }
   },
   "handoffs": {
     "title": "Handover",
@@ -1350,5 +1597,209 @@
     "tooLarge": "“{name}” is too large",
     "download": "Download",
     "loadFailed": "Couldn't load attachments"
+  },
+  "guide": {
+    "title": "User Guide",
+    "subtitle": "Quick scenario-based workflows for project delivery and working with your AI assistant in plain terms.",
+    "searchPlaceholder": "Search topics, e.g. follow-up, subtask, Excel, AI pinned...",
+    "clearSearch": "Clear search",
+    "tabsLabel": "Guide sections",
+    "tocTitle": "On this page",
+    "agentTag": "AI Collaboration",
+    "adminBadge": "Includes Admin",
+    "adminContactNote": "User accounts, custom fields, and automated notifications are managed by administrators.",
+    "emptyTitle": "No matching guide items",
+    "emptyBody": "Try another keyword or switch back to All to browse every section.",
+    "resetFilters": "Show all topics",
+    "labels": {
+      "what": "Purpose",
+      "where": "Where",
+      "tip": "Tip"
+    },
+    "tabs": {
+      "all": "All",
+      "quickStart": "3-Min Start",
+      "tasks": "Tasks & Follow-ups",
+      "hierarchy": "Parent & Subtasks",
+      "excel": "Excel Sync",
+      "docs": "Docs & AI Context",
+      "aiAdmin": "AI Setup & Admin"
+    },
+    "links": {
+      "dashboard": "Open Dashboard",
+      "followUpDue": "Follow-ups Due Today",
+      "waitingExternal": "Waiting on External",
+      "allTasks": "All Tasks",
+      "reviewingTasks": "Awaiting My Review",
+      "projects": "Browse Projects",
+      "topTasks": "Top-Level Tasks Only",
+      "openListForExcel": "Export / Import in List",
+      "docsHome": "Knowledge Base",
+      "aiPinnedDocs": "AI-Pinned Background",
+      "baselineDocs": "Active Baselines",
+      "apiKeys": "Manage API Keys",
+      "adminUsers": "Users",
+      "adminTaskConfig": "Task Config",
+      "adminWebhooks": "Webhooks",
+      "draftDocs": "View Drafts"
+    },
+    "sections": {
+      "quickStart": {
+        "shortTitle": "1. 3-Min Daily Check",
+        "title": "3-Minute Daily Dashboard Check",
+        "summary": "Start every morning by scanning the three action queues on your home dashboard.",
+        "cards": {
+          "followUpQueue": {
+            "title": "Follow-ups Due Today / Overdue",
+            "what": "Brings together open tasks whose next follow-up date has arrived so nothing stalls quietly.",
+            "where": "Dashboard -> 'Follow-ups due today' -> click 'View all' to work through them in order.",
+            "tip": "Update the Next follow-up date as soon as you finish chasing so it leaves today's queue."
+          },
+          "waitingQueue": {
+            "title": "Waiting on External Parties",
+            "what": "Shows how many days an item has waited on the owner, licensor, contractor, or vendor.",
+            "where": "Dashboard 'Waiting external' counter -> open list sorted by longest wait.",
+            "tip": "Any open task with Waiting on or Waiting since filled appears here automatically."
+          },
+          "reviewAndSearch": {
+            "title": "Awaiting Review & Ctrl+K Search",
+            "what": "Verify deliverables submitted for your sign-off or jump anywhere in one keystroke.",
+            "where": "Top 'Review' card on Dashboard, or press Ctrl + K (Cmd + K on Mac) anywhere.",
+            "tip": "Typing an exact task key like PJ-1 takes you straight to that task."
+          }
+        }
+      },
+      "tasks": {
+        "shortTitle": "2. Task Fields",
+        "title": "Using Task Fields Without Confusion",
+        "summary": "Putting details in the right place keeps handoffs clean and summaries accurate.",
+        "cards": {
+          "assigneeVsReviewer": {
+            "title": "Assignee vs Reviewer",
+            "what": "Separate who drives the work from who checks and signs off the deliverable.",
+            "where": "Task detail right sidebar -> pick Assignee and Reviewer independently.",
+            "tip": "Setting a Reviewer automatically places the task into their 'Awaiting Review' queue."
+          },
+          "descVsFollowUp": {
+            "title": "Description vs Follow-up Logs",
+            "what": "Keep scope and acceptance rules in Description; log every email update or call under Follow-ups.",
+            "where": "Below the task body -> open 'Follow-ups' tab to append dated notes and refresh Next action.",
+            "tip": "Avoid overwriting the main description on every reply so history stays traceable."
+          },
+          "waitingAndClosure": {
+            "title": "External Tracking & Closure Proof",
+            "what": "Track external contacts without system logins and record proof when closing tasks.",
+            "where": "Sidebar 'Waiting on / Waiting since'; when moving to Done/Cancelled, fill Result and attach evidence.",
+            "tip": "Link approval emails, signed receipts, or archived docs when closing any key deliverable."
+          }
+        }
+      },
+      "hierarchy": {
+        "shortTitle": "3. Parent & Subtasks",
+        "title": "Breaking Down Parent & Subtasks",
+        "summary": "Split large change orders or procurement packages up to 3 levels across all four project views.",
+        "cards": {
+          "splitWbs": {
+            "title": "Up to 3 Levels with Independent Tracking",
+            "what": "Top parents hold the package overview while subtasks and grandchildren track closable actions.",
+            "where": "Inside any task use 'Add subtask' or 'Link existing', or assign a parent from lists and bulk actions.",
+            "tip": "Closing a parent never auto-closes open subtasks; a reminder appears in the closure dialog."
+          },
+          "fourViews": {
+            "title": "Switching List, Board, Timeline & Calendar",
+            "what": "Collapse or flatten parent-child trees depending on whether you are reviewing or executing.",
+            "where": "Project Tasks tab: List defaults to tree view (+ inline quick add); Board defaults to 'Parent cards' (click count badge to expand, or switch 'All flat'); Timeline indents children; Calendar has a 'Show subtasks' toggle.",
+            "tip": "Board and Calendar subtask preferences are saved in your browser without affecting teammates."
+          },
+          "deleteProtection": {
+            "title": "Safe Parent Deletion Choices",
+            "what": "Prevent accidentally wiping active subtasks when deleting a parent item.",
+            "where": "Task menu '...' -> Delete prompts you to pick how to handle active subtasks.",
+            "tip": "By default subtasks are promoted to top-level tasks; choose cascade only when discarding the whole group."
+          }
+        }
+      },
+      "excel": {
+        "shortTitle": "4. Excel Import/Export",
+        "title": "Batch Export & Import with Excel",
+        "summary": "Export filtered registers for meetings or upload dozens of tasks cleanly in one workbook.",
+        "cards": {
+          "exportXlsx": {
+            "title": "Exporting the 16-Column Register",
+            "what": "Exports your currently filtered tasks including Parent key, waiting days, latest progress, and closure result.",
+            "where": "Set filters on All Tasks or Project List -> click 'Export Excel' at the top right.",
+            "tip": "Exports always match your active filters, making pre-meeting register prep one click."
+          },
+          "importTemplate": {
+            "title": "Template Pre-Check & Subtask Import",
+            "what": "Create tasks and subtasks in bulk using the downloaded starter spreadsheet.",
+            "where": "Click 'Import Excel' -> download template, put parent key (e.g. PJ-1) in the Parent column, then run pre-check.",
+            "tip": "Fix any highlighted row warnings from pre-check before clicking confirm import."
+          }
+        }
+      },
+      "docs": {
+        "shortTitle": "5. Docs & AI Pinning",
+        "title": "Document Control & AI Background Pinning",
+        "summary": "Edits require explicit saving, while control metadata guides both your team and AI helpers.",
+        "cards": {
+          "explicitSave": {
+            "title": "Editing pages: saved only when you click Save",
+            "what": "Changes stay in the editor without stealth local drafts or recovery popups — nothing hits the server until you click Save.",
+            "where": "Click Edit on a doc page; if you switch pages with unsaved edits, choose Save & Leave, Discard & Leave, or Keep Editing.",
+            "tip": "If someone else or an AI updated the page first, Save warns you of a conflict so no work is silently overwritten."
+          },
+          "effectiveBaselines": {
+            "title": "What counts as an Active Baseline vs. AI-Pinned Background",
+            "what": "Docs with category set to Design Basis / Spec and status set to Effective automatically appear under Active Baselines — your official execution references. AI-Pinned Background is separate: short startup context pages for the AI.",
+            "where": "Use Edit Doc Control to set category/status; when a revision is replaced, set the old doc to Superseded and link the replacement (and consider Read-Only for baselines).",
+            "tip": "Only keep current governing documents as effective baselines; superseded pages drop out of default views and AI context."
+          },
+          "aiPinned": {
+            "title": "Using AI-Pinned Background cleanly",
+            "what": "Pinned docs are read automatically before your AI assistant summarizes emails, tracks progress, or writes reports for the project.",
+            "where": "Click Edit Doc Control -> toggle Pin for AI context, or open the AI-Pinned Background view to review them.",
+            "tip": "Pin 1 to 3 concise overview/index/contact pages per project; keep long logs unpinned (under 4,000 chars per pinned doc)."
+          },
+          "aiWritePolicy": {
+            "title": "AI Write Policy & Project Lint Rules",
+            "what": "Three policies protect documents: Read-Only (view only), Append-Only (add new sections at the bottom only), and Editable. Project initialization also creates a read-only Lint Rules doc and an append-only Maintenance & Lint Log.",
+            "where": "Choose AI Policy in Edit Doc Control; maintain human-checked team rules inside the project's Lint Rules page.",
+            "tip": "Keep baselines and Lint Rules Read-Only; use Append-Only for MOMs, maintenance logs, and task archives."
+          },
+          "kbLintAndAiAudit": {
+            "title": "Health Check & Custom AI Lint",
+            "what": "One click catches 6 structural issues free of charge (too many/long pinned docs, duplicate Doc No., stale drafts, links to superseded pages, missing category, orphan pages) — plus lets you copy a tailored semantic check instruction for your AI assistant.",
+            "where": "Click Health Check in the Knowledge Base header or project Docs tab; switch to Custom AI Lint, pick checks and output mode (Report only / Append log / Create drafts), and click Copy Lint Instruction.",
+            "tip": "Default output makes zero changes, and even Draft mode creates unapproved drafts instead of modifying effective baselines."
+          },
+          "wikiBacklinksDistill": {
+            "title": "Backlinks & Appending Task Closures to Topic Docs",
+            "what": "Cross-linking pages builds automatic backlinks so you know what depends on a page; closing tasks can append conclusions directly into an existing topic doc instead of creating isolated fragments.",
+            "where": "Link any internal /docs/<id> page in content to populate the bottom Backlinks list; on a task page click Distill to project doc -> Append to existing doc and search for your topic page.",
+            "tip": "Before marking an old document Superseded, check its Backlinks panel so you can update pages still pointing to it."
+          }
+        }
+      },
+      "aiAdmin": {
+        "shortTitle": "6. AI Setup & Admin",
+        "title": "Connecting Your AI Assistant & Admin Basics",
+        "summary": "Connect an AI helper safely in three steps, plus a quick index of admin settings.",
+        "cards": {
+          "connectAgent": {
+            "title": "Connect Your AI Helper in 3 Steps",
+            "what": "Let an AI assistant look up project status, append follow-ups, or summarize weekly reports with every change stamped 'via Agent'.",
+            "where": "1) Open 'API keys' at the bottom left and create a key with the default recommended mode; 2) Copy the one-click setup text into your AI tool; 3) Pick a project allowlist if you want to limit its scope.",
+            "tip": "Pick Read-only if the assistant should only answer questions; standard keys cannot delete tasks or alter system settings."
+          },
+          "adminQuick": {
+            "title": "Administrator Quick Reference",
+            "what": "Centralize user onboarding, departments/disciplines, project custom columns, and daily digest schedules.",
+            "where": "Left sidebar 'Administration' -> Users, Disciplines & depts, Task configuration, and Webhooks.",
+            "tip": "Need columns like Doc No., Rev, CO#, or Amount? Add per-project Custom Fields under Task configuration."
+          }
+        }
+      }
+    }
   }
 }
