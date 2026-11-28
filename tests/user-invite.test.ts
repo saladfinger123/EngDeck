@@ -34,7 +34,7 @@ describe("user-invite helpers", () => {
       locale: "zh-CN",
     });
     assert.match(zhCreate, /【EngDeck 账号邀请】/);
-    assert.match(zhCreate, /https:\/\/engdeck\.example\.com\/login\?username=alex.chen/);
+    assert.match(zhCreate, /https:\/\/engdeck\.example\.com\/login\?username=alex\.chen/);
     assert.match(zhCreate, /初始密码：Xk9mP2vQ7nR4/);
 
     const zhReset = buildInviteMessage({

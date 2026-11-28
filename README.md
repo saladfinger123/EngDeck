@@ -70,7 +70,7 @@ ENGDECK_URL=http://localhost:4317 ENGDECK_API_KEY="你的API密钥" node mcp-bri
 
 ## Agent Skill
 
-仓库内置 [`skills/engdeck/`](skills/engdeck/)（当前 `v1.2.0`），封装了 EngDeck 每日催办队列、3 级主/子任务 WBS、工程化知识库（LLM Wiki 巡检/反向引用/结项沉淀）、Excel 往返与 MCP Agent 操作规范。
+仓库内置 [`skills/engdeck/`](skills/engdeck/)（当前 `v1.4.0`），封装了 EngDeck 每日催办队列、3 级主/子任务 WBS、工程化知识库（LLM Wiki 巡检/反向引用/结项沉淀）、Excel 往返与 MCP Agent 操作规范。
 
 - **通过 CLI 安装**：
 

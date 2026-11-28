@@ -43,7 +43,7 @@ test("resolveEffectiveSidebarCollapsed auto-collapses on /docs unless manually o
   );
   assert.equal(
     resolveEffectiveSidebarCollapsed({
-      pathname: "/projects/PJ",
+      pathname: "/projects/EPC01",
       userPrefCollapsed: true,
       docsOverrideExpanded: true,
     }),
