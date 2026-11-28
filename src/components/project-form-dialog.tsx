@@ -13,10 +13,12 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppData } from "@/components/app-data";
+import { ProjectAppearancePicker } from "@/components/project-badge";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserPicker } from "@/components/user-picker";
 import { ApiClientError, api } from "@/lib/api-client";
 import { PROJECT_COLORS } from "@/lib/labels";
+import { pickNextProjectColor, type ProjectIconKey } from "@/lib/project-appearance";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +65,7 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
   const tc = useTranslations("common");
   const te = useTranslations("errors");
   const tcf = useTranslations("customFields");
-  const { users, me } = useAppData();
+  const { users, me, projects } = useAppData();
   const router = useRouter();
   const apiError = useApiError();
   const nameRef = useRef<HTMLInputElement>(null);
@@ -75,17 +77,18 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
   const [touched, setTouched] = useState<{ name?: boolean; key?: boolean; endDate?: boolean }>({});
   const [submitted, setSubmitted] = useState(false);
   const [keyConflict, setKeyConflict] = useState(false);
-  const blank = {
+  const makeBlank = () => ({
     name: "",
     key: "",
     description: "",
-    color: PROJECT_COLORS[0],
+    color: pickNextProjectColor(projects.map((p) => p.color), PROJECT_COLORS),
+    icon: null as ProjectIconKey | null,
     ownerId: me.id as number | null,
     startDate: "",
     endDate: "",
     memberIds: [] as number[],
-  };
-  const [form, setForm] = useState(blank);
+  });
+  const [form, setForm] = useState(makeBlank);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
   const isAdmin = me.role === "super_admin";
 
@@ -98,6 +101,12 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
+    if (nextOpen && !form.name && !form.key) {
+      setForm((f) => ({
+        ...f,
+        color: pickNextProjectColor(projects.map((p) => p.color), PROJECT_COLORS),
+      }));
+    }
     if (!nextOpen) {
       setTouched({});
       setSubmitted(false);
@@ -128,6 +137,7 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
           key: form.key,
           description: form.description.trim() || null,
           color: form.color,
+          icon: form.icon,
           ownerId: isAdmin ? (form.ownerId ?? me.id) : undefined,
           startDate: form.startDate || null,
           endDate: form.endDate || null,
@@ -136,7 +146,7 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
       });
       toast.success(t("created", { key: project.key }));
       handleOpenChange(false);
-      setForm(blank);
+      setForm(makeBlank());
       setKeyTouched(false);
       router.push(`/projects/${project.key}`);
       router.refresh();
@@ -226,9 +236,14 @@ export function ProjectFormDialog({ trigger }: { trigger: React.ReactNode }) {
           </div>
           <div className="grid gap-2">
             <span id="pf-color-label" data-slot="label" className="flex items-center gap-2 text-sm leading-none font-medium select-none">
-              {t("color")}
+              {t("appearance")}
             </span>
-            <ColorPicker ariaLabelledBy="pf-color-label" value={form.color} onChange={(c) => set("color", c)} />
+            <ProjectAppearancePicker
+              projectKey={form.key || "PJ"}
+              projectName={form.name.trim() || undefined}
+              value={{ color: form.color, icon: form.icon }}
+              onChange={(next) => setForm((f) => ({ ...f, color: next.color, icon: next.icon }))}
+            />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {isAdmin && (

@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import type { DocAiPolicy, DocDiscipline, DocStatus, DocType } from "@/lib/doc-engineering";
+import type { DocAiPolicy, DocStatus, DocType } from "@/lib/doc-engineering";
 import {
   boolean,
   date,
@@ -49,12 +49,29 @@ export const customFieldType = pgEnum("custom_field_type", ["text", "number", "d
 
 // ── Organization ────────────────────────────────────────────────────────────
 
+export const disciplines = pgTable(
+  "disciplines",
+  {
+    id: serial("id").primaryKey(),
+    code: varchar("code", { length: 32 }).notNull(),
+    name: varchar("name", { length: 80 }).notNull(),
+    nameEn: varchar("name_en", { length: 80 }),
+    description: text("description"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isSystem: boolean("is_system").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("disciplines_code_uq").on(t.code)],
+);
+
 export const departments = pgTable(
   "departments",
   {
     id: serial("id").primaryKey(),
     name: varchar("name", { length: 120 }).notNull(),
     code: varchar("code", { length: 32 }),
+    hasDocSpace: boolean("has_doc_space").notNull().default(false),
     description: text("description"),
     parentId: integer("parent_id"),
     leaderId: integer("leader_id"),
@@ -131,6 +148,7 @@ export const projects = pgTable(
     name: varchar("name", { length: 200 }).notNull(),
     description: text("description"),
     color: varchar("color", { length: 16 }),
+    icon: varchar("icon", { length: 32 }),
     status: projectStatus("status").notNull().default("active"),
     ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
     departmentId: integer("department_id").references(() => departments.id, { onDelete: "set null" }),
@@ -517,7 +535,7 @@ export const docs = pgTable(
     title: varchar("title", { length: 300 }).notNull(),
     docNo: varchar("doc_no", { length: 80 }),
     docType: varchar("doc_type", { length: 32 }).$type<DocType>(),
-    discipline: varchar("discipline", { length: 32 }).$type<DocDiscipline>(),
+    discipline: varchar("discipline", { length: 32 }),
     revision: varchar("revision", { length: 24 }),
     docStatus: varchar("doc_status", { length: 24 }).$type<DocStatus>().notNull().default("effective"),
     supersededByDocId: integer("superseded_by_doc_id"),
@@ -684,6 +702,7 @@ export const projectMembersRelations = relations(projectMembers, ({ one }) => ({
 }));
 
 export type User = typeof users.$inferSelect;
+export type Discipline = typeof disciplines.$inferSelect;
 export type Department = typeof departments.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type Task = typeof tasks.$inferSelect;

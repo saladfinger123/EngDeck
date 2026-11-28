@@ -15,8 +15,13 @@ export function GlobalSearch() {
   const t = useTranslations("topbar");
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  const [isMac, setIsMac] = useState(false);
 
   useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const platform = navigator.platform || navigator.userAgent;
+      if (/Mac|iPod|iPhone|iPad/i.test(platform)) setIsMac(true);
+    });
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -25,7 +30,10 @@ export function GlobalSearch() {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   return (
@@ -41,7 +49,9 @@ export function GlobalSearch() {
       >
         <Search className="size-4 shrink-0" aria-hidden="true" />
         <span className="flex-1 truncate">{t("search")}</span>
-        <kbd className="hidden rounded border bg-background px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
+        <kbd className="hidden rounded border bg-background px-1.5 font-mono text-[10px] sm:inline">
+          {isMac ? "⌘K" : "Ctrl K"}
+        </kbd>
       </button>
       {mounted && <LazyGlobalSearchDialog open={open} onOpenChange={setOpen} />}
     </>

@@ -14,7 +14,7 @@ export type Me = {
 };
 
 export type PickerUser = { id: number; username: string; displayName: string; avatarColor: string | null; departmentName?: string | null };
-export type PickerProject = { id: number; key: string; name: string; color: string | null };
+export type PickerProject = { id: number; key: string; name: string; color: string | null; icon?: string | null; canManage?: boolean };
 
 type AppData = { me: Me; meta: TaskMeta; users: PickerUser[]; projects: PickerProject[] };
 
@@ -28,4 +28,8 @@ export function useAppData() {
   const v = useContext(Ctx);
   if (!v) throw new Error("useAppData must be used within AppDataProvider");
   return v;
+}
+
+export function useOptionalAppData() {
+  return useContext(Ctx);
 }

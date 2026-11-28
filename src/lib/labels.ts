@@ -31,4 +31,17 @@ export function daysFromToday(date: string) {
   return Math.round((targetUtc - todayUtc) / 86400_000);
 }
 
-export const PROJECT_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#ec4899", "#14b8a6", "#64748b"];
+export const PROJECT_COLORS = [
+  "#2563eb",
+  "#0891b2",
+  "#059669",
+  "#65a30d",
+  "#d97706",
+  "#ea580c",
+  "#dc2626",
+  "#db2777",
+  "#9333ea",
+  "#4f46e5",
+  "#0284c7",
+  "#475569",
+];

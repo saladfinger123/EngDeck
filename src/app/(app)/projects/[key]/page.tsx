@@ -16,6 +16,7 @@ import { listTaskFacetRows, listTasks, listTasksByIds, listTasksQuery, statusBre
 import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
 import { TaskLine } from "@/components/task-row";
+import { ProjectBadge } from "@/components/project-badge";
 import { UserAvatar } from "@/components/user-avatar";
 import { TaskFilters } from "../../tasks/task-filters";
 import { customFieldsForProject } from "@/server/services/custom-fields";
@@ -122,12 +123,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
     <div className="mx-auto w-full max-w-7xl space-y-5 p-4 sm:p-6 lg:p-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-4">
-          <span
-            className="flex size-12 shrink-0 items-center justify-center rounded-xl text-sm font-semibold text-white shadow-sm"
-            style={{ backgroundColor: project.color ?? "#6366f1" }}
-          >
-            {project.key.slice(0, 3)}
-          </span>
+          <ProjectBadge project={project} size="xl" />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">{project.name}</h1>

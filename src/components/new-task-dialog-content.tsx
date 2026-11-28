@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useAppData, type PickerUser } from "@/components/app-data";
 import { LabelChip, type LabelLike } from "@/components/label-chip";
+import { ProjectBadge } from "@/components/project-badge";
 import { ParentTaskPicker, type ParentTaskRef } from "@/components/tasks/parent-task-picker";
 import { MetaSelect } from "@/components/meta-select";
 import { UserPicker } from "@/components/user-picker";
@@ -257,7 +258,7 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
                   <SelectContent>
                     {projects.map((p) => (
                       <SelectItem key={p.id} value={String(p.id)}>
-                        <span className="size-2 rounded-full" style={{ backgroundColor: p.color ?? "#6366f1" }} />
+                        <ProjectBadge project={p} size="xs" />
                         <span className="font-mono text-xs text-muted-foreground">{p.key}</span>
                         {p.name}
                       </SelectItem>

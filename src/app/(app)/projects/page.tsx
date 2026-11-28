@@ -7,6 +7,7 @@ import { listProjects, listProjectsQuery } from "@/server/services/projects";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { ProjectBadge } from "@/components/project-badge";
 import { ProjectFormDialog } from "@/components/project-form-dialog";
 import { UserAvatar } from "@/components/user-avatar";
 import { ProjectSearch } from "./project-search";
@@ -79,12 +80,7 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
                 className="vx-card-lift group flex flex-col rounded-xl border border-border/80 bg-card/70 p-5 hover:border-primary/35"
               >
                 <div className="flex items-start gap-3">
-                  <span
-                    className="flex size-10 shrink-0 items-center justify-center rounded-lg text-xs font-semibold text-white"
-                    style={{ backgroundColor: p.color ?? "#6366f1" }}
-                  >
-                    {p.key.slice(0, 3)}
-                  </span>
+                  <ProjectBadge project={p} size="lg" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <h3 className="truncate font-medium">{p.name}</h3>

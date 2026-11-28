@@ -21,7 +21,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppData } from "@/components/app-data";
-import { ColorPicker } from "@/components/project-form-dialog";
+import { ProjectAppearancePicker } from "@/components/project-badge";
+import { normalizeProjectIcon, type ProjectIconKey } from "@/lib/project-appearance";
 import { UserPicker } from "@/components/user-picker";
 import type { ProjectDTO } from "@/server/services/projects";
 import { api } from "@/lib/api-client";
@@ -39,6 +40,7 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
     name: project.name,
     description: project.description ?? "",
     color: project.color ?? PROJECT_COLORS[0],
+    icon: normalizeProjectIcon(project.icon) as ProjectIconKey | null,
     ownerId: project.owner?.id ?? null,
     startDate: project.startDate ?? "",
     endDate: project.endDate ?? "",
@@ -78,6 +80,7 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
                   name: form.name.trim(),
                   description: form.description.trim() || null,
                   color: form.color,
+                  icon: form.icon,
                   ownerId: form.ownerId ?? undefined,
                   startDate: form.startDate || null,
                   endDate: form.endDate || null,
@@ -98,8 +101,13 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
             <Textarea id="ps-desc" rows={4} value={form.description} onChange={(e) => set("description", e.target.value)} />
           </div>
           <div className="grid gap-2">
-            <Label>{t("form.color")}</Label>
-            <ColorPicker value={form.color} onChange={(c) => set("color", c)} />
+            <Label>{t("form.appearance")}</Label>
+            <ProjectAppearancePicker
+              projectKey={project.key}
+              projectName={form.name.trim() || project.name}
+              value={{ color: form.color, icon: form.icon }}
+              onChange={(next) => setForm((f) => ({ ...f, color: next.color, icon: next.icon }))}
+            />
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="grid gap-2">

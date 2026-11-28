@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { intersectAllowedProjects, isProjectAllowedByScope } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
+import { isProjectIconKey } from "@/lib/project-appearance";
 import { logChange, userSummaryColumns, type DbOrTx, type UserSummary } from "./common";
 
 type MemberRole = (typeof schema.projectMemberRole.enumValues)[number];
@@ -150,17 +151,32 @@ export async function listProjectNav(actor: Actor) {
   if (ids && ids.length === 0) return [];
   const filters = [eq(schema.projects.status, "active")];
   if (ids) filters.push(inArray(schema.projects.id, ids));
-  return db
-    .select({
-      id: schema.projects.id,
-      key: schema.projects.key,
-      name: schema.projects.name,
-      color: schema.projects.color,
-    })
-    .from(schema.projects)
-    .where(and(...filters))
-    .orderBy(desc(schema.projects.updatedAt))
-    .limit(50);
+  const admin = isAdmin(actor);
+  const [rows, memberships] = await Promise.all([
+    db
+      .select({
+        id: schema.projects.id,
+        key: schema.projects.key,
+        name: schema.projects.name,
+        color: schema.projects.color,
+        icon: schema.projects.icon,
+      })
+      .from(schema.projects)
+      .where(and(...filters))
+      .orderBy(desc(schema.projects.updatedAt))
+      .limit(50),
+    admin
+      ? Promise.resolve([])
+      : db
+          .select({ projectId: schema.projectMembers.projectId, role: schema.projectMembers.role })
+          .from(schema.projectMembers)
+          .where(eq(schema.projectMembers.userId, actor.user.id)),
+  ]);
+  const roleByProject = new Map(memberships.map((m) => [m.projectId, m.role]));
+  return rows.map((r) => {
+    const role = roleByProject.get(r.id);
+    return { ...r, canManage: admin || role === "owner" || role === "admin" };
+  });
 }
 
 export const getProject = cache(async function getProject(actor: Actor, idOrKey: string | number) {
@@ -221,6 +237,15 @@ export const createProjectInput = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().trim().max(5000).nullish(),
   color: z.string().max(16).nullish(),
+  icon: z
+    .preprocess(
+      (v) => (typeof v === "string" && v.trim() === "" ? null : typeof v === "string" ? v.trim().toLowerCase() : v),
+      z
+        .string()
+        .max(32)
+        .refine((v) => isProjectIconKey(v), "Invalid project icon")
+        .nullish(),
+    ),
   ownerId: z.number().int().optional(),
   departmentId: z.number().int().nullish(),
   startDate: dateStr,
