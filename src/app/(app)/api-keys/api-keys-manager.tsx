@@ -538,6 +538,7 @@ function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: st
 
   const key = secret ?? t("keyPlaceholder");
   const endpoint = `${origin}/api/mcp`;
+  const skillInstallCmd = "npx -y skills add https://github.com/saladfinger123/EngDeck --skill engdeck";
   const agentPrompt = t("agentPrompt", { endpoint, key });
   const cursor = JSON.stringify({ mcpServers: { engdeck: { url: endpoint, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
   const claudeCode = `claude mcp add --transport http engdeck ${endpoint} \\\n  --header "Authorization: Bearer ${key}"`;
@@ -711,6 +712,14 @@ function McpSetup({ origin, secret, onKeyCreated }: { origin: string; secret: st
           <CodeBlock code={stdio} />
         </TabsContent>
       </Tabs>
+      <div className="grid gap-1.5">
+        <Label className="text-xs text-muted-foreground">{t("skillTitle")}</Label>
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/50 py-1 pr-1 pl-3">
+          <code className="min-w-0 flex-1 truncate font-mono text-xs sm:text-sm">{skillInstallCmd}</code>
+          <CopyButton value={skillInstallCmd} />
+        </div>
+        <p className="text-xs text-muted-foreground">{t("skillHint")}</p>
+      </div>
       <p className="text-xs text-muted-foreground">{t("tools")}</p>
     </section>
   );

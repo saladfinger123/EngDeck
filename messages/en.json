@@ -1583,9 +1583,9 @@
     "keyPlaceholder": "YOUR_API_KEY",
     "usingNewKey": "Snippets below include the key you just created.",
     "copyAgentPrompt": "Copy agent connection prompt",
-    "agentPromptWithKey": "This prompt includes your new key. Paste it only into an agent you trust.",
-    "agentPromptWithoutKey": "No plaintext key is loaded; clicking creates a dedicated key automatically and includes it in the copied prompt. Paste it only into an agent you trust.",
-    "agentPrompt": "Connect EngDeck MCP in your current agent client. Endpoint: {endpoint}. Transport: Streamable HTTP. Authentication header: Authorization: Bearer {key}.\n\nCheck the client's supported MCP configuration and existing entries first. Preserve other MCP connections; back up any config file before editing it, and only add or update the connection named engdeck. Store the key securely and never print it in your reply, logs, or commits. If the key is the YOUR_API_KEY placeholder, ask me to provide the real key securely; do not guess it.\n\nAfter setup, actually call the read-only EngDeck tools whoami and list_projects from this agent client. Report connection, authentication, and tool-call results separately. Restart or refresh the client first if required. Do not change any EngDeck data.",
+    "agentPromptWithKey": "This prompt includes your new key and guides the agent to configure MCP and install the engdeck Skill. Paste it only into an agent you trust.",
+    "agentPromptWithoutKey": "No plaintext key is loaded; clicking creates a dedicated key automatically and copies a prompt that connects MCP and installs the engdeck Skill. Paste it only into an agent you trust.",
+    "agentPrompt": "Follow these three steps to connect EngDeck MCP and install/update the engdeck Skill in your current agent client:\n\n1. Connect EngDeck MCP\n- Endpoint: {endpoint}\n- Transport: Streamable HTTP\n- Authentication header: Authorization: Bearer {key}\n- Check the client's supported MCP configuration and existing entries first. Back up any config file before editing, preserve all other MCP connections, and only add or update the connection named engdeck. Store the key securely and never print it in replies, logs, or commits. If the key is the YOUR_API_KEY placeholder, ask me to provide the real key securely; do not guess it.\n\n2. Install or update the engdeck Skill (non-blocking)\n- First try running: `npx -y skills add https://github.com/saladfinger123/EngDeck --skill engdeck`\n- If that CLI does not fit the current client/environment or you need to write to a specific global skills directory (e.g. Antigravity `~/.gemini/config/skills/engdeck/`, Claude Code `~/.claude/skills/engdeck/`, Codex `~/.codex/skills/engdeck/`, or Cursor `~/.cursor/skills/engdeck/`), fetch from the public repository `https://raw.githubusercontent.com/saladfinger123/EngDeck/main/skills/engdeck/` and write these 3 files: `SKILL.md`, `references/mcp-and-api-playbook.md`, and `references/workflows-and-excel-guide.md`.\n- If this client does not support Skills or cannot reach GitHub, explain why clearly and skip this step without blocking MCP verification.\n\n3. Verify and report\n- Restart or refresh the client first if required, and do not modify any EngDeck data.\n- Call the read-only EngDeck tools `whoami` and `list_projects`, then report together: MCP connection/authentication/tool-call results + Skill install path and version (or skip reason).",
     "cursorHint": "Add to ~/.cursor/mcp.json (or .cursor/mcp.json in a project).",
     "claudeCodeHint": "Run in a terminal:",
     "claudeDesktopHint": "Claude Desktop only launches local servers, so use the bundled stdio bridge. Add to claude_desktop_config.json:",
@@ -1593,7 +1593,9 @@
     "stdio": "Other (stdio)",
     "tools": "Available tools: projects, tasks, comments, attachments, dashboard, and users & departments for administrators.",
     "agentPromptCopiedWithNewKey": "Created a new key and copied the agent connection prompt",
-    "agentPromptCopyRetry": "Key created, but clipboard write failed. Click again to copy."
+    "agentPromptCopyRetry": "Key created, but clipboard write failed. Click again to copy.",
+    "skillTitle": "Install / Update Agent Skill (optional)",
+    "skillHint": "Included in the one-click prompt; run this in a terminal after manual MCP setup or whenever updating the skill."
   },
   "webhooks": {
     "title": "Webhooks",
@@ -1951,8 +1953,8 @@
           "connectAgent": {
             "title": "Connect Your AI Helper in 3 Steps",
             "what": "Let an AI assistant look up project status, append follow-ups, or summarize weekly reports with every change stamped 'via Agent'.",
-            "where": "1) Open 'API keys' at the bottom left and create a key with the default recommended mode; 2) Copy the one-click setup text into your AI tool; 3) Pick a project allowlist if you want to limit its scope.",
-            "tip": "Pick Read-only if the assistant should only answer questions; standard keys cannot delete tasks or alter system settings."
+            "where": "1) Open 'API keys' at the bottom left and click 'Copy agent connection prompt' (auto-creates a standard key if none is loaded); 2) Paste it into your AI tool to configure MCP and install the engdeck Skill together; 3) Pick a project allowlist when creating a key if you want to restrict scope.",
+            "tip": "Create a Read-only key first if the assistant should only answer questions; to update the Skill later, run npx -y skills add https://github.com/saladfinger123/EngDeck --skill engdeck or ask your agent to refresh it."
           },
           "adminQuick": {
             "title": "Administrator Quick Reference",
