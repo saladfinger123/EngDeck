@@ -10,6 +10,9 @@
 | `state` | `open` / `closed` / `all` | 完成情况（未传入具体 `status` 时生效，默认 `open`） |
 | `status` | 状态 ID（逗号分隔） | 按具体状态筛选，优先级高于 `state` |
 | `project` | 项目 Key 或 ID | 仅 `/tasks` 全局列表使用 |
+| `level` | `all` / `top` / `sub` | 任务层级筛选：全部 / 仅主任务 / 仅子任务（`/tasks`） |
+| `parent` | `KEY-N` 或数字 ID | 按所属主任务筛选（支持 API / MCP / 列表参数） |
+| `hierarchy` | `1` / `0` | 项目列表树形开关：默认展开层级（`1`），传 `0` 切为平铺（项目任务页） |
 | `due` | `overdue` / `week` / `none` | 截止日期：已逾期 / 7 天内 / 未设置 |
 | `followUp` | `due` / `overdue` / `today` / `week` / `none` | 跟进日期：`due` 表示今日及逾期应跟进（对齐首页队列） |
 | `waiting` | `true` / `false` | 外部等待筛选：`true` 命中已填 `waitingOn` 或 `waitingSince` 的任务 |
@@ -19,7 +22,8 @@
 常用直达链接示例：
 - 今日及逾期必跟进清单：`/tasks?scope=all&followUp=due&sort=followUp`
 - 等待外部方台账（含全部成员）：`/tasks?scope=all&waiting=true`
-- 我名下逾期任务：`/tasks?scope=assigned&due=overdue`
+- 仅查看全部顶层主任务：`/tasks?scope=all&level=top`
+- 项目看板 / 时间线 / 日历：`/projects/<KEY>?view=board`、`?view=timeline`、`?view=calendar`
 
 ---
 
@@ -27,18 +31,19 @@
 
 ### 2.1 导出（`GET /api/v1/tasks/export`）
 - 与当前筛选条件及语言环境（`locale=zh-CN` / `en`）完全同步，单次上限 `5000` 条。
-- 导出包含 15 列：`KEY-N`、项目、标题、状态、类型、优先级、负责人、确认人、最新进展、下一步行动、等待对象、等待天数、下次跟进日期、截止日期、关闭结果。
+- 导出包含 **16 列**：`KEY-N`、**所属主任务**（`Parent`，第 2 列，填父任务 `KEY-N`）、项目、标题、状态、类型、优先级、负责人、确认人、最新进展、下一步行动、等待对象、等待天数、下次跟进日期、截止日期、关闭结果。
 - 文本单元格自动对 `=` / `+` / `-` / `@` 前缀做安全转义，防止 Excel 公式注入。
 
 ### 2.2 导入与预检（`POST /api/v1/tasks/import`）
 - **文件限制**：最大 `10 MB`，单次最多 `1000` 行；`title`（标题）为必填列。
 - **表头别名识别**：自动匹配中英文表头（大小写不敏感），例如：
+  - `Parent` / `所属主任务` / `父任务`（填同项目内已存在的 `KEY-N`）
   - `Title` / `标题` / `任务标题` / `名称`
   - `Status` / `状态`、`Type` / `类型`、`Priority` / `优先级`
   - `Assignee` / `负责人` / `执行人`、`Confirmer` / `确认人` / `审核人`
   - `Start Date` / `开始日期`、`Due Date` / `截止日期`、`Next Follow-Up Date` / `下次跟进日期`
   - `Next Action` / `下一步行动`、`Waiting On` / `等待对象`、`Estimate Hours` / `预估工时`
-- **操作建议**：先下载系统生成的模板再填表，先跑「预检」确认无未知状态/成员/日期格式报错，再点击确认导入。
+- **层级与预检规则**：若填写了不存在/跨项目的父任务将报 `parent_unknown`；若挂载后深度超过 **3 级**将报 `parent_depth_exceeded`。建议先下载系统生成的模板再填表并执行「预检」。
 
 ---
 
@@ -46,7 +51,7 @@
 
 ### 3.1 核心事件
 - 任务事件：`task.created`、`task.updated`、`task.commented`、`task.follow_up_added`、`task.closure_recorded`、`task.deleted`、`task.daily_digest`（每日摘要定时推送，含 `overdue`、`followUpDue`、`waiting` 三类计数与明细）
-- 协作与文档事件：交接单流转、文档创建/更新/删除、项目成员与里程碑变更（或订阅 `*` 通配）。
+- 协作与文档事件：交接单流转、文档创建/更新/删除/修订、项目成员与里程碑变更（或订阅 `*` 通配）。
 
 ### 3.2 验签头与兼容约定
 EngDeck 出站 Webhook 请求携带 HMAC-SHA256 签名与防重放时间戳：

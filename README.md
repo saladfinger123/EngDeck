@@ -70,7 +70,7 @@ ENGDECK_URL=http://localhost:4317 ENGDECK_API_KEY="你的API密钥" node mcp-bri
 
 ## Agent Skill
 
-仓库内置 [`skills/engdeck/`](skills/engdeck/)（当前 `v1.0.0`），封装了 EngDeck 每日催办队列、工程外部方追踪、Excel 往返与 MCP Agent 操作规范。
+仓库内置 [`skills/engdeck/`](skills/engdeck/)（当前 `v1.2.0`），封装了 EngDeck 每日催办队列、3 级主/子任务 WBS、工程化知识库（LLM Wiki 巡检/反向引用/结项沉淀）、Excel 往返与 MCP Agent 操作规范。
 
 - **通过 CLI 安装**：
 
@@ -79,5 +79,7 @@ npx skills add https://github.com/saladfinger123/EngDeck --skill engdeck
 ```
 
 - **手动安装**：将仓库内的 [`skills/engdeck/`](skills/engdeck/) 整目录复制到你的 Agent 全局技能目录（例如 `~/.gemini/config/skills/engdeck/`、`~/.claude/skills/engdeck/` 或 `~/.agents/skills/engdeck/`）。
+
+站内同步内置 [`/guide`](src/app/(app)/guide/page.tsx) 使用说明页面（中英双语、页内检索与场景直达）。
 
 数据位于 Docker 卷 `pgdata`（数据库）和 `uploads`（本地附件）。两者都要备份。若已设置 `S3_BUCKET`，改在存储桶一侧备份附件。

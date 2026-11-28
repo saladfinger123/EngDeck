@@ -47,4 +47,4 @@ agent-tools/
 .impeccable/review/
 .impeccable/build/
 .impeccable/config.local.json
-
+.pnpm-store/

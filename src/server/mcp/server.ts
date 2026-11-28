@@ -7,11 +7,15 @@ import type { Actor } from "../auth";
 import { ApiError } from "../errors";
 import { allTools } from "./tools";
 
-const INSTRUCTIONS = `EngDeck is a project management system. You act as the user who owns this API key, with exactly their permissions.
+const INSTRUCTIONS = `EngDeck is an engineering project delivery and knowledge base workspace. You act as the user who owns this API key, with exactly their permissions.
 - Tasks are identified by keys like PJ-12 (project key + number); projects by keys like PJ.
 - People are referenced by username (or "me"); statuses, types and priorities by the keys returned from list_task_options.
 - Dates are YYYY-MM-DD. Every change you make is recorded in the change log and marked as made via agent.
-- Start with get_dashboard or search_tasks to see the user's work.`;
+- Start with get_dashboard, search_tasks, or get_project_context (for engineering project background & active baselines).
+- Respect document aiPolicy: read_only docs cannot be modified; append_only docs (e.g. MOMs, archive/maintenance logs) must use append_doc instead of update_doc. Pass expectedUpdatedAt when updating docs.
+- Knowledge base Wiki workflow: use get_doc to inspect backlinks (incoming /docs/<id> references); run lint_project_docs to inspect deterministic KB health and follow project 《知识库巡检规则》 (read_only) when present, never silently overwriting effective baselines.
+- Hierarchy: create_task(parent) and update_task(parent) link subtasks (max depth 3, same project); search_tasks supports level (top/sub) and parent filters.
+- AI task authoring: write concise titles (<= 45 chars, e.g. "【Object】Action (Ref)"), structure descriptions as clean HTML starting with < (<p>, <h3>, <ul>, <li>, <strong>, <code>, <blockquote>, <a>, <table>; no raw Markdown or inline styles), fill nextAction, waitingOn, and completionCriteria without bot process noise, and archive long timelines to linked project docs.`;
 
 function errorResult(err: unknown): CallToolResult {
   let text: string;
