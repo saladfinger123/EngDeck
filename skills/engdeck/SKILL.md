@@ -3,7 +3,7 @@ name: engdeck
 description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高效使用技巧与 AI 协同实践指南。涵盖每日催办与外部等待队列、KEY-N 任务全生命周期与主子任务 WBS 层级、AI 任务去噪与规范化填写技巧、四视图与 Excel 批量往返、工程化知识库文控与 AI 上下文协议，以及通过 /api/mcp 或 mcp-bridge/engdeck-mcp.mjs 对接 AI Agent 的权限分级与操作规范（EngDeck usage, master/subtasks, engineering KB, AI task authoring, Excel round-trip, and MCP agent playbook）。
 ---
 
-# EngDeck 使用与 AI 协同实践指南 (v1.2.0)
+# EngDeck 使用与 AI 协同实践指南 (v1.3.0)
 
 本指南面向使用 **EngDeck** 开展工程项目交付、跨外部方催办协同、主子任务拆解、工程文控知识库沉淀与 AI Agent 自动化协作的工程师与管理员。
 
@@ -63,11 +63,12 @@ description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高
 
 1. **标题长度与结构（`<= 45` 字）**：采用 `【对象/站场】核心事项（关键编号）` 格式，一屏内可辨识，不在标题塞长句背景。
 2. **描述格式红线（合法 HTML，禁用裸 Markdown 与内联 `style`）**：
-   - EngDeck 任务 `description` 存储富文本 HTML：内容必须以 `<` 开头，仅使用白名单标签：`<p>`、`<h3>`、`<ul>`、`<li>`、`<ol>`、`<strong>`、`<code>`、`<blockquote>`、`<a>`、`<table>`/`<thead>`/`<tbody>`/`<tr>`/`<th>`/`<td>`、`<hr>`、`<br>`。
+   - EngDeck 任务 `description` 存储富文本 HTML：内容必须以 `<` 开头，仅使用白名单标签：`<p>`、`<h3>`、`<ul>`、`<li>`、`<ol>`、`<strong>`、`<code>`、`<blockquote>`、`<a>`、`<hr>`、`<br>`（注意：`<table>` 仅适用于知识库 `/docs`，任务 `description` 渲染器会剥离表格标签）。
    - **禁止**输出裸 Markdown（如 `**加粗**`、`### 标题`、`| col |`）或任何内联 `style="..."` 属性（会触发前端渲染降级或样式错位）。
-3. **控制正文体量与零噪声原则**：
-   - **标准执行任务（150–400 字）**：仅保留 3 个 `<h3>` 短块——**现状与结论**、**关键依据**（文件号/PO/邮件日期，用 `<code>` 包裹编号）、**风险或卡点**。
-   - **重大变更主任务模板**：主任务只保留总体范围、当前阶段判断与子任务 WBS 索引；**禁止**在任务正文堆砌跨数月的时间线或几十封历史邮件全文。
+3. **统一三段式卡片结构与邮件主题必填规范**：
+   - **标准执行任务（150–400 字）**：顶部 `<p><strong>结论：</strong>一句话说明当前阶段与核心卡点。</p>` + `<h3>关键信息</h3>`（对象/文件、当前卡点、关键接口人，关键编号用 `<code>` 包裹）+ `<h3>有效依据</h3>`。
+   - **重大变更主任务模板**：顶部 `<p><strong>定位：</strong>...</p>` + `<h3>变更概况</h3>` + `<h3>有效依据</h3>` + `<blockquote>完整历史时间线与原始邮件索引已归档至右侧「关联文档」；日常推进见下方「执行计划」与「跟进记录」。</blockquote>`；**禁止**在任务正文堆砌跨数月的时间线或几十封历史邮件全文。
+   - **有效依据必须标出可检索邮件主题**：凡源于邮件或由邮件推进的任务，`<h3>有效依据</h3>` 中**必须明确列出可检索的完整邮件主题**（用 `<code>` 包裹，附日期与发件人，如 `<li><strong>邮件主题：</strong><code>RE: Plant Expansion Phase II - Cable Routing Scope</code>（2026-11-27，Client PM；关键结论）</li>`），方便人工直接复制主题回搜原邮件；**禁止**仅写“11/27 邮件”或用 `Inbox/24xxx`、`Sent/15xx`、`UID`、`MID <...>` 等内部数字编号替代邮件主题。确无独立往来邮件（如纯本地 RFQ 包或内部口径任务）时，写明真实来源（如 `<strong>来源依据：</strong>本地 RFQ 包 / RFQ List Rev.02（无独立往来邮件）`），严禁臆造邮件主题。
    - **长记录归档至知识库**：超过一屏的时间线与完整邮件索引，统一归档到关联项目文档 `【历史归档】<KEY-N> ...`（通过 `create_doc` + `link_task_doc` 互链），任务卡片保持“当前决策面板”定位。
    - **零信息丢失 + 零 AI 废话**：去噪不等于删事实（所有关键编号、责任人、日期、金额必须保留在描述、结构化字段、自定义字段或归档文档之一）；严禁出现“本任务由 AI 自动整理”、“根据上述邮件分析如下”等机器人套话。
 
@@ -75,7 +76,7 @@ description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高
 - **工程空间与视图分工**：按 **AI 背景页 / 有效基线 / 待确认草稿 / 最近更新** 导航，区分「项目空间」「专业与部门」「公共模板与术语」：
   - **有效基线**（`docType = baseline` 且 `docStatus = effective`）：专门存放当前施工/采购/设计仍要照着执行的有效合同规范、设计输入或基线决议；过时或已被替代的版本改为 `superseded` 后会自动退出基线与默认检索。
   - **AI 背景置顶**（`pinnedForAi = true`）：AI 处理本项目任务/周报/问答前自动必读，每个项目建议控制在 **1～3 篇、单篇不超过 4000 字**（如项目背景卡、总索引），勿把长流水账全部置顶。
-- **8 项工程文控字段**：`docNo`（文件号）、`docType`（`brief` / `baseline` / `tq_rfi` / `co_claim` / `vendor_vdr` / `mom` / `lesson` / `archive`）、`discipline`（`general` / `process` / `piping` / `mechanical` / `electrical` / `instrument` / `hvac` / `civil_steel` / `procurement`）、`revision`、`docStatus`（`draft` / `review` / `effective` / `superseded`）、`sourceParty`、`effectiveDate`、`pinnedForAi` + `aiPolicy`（`editable` / `append_only` / `read_only`）。
+- **8 项工程文控字段**：`docNo`（文件号）、`docType`（`brief` / `baseline` / `tq_rfi` / `co_claim` / `vendor_vdr` / `mom` / `lesson` / `archive`）、`discipline`（默认含 `general` / `process` / `piping` / `mechanical` / `electrical` / `instrument` / `hvac` / `civil_steel` / `procurement`，可在管理端自定义扩展，通过 `list_disciplines` 获取实时编码）、`revision`、`docStatus`（`draft` / `review` / `effective` / `superseded`）、`sourceParty`、`effectiveDate`、`pinnedForAi` + `aiPolicy`（`editable` / `append_only` / `read_only`）。
 - **LLM Wiki 三闭环骨架**（`init_project_doc_skeleton` 一键生成）：
   - **项目背景卡 + 知识库总索引**（`brief` / `pinnedForAi = true`）：AI 启动项目的结构化入口。
   - **《知识库巡检规则》**（Schema，默认 `aiPolicy = read_only`）：由工程师维护勾选框与补充约束，AI 只读遵守。
