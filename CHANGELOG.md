@@ -4,6 +4,20 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-11-28
+
+### Added
+- **Engineering Disciplines & Department Doc Spaces (`drizzle/0006_disciplines_and_dept_spaces.sql`)**: Added configurable `disciplines` catalog (`code`, localized `name`/`nameEn`, active toggle, reorder, deletion guard) and `departments.hasDocSpace` toggle across `/admin/departments`, REST APIs (`/api/v1/disciplines`, `/api/v1/departments/reorder`), and MCP (`list_disciplines`, updated `create_department` / `update_department`).
+- **One-Click User Invite & Deactivated User Deletion**: Added one-click invite/reset message copy (`src/lib/user-invite.ts`), deletion impact preview (`GET /api/v1/users/[id]/delete-impact`), permanent deletion of deactivated users (`DELETE /api/v1/users/[id]`, `src/lib/user-delete.ts`), and MCP `delete_user` (`adminOnly`, `destructive`).
+- **Customizable Project Icon Badges (`drizzle/0007_project_icon.sql`)**: Added `projects.icon` (`src/lib/project-appearance.ts`, `src/components/project-badge.tsx`) with 20 curated Lucide icons, 12-color palette auto-selection, sidebar quick-edit popover, and MCP `create_project` / `update_project` `icon` support.
+- **Unit Tests**: Added `tests/departments-disciplines.test.ts`, `tests/nav-state.test.ts`, `tests/project-appearance.test.ts`, `tests/user-delete.test.ts`, and `tests/user-invite.test.ts`.
+
+### Changed
+- **Knowledge Base Consistency & Lint Polish**: Aligned KB project spaces to active projects and archived projects with existing docs, enforced archived-project write protection, added bilingual (`zh-CN`/`en`) AI lint prompt output, refined `orphan_doc` detection, hardened same-space `parentId` move and recursive `aiPolicy` subtree delete guards, and polished `expectedUpdatedAt` / explicit-save UX.
+- **Navigation & Sidebar Alignment**: Aligned `h-14` sidebar brand divider with top bar, added neutral `--sidebar-hover` and bordered active states, persistent sidebar collapse (`Ctrl+\` / `Cmd+\`, auto-collapse on `/docs/*`), and `.vx-scroll-shadows` edge affordances (`src/lib/nav-state.ts`, `src/components/app-shell.tsx`).
+- **Antigravity Login Stage Hardening (`src/app/login/antigravity-field.tsx`, `login-stage.tsx`, `login-form.tsx`)**: Upgraded to a 3-layer OKLCH EngDeck orbital particle field with real-DOM exclusion mask (`excludeRefs`), WCAG >= 3:1 monochrome CTA contrast (`#111111` light / `#F2F2F2` dark), and accessibility/reduced-motion improvements (`DESIGN.md`).
+- **EngDeck Agent Skill (`skills/engdeck/` v1.4.0)**: Merged `v1.3.0` task evidence email-subject rules with verified `v0.4.0` admin/discipline/KB/project-icon capabilities and synced the exact 87-tool MCP inventory (`SKILL.md`, `references/mcp-and-api-playbook.md`).
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
