@@ -3,7 +3,7 @@ name: engdeck
 description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高效使用技巧与 AI 协同实践指南。涵盖每日催办与外部等待队列、KEY-N 任务全生命周期与主子任务 WBS 层级、AI 任务去噪与规范化填写技巧、四视图与 Excel 批量往返、工程化知识库文控与 AI 上下文协议，以及通过 /api/mcp 或 mcp-bridge/engdeck-mcp.mjs 对接 AI Agent 的权限分级与操作规范（EngDeck usage, master/subtasks, engineering KB, AI task authoring, Excel round-trip, and MCP agent playbook）。
 ---
 
-# EngDeck 使用与 AI 协同实践指南 (v1.3.0)
+# EngDeck 使用与 AI 协同实践指南 (v1.4.0)
 
 本指南面向使用 **EngDeck** 开展工程项目交付、跨外部方催办协同、主子任务拆解、工程文控知识库沉淀与 AI Agent 自动化协作的工程师与管理员。
 
@@ -32,8 +32,9 @@ description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高
 2. **等待外部方**（`waitingQueue`）→ 直达 `/tasks?scope=all&waiting=true`。按 `waitingSince` 自动计算「已等待 N 天」，长期未动项可触发催办或升级。
 3. **待确认**（`reviewQueue`）→ 集中复核同事或 Agent 提请确认的任务，核验结果与依据后关闭或退回修改。
 
-### 2.2 效率快捷键与全场景主/子任务视图
+### 2.2 效率快捷键、侧边栏定制与全场景主/子任务视图
 - **全局搜索（`Ctrl + K`）**：跨任务编号/标题、项目与知识库文档即时跳转；输入精确 `KEY-N` 可直达目标任务。
+- **侧边栏快捷定制与折叠**：左侧项目列表支持直接打开外观弹层，在线切换项目 **12 色调色板**（新建项目自动顺延未用色）与 **20 种工程图标**（`icon` 为空时自动展示 2 字符 Key 徽标）；工作区侧边栏支持折叠态持久化，并在进入 `/docs` 时独立管理文档目录树展开。
 - **上下文感知「+ 新建任务」**：顶栏保留全局唯一 `+ 新建任务` 按钮；处于某项目页时默认预选该项目，可在弹窗中直接指定「所属主任务」。
 - **任务列表（`/tasks` 与项目列表 Tab）**：
   - 项目列表默认开启层级视图（`?hierarchy=0` 可切为平铺），主任务行显示子任务进度胶囊 `done/total`（含逾期红点）及悬停快速 `+ 子任务`；全局 `/tasks` 支持按层级筛选（`?level=top|sub`）与「树形分组」。
@@ -73,7 +74,9 @@ description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高
    - **零信息丢失 + 零 AI 废话**：去噪不等于删事实（所有关键编号、责任人、日期、金额必须保留在描述、结构化字段、自定义字段或归档文档之一）；严禁出现“本任务由 AI 自动整理”、“根据上述邮件分析如下”等机器人套话。
 
 ### 3.3 工程化知识库（`/docs`）、文控与 LLM Wiki 闭环
-- **工程空间与视图分工**：按 **AI 背景页 / 有效基线 / 待确认草稿 / 最近更新** 导航，区分「项目空间」「专业与部门」「公共模板与术语」：
+- **工程空间、已归档保护与视图分工**：按 **AI 背景页 / 有效基线 / 待确认草稿 / 最近更新** 导航，区分「项目空间」「专业与部门」「公共模板与术语」：
+  - **项目空间收敛与归档只读保护**：知识库目录与健康检查项目选择器仅展示**活跃项目**及**已有文档的已归档项目**（隐藏空归档项目）；**已归档项目在知识库中严格只读**，禁止新建、编辑、追加、删除或初始化目录骨架。
+  - **专业标识与部门空间**：管理员可在「系统管理 → 专业与部门（`/admin/departments`）」维护「工程专业标识」（`code` / 中英文名称 / 排序 / 启停）并关联部门 `hasDocSpace`（绑定专业编码的部门默认开放知识库空间，且全员可协作）；删除部门前若存在子部门、在用文档或回收站文档会被接口阻断。
   - **有效基线**（`docType = baseline` 且 `docStatus = effective`）：专门存放当前施工/采购/设计仍要照着执行的有效合同规范、设计输入或基线决议；过时或已被替代的版本改为 `superseded` 后会自动退出基线与默认检索。
   - **AI 背景置顶**（`pinnedForAi = true`）：AI 处理本项目任务/周报/问答前自动必读，每个项目建议控制在 **1～3 篇、单篇不超过 4000 字**（如项目背景卡、总索引），勿把长流水账全部置顶。
 - **8 项工程文控字段**：`docNo`（文件号）、`docType`（`brief` / `baseline` / `tq_rfi` / `co_claim` / `vendor_vdr` / `mom` / `lesson` / `archive`）、`discipline`（默认含 `general` / `process` / `piping` / `mechanical` / `electrical` / `instrument` / `hvac` / `civil_steel` / `procurement`，可在管理端自定义扩展，通过 `list_disciplines` 获取实时编码）、`revision`、`docStatus`（`draft` / `review` / `effective` / `superseded`）、`sourceParty`、`effectiveDate`、`pinnedForAi` + `aiPolicy`（`editable` / `append_only` / `read_only`）。
@@ -81,10 +84,13 @@ description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高
   - **项目背景卡 + 知识库总索引**（`brief` / `pinnedForAi = true`）：AI 启动项目的结构化入口。
   - **《知识库巡检规则》**（Schema，默认 `aiPolicy = read_only`）：由工程师维护勾选框与补充约束，AI 只读遵守。
   - **《知识库维护与巡检日志》**（Log，默认 `aiPolicy = append_only`）：按时间顺序用 `append_doc` 记录结项沉淀与巡检摘要。
-- **双向引用（Backlinks）与结项沉淀（Ingest）**：正文引用 `/docs/<文档ID>` 时，系统自动维护反向引用索引，`get_doc` 与页面底部均展示引用来源；任务结项或「沉淀为文档」支持「新建文档」与「追加到已有专题页」两种模式并自动 `link_task_doc`。
+- **显式保存、双向引用与子树级联保护**：
+  - **显式保存与并发冲突检测**：正文仅在点击「保存」时写入，未保存切走页面会弹出确认（保存并离开 / 放弃并离开 / 继续编辑）；保存、勾选待办与更新文控均校验 `expectedUpdatedAt`，并发修改时触发 `409` 冲突提示。
+  - **父页面迁移与整树删除保护**：移动父页面（Web/REST `parentId`）仅限**同一空间**内，且禁止移入自身或后代节点；删除父页面会递归校验**全部子页面**的 `aiPolicy`（含 `read_only` / `append_only` 时整棵子树阻断删除），确认后原子软删整棵子树。
+  - **双向引用（Backlinks）与结项沉淀（Ingest）**：正文引用 `/docs/<文档ID>` 时，系统自动维护反向引用索引，`get_doc` 与页面底部均展示引用来源；任务结项或「沉淀为文档」支持「新建文档」与「追加到已有专题页」两种模式并自动 `link_task_doc`。
 - **确定性健康检查与 AI 协同约束**：
-  - `lint_project_docs` / `GET /api/v1/docs/lint` 零 Token 精确检查 6 项结构问题：`pinned_overflow`、`duplicate_doc_no`、`superseded_ref`、`stale_draft`、`missing_meta`、`orphan_doc`。
-  - `get_project_context` 默认过滤 `superseded` 文档并返回 `pinnedForAi` 正文；修改前读 `get_doc` 拿 `updatedAt` 并传 `expectedUpdatedAt` 防覆盖；语义巡检严禁直接覆盖 `effective` 基线（仅输出报告、追加日志或新建 `draft` 待确认草稿）。
+  - `lint_project_docs` / `GET /api/v1/docs/lint` 零 Token 精确检查 6 项结构问题：`pinned_overflow`、`duplicate_doc_no`、`superseded_ref`、`stale_draft`、`missing_meta`、`orphan_doc`（其中 `orphan_doc` 自动跳过已作废页、`pinnedForAi` 页、骨架系统页及 `-(INDEX|SCHEMA|LOG)-001` 编码页）；「健康检查」弹窗支持按当前语言（`zh-CN`/`en`）生成自定义语义巡检提示词。
+  - `get_project_context` 默认过滤 `superseded` 文档并返回 `pinnedForAi` 正文；修改或追加前务必先调 `get_doc` 拿 `updatedAt` 并传 `expectedUpdatedAt` 防覆盖；语义巡检严禁直接覆盖 `effective` 基线（仅输出报告、追加日志或新建 `draft` 待确认草稿）。
 
 ---
 
@@ -92,7 +98,10 @@ description: EngDeck 工程项目管理、知识库与原生 MCP 工作台的高
 
 EngDeck 内置原生 Streamable HTTP MCP 端点（`POST /api/mcp`），同时提供 stdio 桥接脚本 [`mcp-bridge/engdeck-mcp.mjs`](../../mcp-bridge/engdeck-mcp.mjs)。
 
-1. **专用机器人账号与三级权限**：日常协作 Agent 默认授予 `standard` + 项目白名单（可建改任务、写跟进、改/追加非只读文档；拦截删除与系统管理操作）；删除含子任务操作或批处理需经人工授权的 `full` 密钥。
+1. **专用机器人账号、三级权限与人员全生命周期**：
+   - 日常协作 Agent 默认授予 `standard` + 项目白名单（可建改任务、写跟进、改/追加非只读文档；拦截 `destructive` 与 `adminOnly` 工具及 `DELETE` / 系统管理 REST 接口）。
+   - 删除含子任务操作、系统配置或永久删除已停用账号（`delete_user`，仅允许删除**已停用且非当前操作者**的账号，释放用户名并级联清除其工时与周报，任务/文档/部门负责人记录保留置空）需经人工授权的 `full` 密钥（`adminOnly` 工具另需绑定 `super_admin`）。
+   - Web 端「用户管理」支持新建账号或重置密码后「一键邀请」复制含 `/login?username=...` 与临时密码的登录指引。
 2. **先读上下文再写入**：会话开始先调用 `whoami`、`list_projects`、`list_task_options`，涉及具体项目再先调 `get_project_context` 与 `search_tasks` 核对现存基线文档与主/子任务。
 3. **写操作选对工具**：
    - 创建子任务或挂接父任务直接传 `parent`（支持 `KEY-N` 或数字 ID，解除传 `null`）；跨列拖拽调状态用 `move_task` 并带 `closure`。

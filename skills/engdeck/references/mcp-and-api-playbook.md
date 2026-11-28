@@ -53,50 +53,56 @@
 
 ---
 
-## 3. MCP 工具按领域速查
+## 3. MCP 工具按领域速查（全量 87 个工具）
 
-### 上下文与工作台
-- `whoami`：查看当前密钥绑定用户与权限上下文
-- `get_dashboard`：拉取工作台统计与待办队列摘要
-- `list_projects` / `get_project` / `get_project_activity`：查询可见项目详情与项目动态
+> 权限注解说明：`[readOnly]` 在 `read_only` / `standard` / `full` 下均可用；无标签写工具在 `standard` / `full` 下可用；`[destructive]` 仅 `full` 可用；`[adminOnly]` 仅绑定 `super_admin` 且使用 `full` 密钥时可用。
 
-### 任务、主/子任务、跟进与结项
-- `list_task_options`：获取全系统 `statuses`（含 `category`）、`types`、`priorities` 的精确 `key`
-- `search_tasks`：按 `scope`、`query`（含 `KEY-N`）、`project`、`status`、`assignee`、`state`、`due`、`followUp`（支持 `"due"` / `"overdue"` / `"today"` / `"week"` / `"none"`）、`waiting`（布尔）、`level`（`"all"` | `"top"` | `"sub"`）、`parent`（`KEY-N` 或 ID）、`sort` 检索任务；返回精简列表（含 `parentKey` / `parentId` 与 `subtasks` 计数）
-- `get_task`：获取单任务全量字段（含 `parent`、`subtasks`、最新进展与历史结项记录）
-- `create_task`：创建任务，支持 `parent`（`KEY-N` 或数字 ID，受最大 3 级深度校验）与全部工程计划字段
-- `update_task`：局部更新任务（传 `null` 清空可选字段；支持 `parent` 挂载或提升为主任务、`waitingSince`、`waitingOn`、`nextFollowUpDate`、`nextAction`、`completionCriteria`）
-- `move_task`：在看板流转状态并重排位置；移入关闭列必须传 `closure: { result, evidence? }`
-- `list_task_follow_ups` / `add_task_follow_up`：读取历史进展或追加 Markdown 格式跟进记录，同时刷新下一步行动/等待对象/下次跟进日
-- `list_task_closures` / `get_task_history`：查看结项依据与字段级变更审计
-- `delete_task`：软删除任务（标记为 `destructive`），支持 `subtaskStrategy`：`"block"`（默认，有活跃子任务时阻断报错）、`"promote"`（子任务提升为主任务）或 `"cascade"`（连同子任务一并删除）
+### 上下文、工作台与项目（10 个）
+- `whoami` `[readOnly]`：查看当前密钥绑定用户与权限上下文
+- `get_dashboard` `[readOnly]`：拉取工作台统计与待办队列摘要
+- `list_projects` `[readOnly]` `(status, query)` / `get_project` `[readOnly]` `(project)` / `get_project_activity` `[readOnly]` `(project, limit)`：查询可见项目详情（含 `color` 与 `icon`）、成员角色与项目动态
+- `create_project` `(key, name, description, color, icon, startDate, endDate, members)` / `update_project` `(project, name, description, color, icon, startDate, endDate, owner)` / `archive_project` `(project, archived)` / `add_project_member` `(project, user, role)` / `remove_project_member` `[destructive]` `(project, user)`：项目创建、外观与成员管理（`icon` 支持 20 个预设 Lucide 图标 key 如 `briefcase`、`file-diff`、`wind`、`flame`、`factory`、`wrench`、`zap`、`gauge`、`hard-hat`、`package`、`truck`、`building-2`、`compass`、`layers`、`shield-check`、`cpu`、`globe`、`folder-kanban`、`milestone`、`clipboard-check`，传 `null` 回退 2 字符 Key 徽标）
 
-### 子任务、依赖、交接与自定义字段
-- `list_subtasks` / `list_dependencies` / `add_dependency` / `remove_dependency`
-- `list_handoffs` / `create_handoff` / `respond_handoff` / `withdraw_handoff`
-- `list_labels` / `get_task_labels` / `set_task_labels`（另有 `create_label` / `update_label` / `delete_label`）
-- `list_custom_fields` / `get_task_custom_fields` / `set_task_custom_fields`（另有管理员创建/修改/删除自定义字段工具）
-- `list_milestones` / `get_milestone` / `create_milestone` / `update_milestone` / `delete_milestone`
+### 任务、主/子任务、跟进与结项（11 个）
+- `list_task_options` `[readOnly]`：获取全系统 `statuses`（含 `category`）、`types`、`priorities` 的精确 `key`
+- `search_tasks` `[readOnly]`：按 `scope`、`query`（含 `KEY-N`）、`project`、`status`、`priority`、`type`、`assignee`、`state`、`due`、`followUp`（`"due"` / `"overdue"` / `"today"` / `"week"` / `"none"`）、`waiting`（`"true"` / `"false"`）、`level`（`"all"` | `"top"` | `"sub"`）、`parent`（`KEY-N` 或 ID）、`sort`、`order`、`page`、`pageSize` 检索任务；返回精简列表（含 `parentKey` / `parentId` 与 `subtasks` 计数）
+- `get_task` `[readOnly]` `(task)`：获取单任务全量字段（含 `parent`、`subtasks`、最新进展与历史结项记录）
+- `create_task` `(project, title, description, status, type, priority, assignee, reviewer, parent, startDate, dueDate, waitingSince, nextFollowUpDate, nextAction, waitingOn, completionCriteria, closure, estimateHours)`：创建任务，支持 `parent`（`KEY-N` 或数字 ID，受最大 3 级深度校验）与全部工程计划字段
+- `update_task` `(task, title, description, status, type, priority, assignee, reviewer, parent, startDate, dueDate, waitingSince, nextFollowUpDate, nextAction, waitingOn, completionCriteria, closure, estimateHours)`：局部更新任务（传 `null` 清空可选字段；支持 `parent` 挂载或提升为主任务）
+- `move_task` `(task, status, before, orderedIds, closure)`：在看板流转状态并重排位置；移入关闭列必须传 `closure: { result, evidence? }`
+- `list_task_follow_ups` `[readOnly]` `(task)` / `add_task_follow_up` `(task, summary, detail, nextAction, waitingOn, nextFollowUpDate)`：读取历史进展或追加 Markdown 格式跟进记录，同时刷新下一步行动/等待对象/下次跟进日
+- `list_task_closures` `[readOnly]` `(task)` / `get_task_history` `[readOnly]` `(task, limit)`：查看结项依据与字段级变更审计
+- `delete_task` `[destructive]` `(task, subtaskStrategy)`：软删除任务，支持 `subtaskStrategy`：`"block"`（默认，有活跃子任务时阻断报错）、`"promote"`（子任务提升为主任务）或 `"cascade"`（连同子任务一并删除）
 
-### 工程化知识库、协作、周报与工时
-- `get_project_context`：Agent 启动项目工作的一键简报（返回项目元数据、未作废的 `pinnedForAi` 全文、有效基线索引与最近有效文档；`includeDocBody` 默认 `true`）
-- `init_project_doc_skeleton`：为项目一键初始化工程目录与 LLM Wiki 骨架（`00-项目背景与接口` 含《项目背景卡》《知识库总索引》《知识库巡检规则》(read_only) / `01-合同规范与基线决策` / `02-技术澄清（TQ/RFI）与变更（CO）` / `03-供应商资料（VDR/MAR）与采购包` / `04-会议纪要（MOM）与历史归档` 含《知识库维护与巡检日志》(append_only)）
-- `list_disciplines` / `list_doc_spaces` / `list_doc_tree`：查询可用工程专业编码，浏览项目空间、专业/部门空间与模板术语空间，返回工程文控属性（`docNo`、`docType`、`discipline`、`revision`、`docStatus`、`pinnedForAi`、`aiPolicy`）
-- `list_docs` / `search_docs`：支持按 `view`（`recent` / `ai_context` / `baselines` / `drafts` / `favorites` / `following` / `visited`）、`project`、`docType`、`discipline`、`docStatus`、`pinnedForAi` 过滤，默认排除 `superseded`（如需历史旧版传 `includeSuperseded: true`）
-- `lint_project_docs`（及 REST `GET /api/v1/docs/lint?project=...`）：只读确定性知识库健康检查，零 Token 检测 `pinned_overflow` / `duplicate_doc_no` / `superseded_ref` / `stale_draft` / `missing_meta` / `orphan_doc`，并返回 `schemaDocId` 与 `logDocId`
-- `get_doc` / `list_doc_revisions`：读取文档全文（含表格的 Markdown `markdown`、TipTap JSON 与 `contentText`）、文控属性、`backlinks`（反向引用文档列表）、`updatedAt`（用于并发锁）及版本修订快照列表
-- `create_doc` / `update_doc`：新建或更新文档，强制校验 `aiPolicy`（`read_only` 禁止 AI 写入、`append_only` 禁止 `update_doc` 覆盖正文），`update_doc` 支持传 `expectedUpdatedAt` 防并发覆盖与 `changeNote`
-- `append_doc`：向现有文档安全追加区块（支持 `heading`、`markdown`、`separator`、`expectedUpdatedAt`、`changeNote`），自动先保存旧版快照，是 `append_only` 文档的合规写入路径
-- `delete_doc` / `set_doc_flag`（收藏/关注）
-- `list_task_docs` / `link_task_doc` / `unlink_task_doc` / `list_doc_tasks`（任务与文档双向互链）
-- `list_comments` / `add_comment`
-- `list_attachments` / `upload_attachment` / `download_attachment` / `delete_attachment`
-- `list_weekly_reports` / `weekly_report_draft` / `upsert_weekly_report`
-- `list_task_work_logs` / `list_project_work_logs` / `log_work` / `update_work_log` / `delete_work_log`
+### 子任务、依赖、交接、标签、里程碑与自定义字段（25 个）
+- `list_subtasks` `[readOnly]` `(task)` / `list_dependencies` `[readOnly]` `(task)` / `add_dependency` `(task, other, relation)` / `remove_dependency` `[destructive]` `(task, other)`
+- `list_handoffs` `[readOnly]` `(task)` / `create_handoff` `(task, to, content)` / `respond_handoff` `(handoffId, status)` / `withdraw_handoff` `[destructive]` `(handoffId)`
+- `list_labels` `[readOnly]` `(project, onlyGlobal)` / `create_label` `(project, global, name, color)` / `update_label` `(labelId, name, color)` / `delete_label` `[destructive]` `(labelId)` / `get_task_labels` `[readOnly]` `(task)` / `set_task_labels` `(task, labelIds)`
+- `list_custom_fields` `[readOnly]` `(project, all)` / `get_task_custom_fields` `[readOnly]` `(task)` / `set_task_custom_fields` `(task, values)` / `create_custom_field` `[adminOnly]` `(name, key, type, options, required, project)` / `update_custom_field` `[adminOnly]` `(fieldId, name, options, required)` / `delete_custom_field` `[adminOnly, destructive]` `(fieldId)`
+- `list_milestones` `[readOnly]` `(project)` / `get_milestone` `[readOnly]` `(milestoneId)` / `create_milestone` `(project, name, description, startDate, dueDate, status)` / `update_milestone` `(milestoneId, name, description, startDate, dueDate, status)` / `delete_milestone` `[destructive]` `(milestoneId)`
 
-### 管理端（`adminOnly`）
-- `list_users` / `list_departments` / `list_disciplines` / `create_user` / `update_user` / `create_department` / `update_department` / `delete_department`
-- `create_project` / `update_project` / `archive_project` / `add_project_member` / `remove_project_member`
+### 工程化知识库、协作、周报与工时（32 个，另见下列 `list_disciplines`）
+- `get_project_context` `[readOnly]` `(project, includeDocBody)`：Agent 启动项目工作的一键简报（返回项目元数据、未作废的 `pinnedForAi` 全文、有效基线索引与最近有效文档；`includeDocBody` 默认 `true`）
+- `init_project_doc_skeleton` `(project)`：为活跃项目一键初始化工程目录与 LLM Wiki 骨架（`00-项目背景与接口` 含《项目背景卡》《知识库总索引》《知识库巡检规则》(read_only) / `01-合同规范与基线决策` / `02-技术澄清（TQ/RFI）与变更（CO）` / `03-供应商资料（VDR/MAR）与采购包` / `04-会议纪要（MOM）与历史归档` 含《知识库维护与巡检日志》(append_only)；已归档项目禁止写入）
+- `list_doc_spaces` `[readOnly]` `()` / `list_doc_tree` `[readOnly]` `(project)`：浏览项目空间、专业/部门空间与模板术语空间，返回工程文控属性（`docNo`、`docType`、`discipline`、`revision`、`docStatus`、`pinnedForAi`、`aiPolicy`）
+- `list_docs` `[readOnly]` `(view, query, project, docType, discipline, docStatus, pinnedForAi, includeSuperseded, limit)` / `search_docs` `[readOnly]` `(query, project, docType, discipline, docStatus, pinnedForAi, includeSuperseded, limit)`：支持按 `view`（`recent` / `ai_context` / `baselines` / `drafts` / `favorites` / `following` / `visited`）与文控字段过滤，默认排除 `superseded`（如需历史旧版传 `includeSuperseded: true`）
+- `lint_project_docs` `[readOnly]` `(project, staleDraftDays, maxPinnedDocs, maxPinnedChars, rules)`（及 REST `GET /api/v1/docs/lint?project=...`）：只读确定性知识库健康检查，零 Token 检测 `pinned_overflow` / `duplicate_doc_no` / `superseded_ref` / `stale_draft` / `missing_meta` / `orphan_doc`（自动跳过骨架系统页、`pinnedForAi`、`superseded` 及 `-(INDEX|SCHEMA|LOG)-001`），并返回 `schemaDocId` 与 `logDocId`
+- `get_doc` `[readOnly]` `(docId)` / `list_doc_revisions` `[readOnly]` `(docId)`：读取文档全文（含表格的 Markdown `markdown`、TipTap JSON 与 `contentText`）、文控属性、`backlinks`（反向引用文档列表）、`updatedAt`（用于并发锁）及版本修订快照列表
+- `create_doc` `(title, scope, project, departmentId, parentId, docNo, docType, discipline, revision, docStatus, sourceParty, effectiveDate, pinnedForAi, aiPolicy, content, markdown, contentText)`：新建文档（MCP 默认 `docStatus: "draft"`；已归档项目禁止写入）
+- `update_doc` `(docId, title, content, markdown, contentText, expectedUpdatedAt, docNo, docType, discipline, revision, docStatus, supersededByDocId, sourceParty, effectiveDate, pinnedForAi, changeNote)`：更新文档与文控属性，强制校验 `aiPolicy`（`read_only` 禁止 AI 写入、`append_only` 禁止覆盖）与 `expectedUpdatedAt` 防并发覆盖（调整 `parentId` 移动或修改 `aiPolicy` 需经 Web 界面或 REST `PATCH /api/v1/docs/[id]`，且仅限同空间移动）
+- `append_doc` `(docId, heading, markdown, content, contentText, separator, expectedUpdatedAt, changeNote)`：向现有文档安全追加区块，自动先保存旧版快照，是 `append_only` 文档的合规写入路径（支持 `expectedUpdatedAt` 并发校验；已归档项目禁止写入）
+- `delete_doc` `[destructive]` `(docId)` / `set_doc_flag` `(docId, flag, on)`：`delete_doc` 会递归校验所有子页面的 `aiPolicy` 后原子软删整棵子树
+- `list_task_docs` `[readOnly]` `(task)` / `link_task_doc` `(task, docId)` / `unlink_task_doc` `[destructive]` `(task, docId)` / `list_doc_tasks` `[readOnly]` `(docId)`（任务与文档双向互链）
+- `list_comments` `[readOnly]` `(task)` / `add_comment` `(task, body)`
+- `list_attachments` `[readOnly]` `(task)` / `upload_attachment` `(task, filename, contentBase64, mimeType)` / `download_attachment` `[readOnly]` `(attachmentId)` / `delete_attachment` `[destructive]` `(attachmentId)`
+- `list_weekly_reports` `[readOnly]` `(project, week)` / `weekly_report_draft` `[readOnly]` `(project, week)` / `upsert_weekly_report` `(project, week, content)`
+- `list_task_work_logs` `[readOnly]` `(task)` / `list_project_work_logs` `[readOnly]` `(project, from, to, user)` / `log_work` `(task, hours, workDate, note, user)` / `update_work_log` `(workLogId, hours, workDate, note)` / `delete_work_log` `[destructive]` `(workLogId)`
+
+### 用户、部门与专业字典（9 个，写操作为 `adminOnly`）
+- `list_users` `[readOnly]` `(query, departmentId, status)` / `list_departments` `[readOnly]` `()` / `list_disciplines` `[readOnly]` `(includeInactive)`：只读查询用户列表、部门树（含 `code`、`hasDocSpace`、`leader`、成员与文档数）及工程专业编码
+- `create_user` `[adminOnly]` `(username, displayName, password, email, title, phone, departmentId, role)` / `update_user` `[adminOnly]` `(user, displayName, title, email, departmentId, role, isActive)`
+- `delete_user` `[adminOnly, destructive]` `(user)`：永久删除**已停用（`isActive: false`）且非当前操作者**的账号并释放用户名，级联删除其工时与周报；任务、文档及负责部门记录保留并置空关联用户
+- `create_department` `[adminOnly]` `(name, code, hasDocSpace, description, parentId, leader, sortOrder)` / `update_department` `[adminOnly]` `(id, name, code, hasDocSpace, description, parentId, leader, sortOrder)` / `delete_department` `[adminOnly, destructive]` `(id)`（存在子部门、在用文档或回收站文档时阻断删除）
 
 ---
 
@@ -129,9 +135,9 @@
 4. 如邮件明确表示对方已签批或事项完结，调用 `move_task` 推进至复核或完成状态，并在 `closure.result` 中写明依据摘要。
 
 ### 配方 3：安全维护工程知识库文档
-1. 修改文档前先调 `get_doc(docId)` 检查 `aiPolicy` 与 `updatedAt`。
+1. 修改文档前先调 `get_doc(docId)` 检查 `aiPolicy` 与 `updatedAt`（并确认所属项目非 `archived`）。
 2. 若为 `append_only`（如会议纪要/历史归档），直接调用 `append_doc(docId, { heading, markdown, expectedUpdatedAt, changeNote })`。
-3. 若为 `editable` 且修订版次替代旧版，先建新版本文档拿到 `newId`，再对旧版调用 `update_doc(oldId, { docStatus: "superseded", supersededByDocId: newId, changeNote })`。
+3. 若为 `editable` 且修订版次替代旧版，先建新版本文档拿到 `newId`，再对旧版调用 `update_doc(oldId, { docStatus: "superseded", supersededByDocId: newId, expectedUpdatedAt, changeNote })`。
 
 ### 配方 4：项目周报与带证据结项
 - 周报：调用 `weekly_report_draft(project, week)` + 关键卡点 `list_task_follow_ups`，整理后写入 `upsert_weekly_report`。
