@@ -4,6 +4,25 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-28
+
+### Added
+- **Engineering Knowledge Base (`drizzle/0004_engineering_kb.sql`)**: Added 8 document-control fields (`docNo`, `docType`, `discipline`, `revision`, `docStatus`, `supersededByDocId`, `sourceParty`, `effectiveDate`, `pinnedForAi`, `aiPolicy`), discipline spaces, engineering KB templates, immutable revision history & restore, file attachments, bidirectional GFM table Markdown <-> TipTap conversion, and project context / task-distill endpoints & MCP tools.
+- **Master / Subtask 3-Level WBS Hierarchy**: Added hierarchical `parentId` task links (up to 3 levels) across backend validation, REST routes, 16-column Excel export/import (`Parent` round-trip), MCP (`create_task` / `update_task` / `search_tasks` / `list_subtasks` / `delete_task` subtask strategies), List/Board/Timeline/Calendar views, and task detail management.
+- **LLM Wiki Workflow (`drizzle/0005_doc_links.sql`)**:
+  - Automatic internal `/docs/<id>` link extraction and `doc_links` backlink index (with `scripts/backfill-doc-links.ts`), surfaced on document detail pages and via REST/MCP `get_doc` (`backlinks`).
+  - Zero-token deterministic KB health check (`GET /api/v1/docs/lint` and MCP `lint_project_docs`) covering 6 rules (`pinned_overflow`, `duplicate_doc_no`, `superseded_ref`, `stale_draft`, `missing_meta`, `orphan_doc`), plus an interactive Health Check & Custom AI Lint dialog (`src/components/docs/doc-lint-dialog.tsx`).
+  - Extended `init_project_doc_skeleton` and templates with `Wiki index` (`wiki_index`), read-only `KB lint rules (Schema)` (`lint_schema`), and append-only `KB maintenance & lint log` (`wiki_log`).
+  - Upgraded `DistillTaskDocDialog` with searchable append-to-existing-topic-doc compilation (`mode: "append"`).
+- **In-App User Guide (`/guide`)**: Added bilingual, jargon-free scenario guide with sidebar navigation, in-page keyword search, category tabs, sticky TOC, and deep links (covering Active Baselines vs AI-Pinned Background, Health Check & Custom AI Lint, Backlinks, and WBS).
+- **Antigravity Login Stage (`src/app/login/login-stage.tsx`, `antigravity-field.tsx`)**: Added centered login layout with interactive capsule field and reduced-motion support.
+
+### Changed
+- **Explicit-Confirm Document Saving**: Removed background `sessionStorage` draft auto-save and blocking recovery modals (`src/lib/doc-draft.ts`), adding explicit 3-option in-app leave confirmation (`src/lib/doc-leave-guard.ts`) and `expectedUpdatedAt` conflict checks.
+- **Knowledge Base Panel Layout**: Added resizable and collapsible left document tree and right page TOC panels.
+- **Dashboard Queue Layout**: Prevented `waitingOn` pill truncation and clipping on the home dashboard follow-up queue.
+- **EngDeck Agent Skill (`skills/engdeck/` v1.2.0)**: Updated `SKILL.md` and `references/mcp-and-api-playbook.md` with WBS hierarchy authoring rules, LLM Wiki 3-loop guidance, `lint_project_docs`, `backlinks`, and explicit baseline protection rules.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added
