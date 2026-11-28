@@ -45,7 +45,7 @@
 | 模式 (`accessMode`) | MCP 工具边界 | REST `/api/v1` 边界 | 适用场景 |
 | :--- | :--- | :--- | :--- |
 | `read_only` | 仅允许 `readOnly: true` 工具 | 仅允许 `GET` / `HEAD` | 巡检 Agent、数据看板、只读问答 |
-| `standard` | 允许非破坏性读写；拦截 `destructive` 与 `adminOnly` 工具；尊重文档 `aiPolicy` | 禁止 `DELETE`；禁止 `/api/v1/(users\|departments\|config\|webhooks)` | 邮件/纪要自动落跟进、周报生成、知识库维护（推荐默认） |
+| `standard` | 允许非破坏性读写；拦截 `destructive` 与 `adminOnly` 工具；尊重文档 `aiPolicy` | 禁止 `DELETE`；禁止 `/api/v1/(users\|departments\|disciplines\|config\|webhooks)` | 邮件/纪要自动落跟进、周报生成、知识库维护（推荐默认） |
 | `full` | 继承绑定用户的完整权限 | 继承绑定用户的完整权限 | 超级管理员批处理或需要删除/系统配置的自动化任务 |
 
 - 所有模式均可叠加 **项目白名单（`allowedProjectIds`）**，与用户自身可见项目取交集。
@@ -81,7 +81,7 @@
 ### 工程化知识库、协作、周报与工时
 - `get_project_context`：Agent 启动项目工作的一键简报（返回项目元数据、未作废的 `pinnedForAi` 全文、有效基线索引与最近有效文档；`includeDocBody` 默认 `true`）
 - `init_project_doc_skeleton`：为项目一键初始化工程目录与 LLM Wiki 骨架（`00-项目背景与接口` 含《项目背景卡》《知识库总索引》《知识库巡检规则》(read_only) / `01-合同规范与基线决策` / `02-技术澄清（TQ/RFI）与变更（CO）` / `03-供应商资料（VDR/MAR）与采购包` / `04-会议纪要（MOM）与历史归档` 含《知识库维护与巡检日志》(append_only)）
-- `list_doc_spaces` / `list_doc_tree`：浏览项目空间、专业/部门空间与模板术语空间，返回工程文控属性（`docNo`、`docType`、`discipline`、`revision`、`docStatus`、`pinnedForAi`、`aiPolicy`）
+- `list_disciplines` / `list_doc_spaces` / `list_doc_tree`：查询可用工程专业编码，浏览项目空间、专业/部门空间与模板术语空间，返回工程文控属性（`docNo`、`docType`、`discipline`、`revision`、`docStatus`、`pinnedForAi`、`aiPolicy`）
 - `list_docs` / `search_docs`：支持按 `view`（`recent` / `ai_context` / `baselines` / `drafts` / `favorites` / `following` / `visited`）、`project`、`docType`、`discipline`、`docStatus`、`pinnedForAi` 过滤，默认排除 `superseded`（如需历史旧版传 `includeSuperseded: true`）
 - `lint_project_docs`（及 REST `GET /api/v1/docs/lint?project=...`）：只读确定性知识库健康检查，零 Token 检测 `pinned_overflow` / `duplicate_doc_no` / `superseded_ref` / `stale_draft` / `missing_meta` / `orphan_doc`，并返回 `schemaDocId` 与 `logDocId`
 - `get_doc` / `list_doc_revisions`：读取文档全文（含表格的 Markdown `markdown`、TipTap JSON 与 `contentText`）、文控属性、`backlinks`（反向引用文档列表）、`updatedAt`（用于并发锁）及版本修订快照列表
@@ -95,7 +95,7 @@
 - `list_task_work_logs` / `list_project_work_logs` / `log_work` / `update_work_log` / `delete_work_log`
 
 ### 管理端（`adminOnly`）
-- `list_users` / `list_departments` / `create_user` / `update_user` / `create_department`
+- `list_users` / `list_departments` / `list_disciplines` / `create_user` / `update_user` / `create_department` / `update_department` / `delete_department`
 - `create_project` / `update_project` / `archive_project` / `add_project_member` / `remove_project_member`
 
 ---
@@ -105,17 +105,20 @@
 ### 配方 1：新任务录入与去噪规范（HTML 白名单）
 1. 先调 `get_project_context(project)` 与 `search_tasks(project, query)`，确认背景基准与是否已有同事项主任务；若属于某变更/工作包的拆解项，传入 `parent: "<KEY-N>"`。
 2. 标题严格控制在 **45 字以内**，采用 `【对象/站场】核心事项（关键编号）`。
-3. `description` 必须是以 `<` 开头的合规 HTML（**禁止裸 Markdown 和内联 `style`**），遵循标准模板（150–400 字）：
+3. `description` 必须是以 `<` 开头的合规 HTML（**禁止裸 Markdown、内联 `style` 及 `<table>` 标签**），采用「结论 + 关键信息 + 有效依据」三段式模板（150–400 字）：
+   - **邮件主题必填约束**：凡源于或经邮件推进的任务，`<h3>有效依据</h3>` 中必须明确标出可检索的完整邮件主题（用 `<code>` 包裹，附日期与发件人），严禁用 `Inbox/24xxx`、`Sent/15xx`、`UID` 或 `MID <...>` 替代；确无独立往来邮件时写明真实来源（如 `<strong>来源依据：</strong>本地 RFQ 包 / 内部会议（无独立往来邮件）`），严禁臆造邮件主题。
 ```html
-<h3>现状与结论</h3>
-<p>已完成现场踏勘，待业主签批变更范围后启动材料采购。</p>
-<h3>关键依据</h3>
+<p><strong>结论：</strong>已完成现场踏勘，待业主签批变更范围后启动材料采购。</p>
+<h3>关键信息</h3>
 <ul>
-  <li><strong>相关文件</strong>：<code>CO-001</code> / <code>PJ-EPC-T-26-0001</code></li>
-  <li><strong>接口方</strong>：Owner PMT / 电气施工分包</li>
+  <li><strong>对象/文件：</strong><code>CO-001</code> / <code>PJ-EPC-T-26-0001</code></li>
+  <li><strong>当前卡点：</strong>若 <code>12-05</code> 前未收到签批反馈，将影响长周期电缆下料。</li>
+  <li><strong>关键接口人：</strong>Owner PMT / 电气施工分包</li>
 </ul>
-<h3>风险与卡点</h3>
-<p>若 <code>12-05</code> 前未收到签批反馈，将影响长周期电缆下料。</p>
+<h3>有效依据</h3>
+<ul>
+  <li><strong>邮件主题：</strong><code>RE: Cooling Pump Package // CO-001 Delivery Scope</code>（2026-11-26，Owner PM；要求提供变更交付清单）</li>
+</ul>
 ```
 4. 超过一屏的历史时间线与原始邮件清单不塞入任务正文：用 `create_doc`（或 `append_doc` 追加至已有 `append_only` 归档文档）保存无损记录，再用 `link_task_doc` 与任务互链。
 
