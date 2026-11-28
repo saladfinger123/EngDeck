@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useAppData } from "@/components/app-data";
 import { BookMarked, Check, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,10 +15,11 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   DOC_AI_POLICIES,
-  DOC_DISCIPLINES,
   DOC_STATUSES,
   DOC_TYPES,
+  formatDisciplineLabel,
   recommendedFolderTitleForDocType,
+  selectableDisciplines,
   type DocAiPolicy,
   type DocDiscipline,
   type DocStatus,
@@ -46,6 +48,8 @@ export function DistillTaskDocDialog({
   initialMarkdown?: string;
 }) {
   const t = useTranslations("docs");
+  const locale = useLocale();
+  const { meta } = useAppData();
   const td = useTranslations("docs.distill");
   const tc = useTranslations("common");
   const router = useRouter();
@@ -228,8 +232,8 @@ export function DistillTaskDocDialog({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NONE}>{tc("none")}</SelectItem>
-                      {DOC_DISCIPLINES.map((ds) => (
-                        <SelectItem key={ds} value={ds}>{t(`engineering.discipline.${ds}`)}</SelectItem>
+                      {selectableDisciplines(meta.disciplines, discipline).map((ds) => (
+                        <SelectItem key={ds.code} value={ds.code}>{formatDisciplineLabel(ds, locale)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>

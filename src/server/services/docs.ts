@@ -6,8 +6,8 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { FieldChange } from "@/db/schema";
 import {
+  DISCIPLINE_CODE_RE,
   DOC_AI_POLICIES,
-  DOC_DISCIPLINES,
   DOC_STATUSES,
   DOC_TYPES,
   PROJECT_DOC_SKELETON,
@@ -20,12 +20,12 @@ import {
   checkAiPolicyViolation,
   extractInternalDocIds,
   recommendedFolderTitleForDocType,
-  type DocDiscipline,
 } from "@/lib/doc-engineering";
 import { isProjectAllowedByScope } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden, notFound } from "../errors";
 import { logChange } from "./common";
+import { assertValidDisciplineCode } from "./disciplines";
 import { notify } from "./notifications";
 import { getProject, memberRole, visibleProjectIds } from "./projects";
 import { coerceTiptapContent, excerpt, htmlText, markdownToTiptap, tiptapText, tiptapToMarkdown } from "./rich-text";
@@ -88,20 +88,24 @@ async function visibleWhere(actor: Actor): Promise<SQL> {
 async function canEditScope(actor: Actor, scope: DocScope, departmentId: number | null, projectId: number | null) {
   if (scope === "project") {
     if (projectId == null || !isProjectAllowedByScope(projectId, actor.apiKeyScope)) return false;
+    const [p] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId));
+    if (p?.status !== "active") return false;
   }
   if (isAdmin(actor)) return true;
   if (scope === "org") return true;
   if (scope === "department") {
     if (departmentId == null) return false;
+    const [dept] = await db
+      .select({ id: schema.departments.id, code: schema.departments.code })
+      .from(schema.departments)
+      .where(eq(schema.departments.id, departmentId));
+    if (!dept) return false;
     if (actor.user.departmentId === departmentId) return true;
-    const [dept] = await db.select({ code: schema.departments.code }).from(schema.departments).where(eq(schema.departments.id, departmentId));
     // Engineering discipline spaces (departments with a discipline code) allow any active user to collaborate.
-    return !!dept?.code;
+    return !!dept.code;
   }
   const role = await memberRole(projectId!, actor.user.id);
-  if (!role || role === "viewer") return false;
-  const [p] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId!));
-  return p?.status === "active";
+  return !!role && role !== "viewer";
 }
 
 async function canEditDoc(actor: Actor, doc: DocRow) {
@@ -198,6 +202,7 @@ export async function docSpaces(actor: Actor) {
         id: schema.departments.id,
         name: schema.departments.name,
         code: schema.departments.code,
+        hasDocSpace: schema.departments.hasDocSpace,
         parentId: schema.departments.parentId,
       })
       .from(schema.departments)
@@ -205,7 +210,7 @@ export async function docSpaces(actor: Actor) {
     ids && !ids.length
       ? Promise.resolve([])
       : db
-          .select({ id: schema.projects.id, key: schema.projects.key, name: schema.projects.name, color: schema.projects.color, status: schema.projects.status })
+          .select({ id: schema.projects.id, key: schema.projects.key, name: schema.projects.name, color: schema.projects.color, icon: schema.projects.icon, status: schema.projects.status })
           .from(schema.projects)
           .where(ids ? inArray(schema.projects.id, ids) : undefined)
           .orderBy(asc(schema.projects.status), desc(schema.projects.updatedAt)),
@@ -221,7 +226,7 @@ export async function docSpaces(actor: Actor) {
     departments: departments.map((d) => ({ ...d, canCreate: admin || !!d.code || actor.user.departmentId === d.id })),
     projects: projects.map((p) => {
       const role = roleByProject.get(p.id);
-      return { ...p, canCreate: admin || (p.status === "active" && !!role && role !== "viewer") };
+      return { ...p, canCreate: p.status === "active" && (admin || (!!role && role !== "viewer")) };
     }),
   };
 }
@@ -232,7 +237,7 @@ const itemSelection = {
   doc: listColumns,
   contentText: D.contentText,
   updatedBy: { id: editor.id, username: editor.username, displayName: editor.displayName, avatarColor: editor.avatarColor },
-  project: { id: schema.projects.id, key: schema.projects.key, name: schema.projects.name, color: schema.projects.color },
+  project: { id: schema.projects.id, key: schema.projects.key, name: schema.projects.name, color: schema.projects.color, icon: schema.projects.icon },
   department: { id: schema.departments.id, name: schema.departments.name, code: schema.departments.code },
 };
 
@@ -263,7 +268,7 @@ export const listDocsQuery = z.object({
   q: z.string().trim().max(200).optional(),
   projectId: z.coerce.number().int().positive().optional(),
   docType: z.enum(DOC_TYPES).optional(),
-  discipline: z.enum(DOC_DISCIPLINES).optional(),
+  discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).optional(),
   docStatus: z.enum(DOC_STATUSES).optional(),
   pinnedForAi: booleanQuery,
   includeSuperseded: booleanQuery.default(false),
@@ -453,7 +458,7 @@ export const createDocInput = z.object({
   parentId: z.number().int().positive().nullish(),
   docNo: z.string().trim().max(80).nullish(),
   docType: z.enum(DOC_TYPES).nullish(),
-  discipline: z.enum(DOC_DISCIPLINES).nullish(),
+  discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).nullish(),
   revision: z.string().trim().max(24).nullish(),
   docStatus: z.enum(DOC_STATUSES).default("effective"),
   supersededByDocId: z.number().int().positive().nullish(),
@@ -484,10 +489,12 @@ export async function createDoc(actor: Actor, input: z.infer<typeof createDocInp
     await loadVisible(actor, input.supersededByDocId);
   }
   let discipline = input.discipline ?? null;
-  if (!discipline && scope === "department" && departmentId) {
+  if (discipline) {
+    await assertValidDisciplineCode(discipline, { requireActive: true });
+  } else if (scope === "department" && departmentId) {
     const [dept] = await db.select({ code: schema.departments.code }).from(schema.departments).where(eq(schema.departments.id, departmentId));
-    if (dept?.code && (DOC_DISCIPLINES as readonly string[]).includes(dept.code)) {
-      discipline = dept.code as DocDiscipline;
+    if (dept?.code) {
+      discipline = dept.code;
     }
   }
   const resolvedContent =
@@ -543,7 +550,7 @@ export const updateDocInput = z.object({
   sortOrder: z.number().int().optional(),
   docNo: z.string().trim().max(80).nullable().optional(),
   docType: z.enum(DOC_TYPES).nullable().optional(),
-  discipline: z.enum(DOC_DISCIPLINES).nullable().optional(),
+  discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).nullable().optional(),
   revision: z.string().trim().max(24).nullable().optional(),
   docStatus: z.enum(DOC_STATUSES).optional(),
   supersededByDocId: z.number().int().positive().nullable().optional(),
@@ -604,7 +611,12 @@ export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof 
   if (input.sortOrder !== undefined) patch.sortOrder = input.sortOrder;
   if (input.docNo !== undefined) patch.docNo = input.docNo || null;
   if (input.docType !== undefined) patch.docType = input.docType;
-  if (input.discipline !== undefined) patch.discipline = input.discipline;
+  if (input.discipline !== undefined) {
+    if (input.discipline !== null && input.discipline !== before.discipline) {
+      await assertValidDisciplineCode(input.discipline, { requireActive: true });
+    }
+    patch.discipline = input.discipline;
+  }
   if (input.revision !== undefined) patch.revision = input.revision || null;
   if (input.docStatus !== undefined) patch.docStatus = input.docStatus;
   if (input.sourceParty !== undefined) patch.sourceParty = input.sourceParty || null;
@@ -1167,7 +1179,7 @@ export const distillTaskDocInput = z.discriminatedUnion("mode", [
     parentId: z.number().int().positive().nullish(),
     docNo: z.string().trim().max(80).nullish(),
     docType: z.enum(DOC_TYPES).default("archive"),
-    discipline: z.enum(DOC_DISCIPLINES).nullish(),
+    discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).nullish(),
     revision: z.string().trim().max(24).nullish(),
     docStatus: z.enum(DOC_STATUSES).default("effective"),
     sourceParty: z.string().trim().max(120).nullish(),
@@ -1328,7 +1340,7 @@ export async function searchDocs(
   filters?: {
     projectId?: number;
     docType?: (typeof DOC_TYPES)[number];
-    discipline?: (typeof DOC_DISCIPLINES)[number];
+    discipline?: string;
     docStatus?: (typeof DOC_STATUSES)[number];
     pinnedForAi?: boolean;
     includeSuperseded?: boolean;

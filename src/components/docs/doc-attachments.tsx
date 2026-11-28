@@ -112,14 +112,16 @@ export function DocAttachments({ docId, editable }: { docId: number; editable: b
         void upload(e.dataTransfer.files);
       }}
     >
-      <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+      <div className={cn("flex items-center justify-between gap-2 px-4 py-2.5", (items === null || failed || items.length > 0) && "border-b")}>
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 text-sm font-medium">
             <Paperclip className="size-3.5 text-muted-foreground" />
             {t("title")}
             {!!items?.length && <span className="text-xs font-normal text-muted-foreground tabular">{items.length}</span>}
           </h2>
-          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          <p className="text-xs text-muted-foreground">
+            {items !== null && !failed && items.length === 0 ? `${t("empty")} · ${t("hint")}` : t("hint")}
+          </p>
         </div>
         {editable && (
           <>
@@ -154,9 +156,7 @@ export function DocAttachments({ docId, editable }: { docId: number; editable: b
           <button type="button" onClick={reload} className="w-full px-4 py-4 text-center text-sm text-muted-foreground hover:text-foreground">
             {ta("loadFailed")}
           </button>
-        ) : items!.length === 0 ? (
-          <p className="px-4 py-4 text-center text-sm text-muted-foreground">{t("empty")}</p>
-        ) : (
+        ) : items!.length === 0 ? null : (
           <ul className="divide-y">
             {items!.map((a) => {
               const Icon = iconFor(a.mimeType, a.filename);

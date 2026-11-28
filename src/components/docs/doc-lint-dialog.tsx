@@ -24,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { DocNoBadge } from "@/components/docs/doc-badges";
-import type { TreeData } from "@/components/docs/tree";
+import { countSpaceDocs, filterVisibleDocProjects, type TreeData } from "@/components/docs/tree";
 import {
   buildCustomLintPrompt,
   type CustomLintFocus,
@@ -39,6 +39,14 @@ import type { ProjectDocLintResponse } from "@/server/services/doc-lint";
 
 const FOCUS_OPTIONS: CustomLintFocus[] = ["conflicts", "unarchived_done", "pinned_bloat"];
 const OUTPUT_MODES: CustomLintOutputMode[] = ["report_only", "append_log", "create_draft"];
+
+type LintProjectOption = {
+  id: number;
+  key: string;
+  name: string;
+  status: string;
+  docCount: number;
+};
 
 export function DocLintDialogButton({
   defaultProjectKey,
@@ -71,10 +79,11 @@ export function DocLintDialog({
   defaultProjectKey?: string;
 }) {
   const t = useTranslations("docs.lint");
+  const td = useTranslations("docs");
   const locale = useLocale();
   const apiError = useApiError();
 
-  const [projects, setProjects] = useState<Array<{ id: number; key: string; name: string }>>([]);
+  const [projects, setProjects] = useState<LintProjectOption[]>([]);
   const [customProjectKey, setCustomProjectKey] = useState("");
   const [tab, setTab] = useState<"audit" | "ai">("audit");
   const [manualLoading, setManualLoading] = useState(false);
@@ -87,7 +96,13 @@ export function DocLintDialog({
   const [customNote, setCustomNote] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const projectKey = customProjectKey || defaultProjectKey || projects[0]?.key || "";
+  const preferredProjectKey = useMemo(() => {
+    if (!projects.length) return "";
+    const activeWithDocs = projects.find((p) => p.status === "active" && p.docCount > 0);
+    return activeWithDocs?.key ?? projects[0]?.key ?? "";
+  }, [projects]);
+
+  const projectKey = customProjectKey || defaultProjectKey || preferredProjectKey;
   const loading = open && Boolean(projectKey) && (manualLoading || (report?.project.key !== projectKey && failedKey !== projectKey));
 
   useEffect(() => {
@@ -96,7 +111,15 @@ export function DocLintDialog({
     api<TreeData>("/docs/tree")
       .then((res) => {
         if (!active) return;
-        setProjects(res.spaces.projects.map((p) => ({ id: p.id, key: p.key, name: p.name })));
+        const counts = countSpaceDocs(res.nodes);
+        const visible = filterVisibleDocProjects(res.spaces.projects, res.nodes).map((p) => ({
+          id: p.id,
+          key: p.key,
+          name: p.name,
+          status: p.status,
+          docCount: counts.get(`project:${p.id}`) ?? 0,
+        }));
+        setProjects(visible);
       })
       .catch(() => undefined);
     return () => {
@@ -154,6 +177,29 @@ export function DocLintDialog({
     [selectedProject, projectKey, focuses, outputMode, report?.schemaDocId, report?.logDocId, customNote, locale],
   );
 
+  function formatIssueDetail(issue: DocLintIssue): string {
+    if (issue.rule === "missing_meta") return t("ruleDetails.missingMeta");
+    if (issue.rule === "orphan_doc") return t("ruleDetails.orphanDoc");
+    const p = issue.params;
+    if (!p) return issue.detail;
+    switch (issue.rule) {
+      case "pinned_overflow":
+        return p.kind === "count"
+          ? t("ruleDetails.pinnedOverflowCount", { count: Number(p.count ?? 0), max: Number(p.max ?? 3) })
+          : t("ruleDetails.pinnedOverflowLength", { length: Number(p.length ?? 0), max: Number(p.max ?? 4000) });
+      case "duplicate_doc_no":
+        return t("ruleDetails.duplicateDocNo", { docNo: String(p.docNo ?? ""), count: Number(p.count ?? 2) });
+      case "superseded_ref":
+        return Number(p.deleted) === 1
+          ? t("ruleDetails.supersededRefDeleted", { targetId: Number(p.targetId ?? 0) })
+          : t("ruleDetails.supersededRef", { targetId: Number(p.targetId ?? 0), targetTitle: String(p.targetTitle ?? "") });
+      case "stale_draft":
+        return t("ruleDetails.staleDraft", { days: Number(p.days ?? 0), maxDays: Number(p.maxDays ?? 14) });
+      default:
+        return issue.detail;
+    }
+  }
+
   function toggleFocus(key: CustomLintFocus, checked: boolean) {
     setFocuses((prev) => {
       if (checked) return prev.includes(key) ? prev : [...prev, key];
@@ -196,13 +242,14 @@ export function DocLintDialog({
               }}
               disabled={projects.length === 0}
             >
-              <SelectTrigger id="lint-project" className="h-8 min-w-44 text-xs">
+              <SelectTrigger id="lint-project" className="h-8 min-w-48 text-xs">
                 <SelectValue placeholder={t("selectProject")} />
               </SelectTrigger>
               <SelectContent>
                 {projects.map((p) => (
                   <SelectItem key={p.id} value={p.key}>
-                    <span className="font-mono text-xs">{p.key}</span> · {p.name}
+                    <span className="font-mono text-xs">{p.key}</span> · {p.name} ({p.docCount})
+                    {p.status !== "active" ? ` · ${td("archivedBadge")}` : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -335,7 +382,7 @@ export function DocLintDialog({
                                 {t("openDoc")}
                               </Link>
                             </div>
-                            <p className="mt-1 text-muted-foreground">{issue.detail}</p>
+                            <p className="mt-1 text-muted-foreground">{formatIssueDetail(issue)}</p>
                             {issue.relatedDocId && (
                               <p className="mt-0.5 text-[11px] text-muted-foreground">
                                 {t("relatedDoc")}:{" "}

@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { Loader2, Sparkles } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useAppData } from "@/components/app-data";
+import { ChevronDown, ChevronRight, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,11 +14,12 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Switch } from "@/components/ui/switch";
 import {
   DOC_AI_POLICIES,
-  DOC_DISCIPLINES,
   DOC_STATUSES,
   DOC_TEMPLATES,
   DOC_TEMPLATE_KEYS,
   DOC_TYPES,
+  formatDisciplineLabel,
+  selectableDisciplines,
   type DocAiPolicy,
   type DocDiscipline,
   type DocStatus,
@@ -51,6 +53,8 @@ export function CreateDocDialog({
   onCreated?: (id: number) => void | Promise<void>;
 }) {
   const t = useTranslations("docs");
+  const locale = useLocale();
+  const { meta } = useAppData();
   const tc = useTranslations("common");
   const tcf = useTranslations("customFields");
   const router = useRouter();
@@ -71,6 +75,7 @@ export function CreateDocDialog({
   const [aiPolicy, setAiPolicy] = useState<DocAiPolicy>("editable");
   const [pinnedForAi, setPinnedForAi] = useState(false);
   const [pending, setPending] = useState(false);
+  const [showMeta, setShowMeta] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const showTitleError = (titleTouched || submitted) && !title.trim();
@@ -79,6 +84,7 @@ export function CreateDocDialog({
     if (!nextOpen) {
       setTitleTouched(false);
       setSubmitted(false);
+      setShowMeta(false);
     }
     onOpenChange(nextOpen);
   }
@@ -92,8 +98,8 @@ export function CreateDocDialog({
 
   const spaces = useMemo(() => {
     if (!tree) return [];
-    const activeProjects = tree.spaces.projects.filter((p) => p.canCreate);
-    const disciplineSpaces = tree.spaces.departments.filter((d) => d.canCreate && (d.code || tree.nodes.some((n) => n.departmentId === d.id)));
+    const activeProjects = tree.spaces.projects.filter((p) => p.status === "active" && p.canCreate);
+    const disciplineSpaces = tree.spaces.departments.filter((d) => d.canCreate && (d.hasDocSpace || d.code || tree.nodes.some((n) => n.departmentId === d.id)));
     return [
       ...activeProjects.map((p) => ({ key: `project:${p.id}`, label: `${p.key} · ${p.name}`, group: "project" as const, code: null as string | null })),
       ...disciplineSpaces.map((d) => ({ key: `department:${d.id}`, label: d.name, group: "department" as const, code: d.code })),
@@ -118,6 +124,7 @@ export function CreateDocDialog({
   function applyTemplate(nextKey: DocTemplateKey) {
     const prevDefault = DOC_TEMPLATES[template].defaultTitle;
     setTemplate(nextKey);
+    if (nextKey !== "blank") setShowMeta(true);
     const def = DOC_TEMPLATES[nextKey];
     setDocType(def.docType);
     setDocStatus(def.docStatus);
@@ -185,25 +192,49 @@ export function CreateDocDialog({
           <form id="create-doc" onSubmit={submit} noValidate className="grid gap-4">
             <div className="grid gap-2">
               <Label>{t("create.template")}</Label>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                {DOC_TEMPLATE_KEYS.map((k) => {
-                  const selected = template === k;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => applyTemplate(k)}
-                      className={cn(
-                        "rounded-lg border px-2.5 py-2 text-start text-xs transition-colors",
-                        selected
-                          ? "border-primary bg-primary/8 font-medium text-primary"
-                          : "border-border bg-card text-foreground/85 hover:bg-muted/60",
-                      )}
-                    >
-                      <span className="block truncate">{t(`templates.${k}`)}</span>
-                    </button>
-                  );
-                })}
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-muted-foreground">{t("create.templateGroupCore")}</p>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {(["blank", "brief", "tq_rfi", "co_claim", "vendor_vdr", "mom"] as const).map((k) => {
+                    const selected = template === k;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => applyTemplate(k)}
+                        className={cn(
+                          "rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors",
+                          selected
+                            ? "border-primary bg-primary/8 font-medium text-primary"
+                            : "border-border bg-card text-foreground/85 hover:bg-muted/60",
+                        )}
+                      >
+                        <span className="block truncate">{t(`templates.${k}`)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="pt-0.5 text-[11px] text-muted-foreground">{t("create.templateGroupWiki")}</p>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {DOC_TEMPLATE_KEYS.filter((k) => k === "wiki_index" || k === "lint_schema" || k === "wiki_log").map((k) => {
+                    const selected = template === k;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => applyTemplate(k)}
+                        className={cn(
+                          "rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors",
+                          selected
+                            ? "border-agent bg-agent/10 font-medium text-foreground"
+                            : "border-border bg-card text-foreground/85 hover:bg-muted/60",
+                        )}
+                      >
+                        <span className="block truncate">{t(`templates.${k}`)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -237,8 +268,8 @@ export function CreateDocDialog({
                     setSpace(v);
                     setParentId(null);
                     const matched = spaces.find((s) => s.key === v);
-                    if (matched?.code && (DOC_DISCIPLINES as readonly string[]).includes(matched.code)) {
-                      setDiscipline(matched.code as DocDiscipline);
+                    if (matched?.code) {
+                      setDiscipline(matched.code);
                     }
                   }}
                 >
@@ -284,8 +315,22 @@ export function CreateDocDialog({
             </div>
 
             <div className="rounded-lg border bg-muted/25 p-3">
-              <p className="mb-2.5 text-xs font-medium text-muted-foreground">{t("engineering.headerTitle")}</p>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setShowMeta((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+                aria-expanded={showMeta}
+              >
+                <span className="flex items-center gap-1.5">
+                  {showMeta ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                  {t("engineering.headerTitle")}
+                </span>
+                <span className="text-[11px] font-normal text-primary">
+                  {showMeta ? t("create.hideMeta") : t("create.moreMeta")}
+                </span>
+              </button>
+              {showMeta && (
+              <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
                   <Label htmlFor="doc-no" className="text-xs">{t("engineering.fields.docNo")}</Label>
                   <Input id="doc-no" value={docNo} onChange={(e) => setDocNo(e.target.value)} placeholder="e.g. PJ-TQ-001" maxLength={80} className="h-8 font-mono text-xs" />
@@ -316,8 +361,8 @@ export function CreateDocDialog({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NONE}>{tc("none")}</SelectItem>
-                      {DOC_DISCIPLINES.map((ds) => (
-                        <SelectItem key={ds} value={ds}>{t(`engineering.discipline.${ds}`)}</SelectItem>
+                      {selectableDisciplines(meta.disciplines, discipline).map((ds) => (
+                        <SelectItem key={ds.code} value={ds.code}>{formatDisciplineLabel(ds, locale)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -360,6 +405,7 @@ export function CreateDocDialog({
                   <Switch checked={pinnedForAi} onCheckedChange={setPinnedForAi} aria-label={t("engineering.fields.pinnedForAi")} />
                 </div>
               </div>
+              )}
             </div>
           </form>
         )}

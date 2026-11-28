@@ -21,7 +21,60 @@ export const DOC_DISCIPLINES = [
   "civil_steel",
   "procurement",
 ] as const;
-export type DocDiscipline = (typeof DOC_DISCIPLINES)[number];
+export type BuiltinDocDiscipline = (typeof DOC_DISCIPLINES)[number];
+export type DocDiscipline = string;
+
+export const DISCIPLINE_CODE_RE = /^[a-z][a-z0-9_]{0,31}$/;
+
+export type DisciplineOption = {
+  id: number;
+  code: string;
+  name: string;
+  nameEn: string | null;
+  description: string | null;
+  sortOrder: number;
+  isSystem: boolean;
+  isActive: boolean;
+};
+
+export const DEFAULT_DISCIPLINE_DEFS = [
+  { code: "general", name: "综合/管理", nameEn: "General", description: "跨专业综合管理、项目统筹与通用工程规范", sortOrder: 0 },
+  { code: "process", name: "工艺", nameEn: "Process", description: "工艺流程、PFD/P&ID、物料平衡与工艺设计规范", sortOrder: 10 },
+  { code: "piping", name: "管道", nameEn: "Piping", description: "管道布置、配管规格、应力分析与材料等级", sortOrder: 20 },
+  { code: "mechanical", name: "机械", nameEn: "Mechanical", description: "动静设备、压力容器、机泵与机械包技术资料", sortOrder: 30 },
+  { code: "electrical", name: "电气", nameEn: "Electrical", description: "供配电、单线图、电缆选型、防雷接地与电气规范", sortOrder: 40 },
+  { code: "instrument", name: "仪控", nameEn: "Instrument", description: "仪表选型、DCS/SIS 控制逻辑、IO 清单与自控标准", sortOrder: 50 },
+  { code: "hvac", name: "暖通", nameEn: "HVAC", description: "暖通空调、通风防排烟、热负荷计算与设备包", sortOrder: 60 },
+  { code: "civil_steel", name: "土建钢结构", nameEn: "Civil & Steel", description: "土建基础、管廊钢结构、建构筑物与结构规范", sortOrder: 70 },
+  { code: "procurement", name: "采购商务", nameEn: "Procurement", description: "采购包策略、商务合同、供应商评估与索赔变更经验", sortOrder: 80 },
+] as const;
+
+export function formatDisciplineLabel(
+  d: Pick<DisciplineOption, "code" | "name" | "nameEn">,
+  locale: string,
+): string {
+  if (locale.toLowerCase().startsWith("en")) {
+    return d.nameEn?.trim() || d.name || d.code;
+  }
+  return d.name || d.nameEn?.trim() || d.code;
+}
+
+export function resolveDisciplineLabel(
+  code: string | null | undefined,
+  disciplines: Pick<DisciplineOption, "code" | "name" | "nameEn">[],
+  locale: string,
+): string {
+  if (!code) return "";
+  const hit = disciplines.find((d) => d.code === code);
+  return hit ? formatDisciplineLabel(hit, locale) : code;
+}
+
+export function selectableDisciplines<T extends { code: string; isActive: boolean }>(
+  all: T[],
+  currentCode?: string | null,
+): T[] {
+  return all.filter((d) => d.isActive || (!!currentCode && d.code === currentCode));
+}
 
 export const DOC_STATUSES = ["draft", "review", "effective", "superseded"] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];

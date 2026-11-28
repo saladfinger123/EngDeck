@@ -44,7 +44,19 @@ export type DocLintIssue = {
   relatedDocId?: number;
   relatedDocTitle?: string | null;
   detail: string;
+  params?: Record<string, string | number>;
 };
+
+const SKELETON_OR_SYSTEM_TITLES = new Set([
+  "00-项目背景与接口",
+  "01-合同规范与基线决策",
+  "02-技术澄清（TQ/RFI）与变更（CO）",
+  "03-供应商资料（VDR/MAR）与采购包",
+  "04-会议纪要（MOM）与历史归档",
+  "知识库总索引",
+  "知识库巡检规则",
+  "知识库维护与巡检日志",
+]);
 
 export type DocLintOptions = {
   staleDraftDays?: number;
@@ -99,6 +111,7 @@ export function evaluateProjectDocLint(
           docTitle: d.title,
           docNo: d.docNo,
           detail: `Pinned AI docs count is ${pinnedActive.length} (> ${maxPinnedDocs}).`,
+          params: { kind: "count", count: pinnedActive.length, max: maxPinnedDocs },
         });
       }
     }
@@ -111,6 +124,7 @@ export function evaluateProjectDocLint(
           docTitle: d.title,
           docNo: d.docNo,
           detail: `Pinned AI doc body is ${d.contentLength} chars (> ${maxPinnedChars}).`,
+          params: { kind: "length", length: d.contentLength, max: maxPinnedChars },
         });
       }
     }
@@ -136,6 +150,7 @@ export function evaluateProjectDocLint(
           docTitle: d.title,
           docNo: d.docNo,
           detail: `Duplicate effective docNo "${docNoKey}" shared across ${list.length} documents.`,
+          params: { docNo: docNoKey, count: list.length },
         });
       }
     }
@@ -157,6 +172,7 @@ export function evaluateProjectDocLint(
             detail: ref.deletedAt
               ? `Links to deleted doc #${ref.id}.`
               : `Links to superseded doc #${ref.id} (${ref.title ?? ""}).`,
+            params: { targetId: ref.id, targetTitle: ref.title ?? "", deleted: ref.deletedAt ? 1 : 0 },
           });
         }
       }
@@ -176,6 +192,7 @@ export function evaluateProjectDocLint(
           docTitle: d.title,
           docNo: d.docNo,
           detail: `Draft untouched for ${ageDays} days (> ${staleDraftDays} days).`,
+          params: { days: ageDays, maxDays: staleDraftDays },
         });
       }
     }
@@ -198,8 +215,10 @@ export function evaluateProjectDocLint(
 
   if (activeRules.has("orphan_doc")) {
     for (const d of candidates) {
-      if (d.parentId === null) continue;
       if (d.docStatus === "superseded") continue;
+      if (d.pinnedForAi) continue;
+      if (SKELETON_OR_SYSTEM_TITLES.has(d.title.trim())) continue;
+      if (d.docNo && /-(INDEX|SCHEMA|LOG)-001$/i.test(d.docNo.trim())) continue;
       if (!d.hasChildren && d.linkedTaskCount === 0 && d.incomingLinkCount === 0) {
         issues.push({
           rule: "orphan_doc",

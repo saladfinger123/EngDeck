@@ -1,6 +1,8 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useOptionalAppData } from "@/components/app-data";
+import { resolveDisciplineLabel } from "@/lib/doc-engineering";
 import { Bot, Lock, PlusCircle, Sparkles } from "lucide-react";
 import type { DocAiPolicy, DocDiscipline, DocStatus, DocType } from "@/lib/doc-engineering";
 import { cn } from "@/lib/utils";
@@ -38,11 +40,13 @@ export function DocTypeBadge({ docType, className }: { docType: DocType | null |
 }
 
 export function DocDisciplineBadge({ discipline, className }: { discipline: DocDiscipline | null | undefined; className?: string }) {
-  const t = useTranslations("docs.engineering.discipline");
+  const locale = useLocale();
+  const appData = useOptionalAppData();
   if (!discipline) return null;
+  const label = resolveDisciplineLabel(discipline, appData?.meta.disciplines ?? [], locale);
   return (
     <span className={cn("inline-flex shrink-0 items-center rounded border bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground", className)}>
-      {t(discipline)}
+      {label}
     </span>
   );
 }

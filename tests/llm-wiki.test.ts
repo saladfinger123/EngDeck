@@ -4,6 +4,8 @@ import test from "node:test";
 import { DOC_TEMPLATE_KEYS, DOC_TEMPLATES, buildWikiIndexMarkdown, buildWikiLogMarkdown, buildWikiSchemaMarkdown, extractInternalDocIds } from "../src/lib/doc-engineering.ts";
 // @ts-expect-error Node --experimental-strip-types requires explicit .ts extension
 import { buildCustomLintPrompt, evaluateProjectDocLint, type DocLintCandidate } from "../src/lib/doc-lint.ts";
+// @ts-expect-error Node --experimental-strip-types requires explicit .ts extension
+import { countSpaceDocs, descendantIds, filterVisibleDocProjects, indexTree } from "../src/components/docs/tree.ts";
 
 test("extractInternalDocIds collects unique valid refs from TipTap JSON and text, excluding self", () => {
   const content = {
@@ -141,11 +143,125 @@ test("evaluateProjectDocLint detects all 6 deterministic rules and supports rule
   assert.equal(full.summary.byRule.superseded_ref, 1);
   assert.equal(full.summary.byRule.stale_draft, 1);
   assert.equal(full.summary.byRule.missing_meta, 1);
-  assert.equal(full.summary.byRule.orphan_doc, 1);
+  // Pin4 is pinnedForAi so skipped from orphan_doc; doc 5 & 6 have linkedTaskCount=1 so 0 orphans here
+  assert.equal(full.summary.byRule.orphan_doc, 0);
 
   const onlySuperseded = evaluateProjectDocLint(docs, { rules: ["superseded_ref"] }, now);
   assert.equal(onlySuperseded.summary.totalIssues, 1);
   assert.equal(onlySuperseded.issues[0]?.docId, 2);
+  assert.equal(onlySuperseded.issues[0]?.params?.targetId, 9);
+
+  // Orphan detection flags unlinked root content docs while skipping Wiki index/schema/log and skeleton folders
+  const orphanCheck = evaluateProjectDocLint(
+    [
+      {
+        id: 10,
+        title: "知识库总索引",
+        parentId: 1,
+        docNo: "PJ-INDEX-001",
+        docType: "brief",
+        docStatus: "effective",
+        pinnedForAi: true,
+        updatedAt: now,
+        contentLength: 100,
+        hasChildren: false,
+        linkedTaskCount: 0,
+        incomingLinkCount: 0,
+        linkedDocRefs: [],
+      },
+      {
+        id: 11,
+        title: "知识库维护与巡检日志",
+        parentId: 1,
+        docNo: "PJ-LOG-001",
+        docType: "archive",
+        docStatus: "effective",
+        pinnedForAi: false,
+        updatedAt: now,
+        contentLength: 100,
+        hasChildren: false,
+        linkedTaskCount: 0,
+        incomingLinkCount: 0,
+        linkedDocRefs: [],
+      },
+      {
+        id: 12,
+        title: "04-会议纪要（MOM）与历史归档",
+        parentId: null,
+        docNo: null,
+        docType: "mom",
+        docStatus: "effective",
+        pinnedForAi: false,
+        updatedAt: now,
+        contentLength: 10,
+        hasChildren: false,
+        linkedTaskCount: 0,
+        incomingLinkCount: 0,
+        linkedDocRefs: [],
+      },
+      {
+        id: 13,
+        title: "Standalone Unlinked Page",
+        parentId: null,
+        docNo: null,
+        docType: "general" as never,
+        docStatus: "effective",
+        pinnedForAi: false,
+        updatedAt: now,
+        contentLength: 50,
+        hasChildren: false,
+        linkedTaskCount: 0,
+        incomingLinkCount: 0,
+        linkedDocRefs: [],
+      },
+    ],
+    { rules: ["orphan_doc"] },
+    now,
+  );
+  assert.equal(orphanCheck.summary.totalIssues, 1);
+  assert.equal(orphanCheck.issues[0]?.docId, 13);
+});
+
+test("tree helpers count total docs per space, filter archived empty projects, and collect descendants", () => {
+  const nodes = [
+    { id: 1, parentId: null, scope: "project" as const, projectId: 7 },
+    { id: 2, parentId: 1, scope: "project" as const, projectId: 7 },
+    { id: 3, parentId: 2, scope: "project" as const, projectId: 7 },
+    { id: 4, parentId: null, scope: "org" as const, projectId: null },
+  ];
+  const counts = countSpaceDocs(nodes);
+  assert.equal(counts.get("project:7"), 3);
+  assert.equal(counts.get("org"), 1);
+
+  const visible = filterVisibleDocProjects(
+    [
+      { id: 7, status: "active" },
+      { id: 8, status: "active" },
+      { id: 1, status: "archived" },
+      { id: 2, status: "archived" },
+    ],
+    nodes.map((n) => ({ ...n, scope: n.scope })),
+  );
+  assert.deepEqual(
+    visible.map((p) => p.id),
+    [7, 8],
+  );
+
+  const visibleWithArchivedDocs = filterVisibleDocProjects(
+    [
+      { id: 7, status: "active" },
+      { id: 99, status: "archived" },
+    ],
+    [{ scope: "project", projectId: 99 }],
+  );
+  assert.deepEqual(
+    visibleWithArchivedDocs.map((p) => p.id),
+    [7, 99],
+  );
+
+  const idx = indexTree(nodes as never[]);
+  const desc = descendantIds(idx.byParent, 1);
+  assert.deepEqual([...desc].sort((a, b) => a - b), [2, 3]);
 });
 
 test("buildCustomLintPrompt renders zh and en instructions with safe output constraints", () => {

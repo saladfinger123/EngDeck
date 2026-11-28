@@ -42,3 +42,36 @@ export function ancestorIds(nodes: Map<number, DocTreeNode>, id: number) {
   }
   return out;
 }
+
+export function descendantIds(byParent: Map<number, Array<{ id: number }>>, rootId: number): Set<number> {
+  const out = new Set<number>();
+  const stack = [...(byParent.get(rootId) ?? [])];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (out.has(node.id)) continue;
+    out.add(node.id);
+    const kids = byParent.get(node.id);
+    if (kids?.length) stack.push(...kids);
+  }
+  return out;
+}
+
+export function countSpaceDocs(nodes: SpaceRef[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const n of nodes) {
+    const k = spaceKey(n);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function filterVisibleDocProjects<T extends { id: number; status: string }>(
+  projects: T[],
+  nodes: Array<{ scope: string; projectId?: number | null }>,
+): T[] {
+  const projectIdsWithDocs = new Set<number>();
+  for (const n of nodes) {
+    if (n.scope === "project" && n.projectId) projectIdsWithDocs.add(n.projectId);
+  }
+  return projects.filter((p) => p.status === "active" || projectIdsWithDocs.has(p.id));
+}

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
+  Building2,
   ChevronRight,
+  ChevronsLeft,
   Clock,
   Eye,
   FileClock,
@@ -14,17 +16,22 @@ import {
   Layers,
   Library,
   PanelLeft,
-  PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Search,
   ShieldCheck,
   Sparkles,
   Star,
+  TableProperties,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CreateDocDialog, type CreateDocDefaults } from "@/components/docs/create-doc-dialog";
-import { ancestorIds, indexTree, type TreeData } from "@/components/docs/tree";
+import { ProjectBadge } from "@/components/project-badge";
+import { ancestorIds, countSpaceDocs, filterVisibleDocProjects, indexTree, type TreeData } from "@/components/docs/tree";
+import { computeDocsAutoOpenKeys, filterDocTreeNodes } from "@/lib/nav-state";
 import type { DocTreeNode } from "@/server/services/docs";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +40,11 @@ const TREE_MIN_WIDTH = 220;
 const TREE_MAX_WIDTH = 440;
 const TREE_WIDTH_KEY = "engdeck:docs-tree-width";
 const TREE_COLLAPSED_KEY = "engdeck:docs-tree-collapsed";
+
+const DOC_ACTIVE_PILL =
+  "bg-sidebar-accent font-semibold text-sidebar-accent-foreground ring-1 ring-inset ring-primary/20";
+const DOC_INACTIVE_PILL =
+  "text-sidebar-foreground/85 hover:bg-sidebar-hover hover:text-foreground";
 
 function clampTreeWidth(width: number) {
   if (!Number.isFinite(width)) return TREE_DEFAULT_WIDTH;
@@ -57,7 +69,10 @@ export function useDocs() {
 export function DocsShell({ data, children }: { data: TreeData; children: React.ReactNode }) {
   const t = useTranslations("docs");
   const pathname = usePathname();
-  const [create, setCreate] = useState<{ open: boolean; defaults?: CreateDocDefaults; nonce: number }>({ open: false, nonce: 0 });
+  const [create, setCreate] = useState<{ open: boolean; defaults?: CreateDocDefaults; nonce: number }>({
+    open: false,
+    nonce: 0,
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [lastPath, setLastPath] = useState(pathname);
   const [treeWidth, setTreeWidth] = useState(TREE_DEFAULT_WIDTH);
@@ -172,7 +187,10 @@ export function DocsShell({ data, children }: { data: TreeData; children: React.
     [persistTreeWidth, treeWidth],
   );
 
-  const openCreate = useCallback((defaults?: CreateDocDefaults) => setCreate((s) => ({ open: true, defaults, nonce: s.nonce + 1 })), []);
+  const openCreate = useCallback(
+    (defaults?: CreateDocDefaults) => setCreate((s) => ({ open: true, defaults, nonce: s.nonce + 1 })),
+    [],
+  );
   const openTree = useCallback(() => setMobileOpen(true), []);
   const ctx = useMemo(
     () => ({ data, openCreate, openTree, treeCollapsed, toggleTreeCollapsed }),
@@ -184,20 +202,44 @@ export function DocsShell({ data, children }: { data: TreeData; children: React.
       <div className="flex min-h-[calc(100svh-3.5rem)]">
         {!treeCollapsed && (
           <>
-            <aside className="sticky top-14 hidden h-[calc(100svh-3.5rem)] shrink-0 border-e border-sidebar-border bg-sidebar/50 md:block" style={{ width: treeWidth }}>
-              <div className="h-full"><DocTree onCollapse={toggleTreeCollapsed} /></div>
+            <aside
+              className="sticky top-14 hidden h-[calc(100svh-3.5rem)] shrink-0 border-e border-border bg-sidebar/40 dark:bg-card/60 md:block"
+              style={{ width: treeWidth }}
+            >
+              <div className="h-full">
+                <DocTree onCollapse={toggleTreeCollapsed} />
+              </div>
             </aside>
-            <div role="separator" aria-orientation="vertical" aria-label={t("resizeTree")} aria-valuemin={TREE_MIN_WIDTH} aria-valuemax={TREE_MAX_WIDTH} aria-valuenow={treeWidth} tabIndex={0} title={t("resizeTree")} onPointerDown={startResize} onDoubleClick={resetTreeWidth} onKeyDown={onResizeKeyDown} className="group/resize sticky top-14 z-20 -ms-1 hidden h-[calc(100svh-3.5rem)] w-2 shrink-0 cursor-col-resize items-stretch justify-center outline-none md:flex">
-              <span className={cn("my-2 w-0.5 rounded-full transition-colors", resizing ? "bg-primary/70" : "bg-transparent group-hover/resize:bg-primary/50 group-focus-visible/resize:bg-primary/60")} />
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t("resizeTree")}
+              aria-valuemin={TREE_MIN_WIDTH}
+              aria-valuemax={TREE_MAX_WIDTH}
+              aria-valuenow={treeWidth}
+              tabIndex={0}
+              title={t("resizeTree")}
+              onPointerDown={startResize}
+              onDoubleClick={resetTreeWidth}
+              onKeyDown={onResizeKeyDown}
+              className="group/resize sticky top-14 z-20 -ms-1 hidden h-[calc(100svh-3.5rem)] w-2 shrink-0 cursor-col-resize items-stretch justify-center outline-none md:flex"
+            >
+              <span
+                className={cn(
+                  "my-2 w-0.5 rounded-full transition-colors",
+                  resizing
+                    ? "bg-primary/70"
+                    : "bg-transparent group-hover/resize:bg-primary/50 group-focus-visible/resize:bg-primary/60",
+                )}
+              />
             </div>
           </>
         )}
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="vx-atmosphere w-72 overscroll-contain border-sidebar-border bg-sidebar p-0">
-            <div className="vx-atmosphere-layer opacity-50" aria-hidden />
+          <SheetContent side="left" className="w-72 overscroll-contain border-sidebar-border bg-sidebar p-0">
             <SheetTitle className="sr-only">{t("tree")}</SheetTitle>
-            <div className="relative z-10 h-full">
-              <DocTree />
+            <div className="h-full">
+              <DocTree inSheet />
             </div>
           </SheetContent>
         </Sheet>
@@ -240,28 +282,51 @@ export function OpenTreeButton() {
   );
 }
 
-function DocTree({ onCollapse }: { onCollapse?: () => void }) {
+function DocTree({ onCollapse, inSheet = false }: { onCollapse?: () => void; inSheet?: boolean }) {
   const t = useTranslations("docs");
   const { data, openCreate } = useDocs();
   const pathname = usePathname();
   const params = useSearchParams();
   const activeId = Number(pathname.match(/^\/docs\/(\d+)/)?.[1] ?? 0);
-  const index = useMemo(() => indexTree(data.nodes), [data.nodes]);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const active = activeId ? index.byId.get(activeId) : undefined;
-  const autoOpen = useMemo(() => {
-    const s = new Set<string>();
-    // Active projects are expanded by default for immediate engineering access.
-    for (const p of data.spaces.projects) {
-      if (p.status === "active") s.add(`project:${p.id}`);
-    }
-    if (!active) return s;
-    for (const id of ancestorIds(index.byId, active.id)) s.add(`doc:${id}`);
-    s.add(active.scope === "org" ? "org" : active.scope === "department" ? `department:${active.departmentId}` : `project:${active.projectId}`);
-    return s;
-  }, [active, data.spaces.projects, index]);
 
-  const isOpen = (k: string) => expanded.has(k) !== autoOpen.has(k);
+  const [filterQuery, setFilterQuery] = useState("");
+  const trimmedQuery = filterQuery.trim().toLowerCase();
+
+  const fullIndex = useMemo(() => indexTree(data.nodes), [data.nodes]);
+  const spaceDocCounts = useMemo(() => countSpaceDocs(data.nodes), [data.nodes]);
+  const filtered = useMemo(
+    () => filterDocTreeNodes(data.nodes, filterQuery),
+    [data.nodes, filterQuery],
+  );
+  const index = useMemo(
+    () => (trimmedQuery ? indexTree(filtered.nodes) : fullIndex),
+    [filtered.nodes, fullIndex, trimmedQuery],
+  );
+
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const active = activeId ? fullIndex.byId.get(activeId) : undefined;
+
+  const spaceParam = params.get("space");
+  const autoOpen = useMemo(() => {
+    const rootCounts = new Map<string, number>();
+    for (const [k, list] of fullIndex.roots.entries()) {
+      rootCounts.set(k, list.length);
+    }
+    const keys = computeDocsAutoOpenKeys({
+      projects: data.spaces.projects,
+      rootCounts,
+      activeNode: active,
+      ancestorDocIds: active ? ancestorIds(fullIndex.byId, active.id) : [],
+    });
+    if (spaceParam) keys.add(spaceParam);
+    return keys;
+  }, [active, data.spaces.projects, fullIndex, spaceParam]);
+
+  const isOpen = (k: string, forceOpen = false) => {
+    if (trimmedQuery && forceOpen) return true;
+    return expanded.has(k) !== autoOpen.has(k);
+  };
+
   const toggle = (k: string) =>
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -271,62 +336,105 @@ function DocTree({ onCollapse }: { onCollapse?: () => void }) {
     });
 
   const view = pathname === "/docs" ? (params.get("view") ?? "recent") : null;
-  const quick = [
+  const primaryViews = [
+    { view: "recent", icon: History, accent: "default" as const },
     { view: "ai_context", icon: Sparkles, accent: "agent" as const },
     { view: "baselines", icon: ShieldCheck, accent: "default" as const },
     { view: "drafts", icon: FileClock, accent: "default" as const },
-    { view: "recent", icon: History, accent: "default" as const },
+  ] as const;
+  const personalViews = [
     { view: "favorites", icon: Star, accent: "default" as const },
     { view: "following", icon: Eye, accent: "default" as const },
     { view: "visited", icon: Clock, accent: "default" as const },
   ] as const;
 
-  const projects = data.spaces.projects.filter((p) => (p.status === "active" && p.canCreate) || index.roots.has(`project:${p.id}`));
-  // Show engineering discipline spaces (departments with discipline code) plus any legacy department holding docs.
-  const disciplines = data.spaces.departments.filter((d) => !!d.code || index.roots.has(`department:${d.id}`));
+  const baseProjects = filterVisibleDocProjects(data.spaces.projects, data.nodes);
+  // Show engineering discipline spaces, departments with doc space enabled, or legacy departments holding docs.
+  const baseDisciplines = data.spaces.departments.filter(
+    (d) => !!d.hasDocSpace || !!d.code || fullIndex.roots.has(`department:${d.id}`),
+  );
+
+  const projects = trimmedQuery
+    ? baseProjects.filter(
+        (p) =>
+          filtered.forceOpenSpaces.has(`project:${p.id}`) ||
+          `${p.key} ${p.name}`.toLowerCase().includes(trimmedQuery),
+      )
+    : baseProjects;
+
+  const disciplines = trimmedQuery
+    ? baseDisciplines.filter(
+        (d) =>
+          filtered.forceOpenSpaces.has(`department:${d.id}`) ||
+          d.name.toLowerCase().includes(trimmedQuery),
+      )
+    : baseDisciplines;
+
+  const showOrgSpace =
+    !trimmedQuery ||
+    filtered.forceOpenSpaces.has("org") ||
+    t("orgSpace").toLowerCase().includes(trimmedQuery);
 
   const renderNodes = (list: DocTreeNode[], depth: number, canCreate: boolean): React.ReactNode =>
     list.map((n) => {
       const kids = index.byParent.get(n.id) ?? [];
       const k = `doc:${n.id}`;
-      const open = isOpen(k);
+      const open = isOpen(k, filtered.forceOpenDocIds.has(n.id));
       const superseded = n.docStatus === "superseded";
       return (
         <li key={n.id} className="min-w-0">
           <div
             className={cn(
-              "group flex min-h-7 min-w-0 items-center gap-1 rounded-md pe-1 text-sm transition-colors",
-              n.id === activeId ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground/85 hover:bg-sidebar-accent/60",
+              "group flex min-h-7 min-w-0 items-center gap-1 rounded-md ps-1 pe-1 text-sm transition-colors",
+              n.id === activeId ? DOC_ACTIVE_PILL : DOC_INACTIVE_PILL,
               superseded && "opacity-60",
             )}
-            style={{ paddingInlineStart: 4 + (depth - 1) * 12 }}
           >
             <button
               type="button"
               onClick={() => toggle(k)}
-              className={cn("flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted", !kids.length && "w-2 invisible")}
+              className={cn(
+                "flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted",
+                !kids.length && "w-2 invisible",
+              )}
               aria-label={n.title}
               aria-expanded={open}
             >
-              <ChevronRight className={cn("size-3.5 transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none", open && "rotate-90")} />
+              <ChevronRight
+                className={cn(
+                  "size-3.5 transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none",
+                  open && "rotate-90",
+                )}
+              />
             </button>
             <Link
               href={`/docs/${n.id}`}
               aria-current={n.id === activeId ? "page" : undefined}
               title={n.docNo ? `${n.docNo} · ${n.title}` : n.title}
-              className="flex min-w-0 flex-1 items-center gap-1.5"
+              className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5"
             >
               {n.pinnedForAi ? (
                 <Sparkles className="size-3.5 shrink-0 text-agent" />
               ) : (
-                <FileText className={cn("size-3.5 shrink-0", n.id === activeId ? "text-primary" : "opacity-60")} />
+                <FileText
+                  className={cn("size-3.5 shrink-0", n.id === activeId ? "text-primary" : "opacity-60")}
+                />
               )}
-              <span className={cn("truncate", superseded && "line-through")}>{n.title}</span>
+              <span className={cn("truncate text-[0.8125rem]", superseded && "line-through")}>
+                {n.title}
+              </span>
             </Link>
             {canCreate && (
               <button
                 type="button"
-                onClick={() => openCreate({ scope: n.scope, departmentId: n.departmentId, projectId: n.projectId, parentId: n.id })}
+                onClick={() =>
+                  openCreate({
+                    scope: n.scope,
+                    departmentId: n.departmentId,
+                    projectId: n.projectId,
+                    parentId: n.id,
+                  })
+                }
                 className="hidden min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted-foreground group-hover:flex group-focus-within:flex hover:bg-muted [@media(hover:none)]:flex"
                 aria-label={t("newSub")}
                 title={t("newSub")}
@@ -335,23 +443,75 @@ function DocTree({ onCollapse }: { onCollapse?: () => void }) {
               </button>
             )}
           </div>
-          {open && kids.length > 0 && <ul>{renderNodes(kids, depth + 1, canCreate)}</ul>}
+          {open && kids.length > 0 && (
+            <ul className="ms-3 mt-0.5 space-y-0.5 border-s border-border/60 ps-1.5">
+              {renderNodes(kids, depth + 1, canCreate)}
+            </ul>
+          )}
         </li>
       );
     });
 
-  const renderSpace = ({ k, label, icon, canCreate, create }: { k: string; label: string; icon: React.ReactNode; canCreate: boolean; create: CreateDocDefaults }) => {
-    const roots = index.roots.get(k) ?? [];
-    const open = isOpen(k);
+  const renderSpace = ({
+    k,
+    label,
+    icon,
+    canCreate,
+    create,
+    archived,
+    registerHref,
+  }: {
+    k: string;
+    label: string;
+    icon: React.ReactNode;
+    canCreate: boolean;
+    create: CreateDocDefaults;
+    archived?: boolean;
+    registerHref?: string;
+  }) => {
+    const filteredRoots = index.roots.get(k) ?? [];
+    const fallbackRoots = trimmedQuery && filteredRoots.length === 0 ? (fullIndex.roots.get(k) ?? []) : filteredRoots;
+    const roots = trimmedQuery ? fallbackRoots : filteredRoots;
+    const totalCount = spaceDocCounts.get(k) ?? 0;
+    const open = isOpen(k, trimmedQuery.length > 0);
     return (
       <li key={k} className="min-w-0">
-        <div className="group flex min-h-7 min-w-0 items-center gap-1 rounded-md pe-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent/60">
-          <button type="button" onClick={() => toggle(k)} className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-start" aria-expanded={open}>
-            <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none", open && "rotate-90")} />
+        <div className="group flex min-h-7 min-w-0 items-center gap-1 rounded-md pe-1 text-sm text-sidebar-foreground hover:bg-sidebar-hover hover:text-foreground">
+          <button
+            type="button"
+            onClick={() => toggle(k)}
+            className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-start"
+            aria-expanded={open}
+          >
+            <ChevronRight
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--vx-duration-feedback)] ease-[var(--vx-ease-arrive)] motion-reduce:transition-none",
+                open && "rotate-90",
+              )}
+            />
             {icon}
-            <span className="truncate font-medium">{label}</span>
-            {roots.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular">{roots.length}</span>}
+            <span className="truncate text-[0.8125rem] font-medium">{label}</span>
+            {archived && (
+              <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                {t("archivedBadge")}
+              </span>
+            )}
+            {totalCount > 0 && (
+              <span className="ms-auto shrink-0 font-mono text-[11px] text-muted-foreground tabular">
+                {totalCount}
+              </span>
+            )}
           </button>
+          {registerHref && (
+            <Link
+              href={registerHref}
+              className="hidden min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted-foreground group-hover:flex group-focus-within:flex hover:bg-muted [@media(hover:none)]:flex"
+              aria-label={t("openProjectRegister")}
+              title={t("openProjectRegister")}
+            >
+              <TableProperties className="size-3.5" aria-hidden="true" />
+            </Link>
+          )}
           {canCreate && (
             <button
               type="button"
@@ -364,93 +524,167 @@ function DocTree({ onCollapse }: { onCollapse?: () => void }) {
             </button>
           )}
         </div>
-        {open && (roots.length ? <ul className="mt-0.5">{renderNodes(roots, 1, canCreate)}</ul> : <p className="py-1 ps-9 text-xs text-muted-foreground/70">{t("noPages")}</p>)}
+        {open &&
+          (roots.length ? (
+            <ul className="ms-2 mt-0.5 space-y-0.5 border-s border-border/50 ps-1.5">
+              {renderNodes(roots, 1, canCreate)}
+            </ul>
+          ) : (
+            <p className="py-1 ps-8 text-xs text-muted-foreground/70">{t("noPages")}</p>
+          ))}
       </li>
     );
   };
 
+  type QuickView = "recent" | "ai_context" | "baselines" | "drafts" | "favorites" | "following" | "visited";
+  const renderQuickPill = (q: {
+    view: QuickView;
+    icon: typeof History;
+    accent: "default" | "agent";
+  }) => {
+    const activePill = view === q.view;
+    return (
+      <Link
+        key={q.view}
+        href={q.view === "recent" ? "/docs" : `/docs?view=${q.view}`}
+        aria-current={activePill ? "page" : undefined}
+        className={cn(
+          "flex min-h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          activePill ? DOC_ACTIVE_PILL : DOC_INACTIVE_PILL,
+        )}
+      >
+        <q.icon
+          className={cn(
+            "size-3.5 shrink-0",
+            q.accent === "agent" ? "text-agent" : activePill ? "text-primary" : "opacity-70",
+          )}
+        />
+        <span className="truncate">{t(`views.${q.view}`)}</span>
+      </Link>
+    );
+  };
+
+  const noFilterMatches =
+    Boolean(trimmedQuery) && projects.length === 0 && disciplines.length === 0 && !showOrgSpace;
+
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
-        <Link href="/docs" className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-          <Library className="size-4 shrink-0 text-primary" />
-          <span className="truncate">{t("title")}</span>
-        </Link>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button size="icon-sm" variant="ghost" onClick={() => openCreate()} aria-label={t("new")} title={t("new")}>
-            <Plus />
-          </Button>
-          {onCollapse && (
-            <Button size="icon-sm" variant="ghost" onClick={onCollapse} aria-label={t("hideTree")} title={t("hideTree")}>
-              <PanelLeftClose />
-            </Button>
+      <div className={cn("flex items-center gap-1 border-b border-sidebar-border/60 px-2.5", inSheet ? "py-3 pe-11" : "py-2")}>
+        <div className="relative min-w-0 flex-1">
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            type="search"
+            value={filterQuery}
+            onChange={(e) => setFilterQuery(e.target.value)}
+            placeholder={t("filterTree")}
+            aria-label={t("filterTree")}
+            className="h-7 w-full rounded-md border border-input bg-background/80 ps-7 pe-6 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+          />
+          {filterQuery && (
+            <button
+              type="button"
+              onClick={() => setFilterQuery("")}
+              aria-label={t("clearFilter")}
+              className="absolute end-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <X className="size-3" aria-hidden />
+            </button>
           )}
         </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button size="icon-sm" variant="ghost" onClick={() => openCreate()} aria-label={t("new")}>
+              <Plus />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t("new")}</TooltipContent>
+        </Tooltip>
+        {onCollapse && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button size="icon-sm" variant="ghost" onClick={onCollapse} aria-label={t("hideTree")}>
+                <ChevronsLeft />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t("hideTree")}</TooltipContent>
+          </Tooltip>
+        )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:thin] [scrollbar-gutter:stable]">
-        <div className="space-y-5 px-2 pe-2.5 pb-6">
-          <nav className="space-y-0.5">
-            {quick.map((q) => (
-              <Link
-                key={q.view}
-                href={q.view === "recent" ? "/docs" : `/docs?view=${q.view}`}
-                aria-current={view === q.view ? "page" : undefined}
-                className={cn(
-                  "flex min-h-7 min-w-0 items-center gap-2 rounded-md px-2 text-sm transition-colors",
-                  view === q.view ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60",
-                )}
-              >
-                <q.icon
-                  className={cn(
-                    "size-3.5 shrink-0",
-                    q.accent === "agent" ? "text-agent" : view === q.view ? "text-primary" : "opacity-70",
-                  )}
-                />
-                <span className="truncate">{t(`views.${q.view}`)}</span>
-              </Link>
-            ))}
+
+      <div className="vx-scroll-shadows min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:thin] [scrollbar-gutter:stable]">
+        <div className="space-y-4 px-2 pt-2.5 pe-2.5 pb-6">
+          <nav aria-label={t("tree")} className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-1">{primaryViews.map(renderQuickPill)}</div>
+            <div className="grid grid-cols-2 gap-1 border-t border-sidebar-border/50 pt-1.5">
+              {personalViews.map(renderQuickPill)}
+            </div>
           </nav>
 
-          {projects.length > 0 && (
-            <section className="space-y-1">
-              <p className="px-2 text-xs font-medium text-muted-foreground">{t("spaces.project")}</p>
-              <ul>
-                {projects.map((p) =>
-                  renderSpace({
-                    k: `project:${p.id}`,
-                    label: `${p.key} · ${p.name}`,
-                    icon: <span className="size-2 shrink-0 rounded-[3px]" style={{ backgroundColor: p.color ?? "#6366f1" }} />,
-                    canCreate: p.canCreate,
-                    create: { scope: "project", projectId: p.id },
-                  }),
-                )}
-              </ul>
-            </section>
-          )}
+          {noFilterMatches ? (
+            <p className="px-2 py-4 text-center text-xs text-muted-foreground">{t("noMatchingDocs")}</p>
+          ) : (
+            <>
+              {projects.length > 0 && (
+                <section className="space-y-1">
+                  <p className="px-2 text-[0.65rem] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                    {t("spaces.project")}
+                  </p>
+                  <ul className="space-y-0.5">
+                    {projects.map((p) =>
+                      renderSpace({
+                        k: `project:${p.id}`,
+                        label: `${p.key} · ${p.name}`,
+                        icon: <ProjectBadge project={p} size="sm" />,
+                        canCreate: p.canCreate,
+                        create: { scope: "project", projectId: p.id },
+                        archived: p.status !== "active",
+                        registerHref: `/projects/${p.key}?tab=docs`,
+                      }),
+                    )}
+                  </ul>
+                </section>
+              )}
 
-          {disciplines.length > 0 && (
-            <section className="space-y-1">
-              <p className="px-2 text-xs font-medium text-muted-foreground">{t("spaces.department")}</p>
-              <ul>
-                {disciplines.map((d) =>
-                  renderSpace({
-                    k: `department:${d.id}`,
-                    label: d.name,
-                    icon: <Layers className="size-3.5 shrink-0 text-muted-foreground" />,
-                    canCreate: d.canCreate,
-                    create: { scope: "department", departmentId: d.id },
-                  }),
-                )}
-              </ul>
-            </section>
-          )}
+              {disciplines.length > 0 && (
+                <section className="space-y-1">
+                  <p className="px-2 text-[0.65rem] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                    {t("spaces.department")}
+                  </p>
+                  <ul className="space-y-0.5">
+                    {disciplines.map((d) =>
+                      renderSpace({
+                        k: `department:${d.id}`,
+                        label: d.name,
+                        icon: d.code ? <Layers className="size-3.5 shrink-0 text-muted-foreground" /> : <Building2 className="size-3.5 shrink-0 text-muted-foreground" />,
+                        canCreate: d.canCreate,
+                        create: { scope: "department", departmentId: d.id },
+                      }),
+                    )}
+                  </ul>
+                </section>
+              )}
 
-          <section className="space-y-1">
-            <p className="px-2 text-xs font-medium text-muted-foreground">{t("spaces.org")}</p>
-            <ul>
-              {renderSpace({ k: "org", label: t("orgSpace"), icon: <Library className="size-3.5 shrink-0 text-muted-foreground" />, canCreate: true, create: { scope: "org" } })}
-            </ul>
-          </section>
+              {showOrgSpace && (
+                <section className="space-y-1">
+                  <p className="px-2 text-[0.65rem] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                    {t("spaces.org")}
+                  </p>
+                  <ul className="space-y-0.5">
+                    {renderSpace({
+                      k: "org",
+                      label: t("orgSpace"),
+                      icon: <Library className="size-3.5 shrink-0 text-muted-foreground" />,
+                      canCreate: true,
+                      create: { scope: "org" },
+                    })}
+                  </ul>
+                </section>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

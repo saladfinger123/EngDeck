@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { DOC_AI_POLICIES, DOC_DISCIPLINES, DOC_STATUSES, DOC_TYPES } from "@/lib/doc-engineering";
+import { DISCIPLINE_CODE_RE, DOC_AI_POLICIES, DOC_STATUSES, DOC_TYPES } from "@/lib/doc-engineering";
 import {
   appendDoc,
   appendDocInput,
@@ -131,7 +131,7 @@ export const docTools = [
       query: z.string().max(200).optional(),
       project: ref.optional().describe("Filter by project key or id"),
       docType: z.enum(DOC_TYPES).optional(),
-      discipline: z.enum(DOC_DISCIPLINES).optional(),
+      discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).optional().describe("Discipline code from list_disciplines"),
       docStatus: z.enum(DOC_STATUSES).optional(),
       pinnedForAi: z.boolean().optional(),
       includeSuperseded: z.boolean().default(false).describe("Include superseded docs (default false)"),
@@ -186,7 +186,7 @@ export const docTools = [
       query: z.string().min(1).max(200),
       project: ref.optional().describe("Filter by project key or id"),
       docType: z.enum(DOC_TYPES).optional(),
-      discipline: z.enum(DOC_DISCIPLINES).optional(),
+      discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).optional().describe("Discipline code from list_disciplines"),
       docStatus: z.enum(DOC_STATUSES).optional(),
       pinnedForAi: z.boolean().optional(),
       includeSuperseded: z.boolean().default(false),
@@ -238,7 +238,7 @@ export const docTools = [
       parentId: z.number().int().positive().optional(),
       docNo: z.string().max(80).optional(),
       docType: z.enum(DOC_TYPES).optional(),
-      discipline: z.enum(DOC_DISCIPLINES).optional(),
+      discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).optional().describe("Discipline code from list_disciplines"),
       revision: z.string().max(24).optional(),
       docStatus: z.enum(DOC_STATUSES).default("draft"),
       sourceParty: z.string().max(120).optional(),
@@ -302,7 +302,7 @@ export const docTools = [
       expectedUpdatedAt: z.iso.datetime().optional().describe("ISO timestamp from get_doc.updatedAt for optimistic concurrency check"),
       docNo: z.string().max(80).nullable().optional(),
       docType: z.enum(DOC_TYPES).nullable().optional(),
-      discipline: z.enum(DOC_DISCIPLINES).nullable().optional(),
+      discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).nullable().optional().describe("Discipline code from list_disciplines, or null"),
       revision: z.string().max(24).nullable().optional(),
       docStatus: z.enum(DOC_STATUSES).optional(),
       supersededByDocId: z.number().int().positive().nullable().optional(),

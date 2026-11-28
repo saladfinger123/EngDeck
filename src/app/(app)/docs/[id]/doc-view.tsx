@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useAppData } from "@/components/app-data";
 import {
   AlertTriangle,
   ArrowRight,
@@ -12,6 +13,7 @@ import {
   Eye,
   EyeOff,
   FilePlus2,
+  FileSearch2,
   FileText,
   History,
   Link2,
@@ -58,7 +60,9 @@ import {
   DocTypeBadge,
 } from "@/components/docs/doc-badges";
 import { DocSpaceLabel } from "@/components/docs/doc-list-row";
+import { DocLintDialog } from "@/components/docs/doc-lint-dialog";
 import { DocRevisionsSheet } from "@/components/docs/doc-revisions-sheet";
+import { descendantIds, indexTree } from "@/components/docs/tree";
 import { LazyRichTextEditor } from "@/components/rich-text/lazy-editor";
 import { RichTextView, isRichEmpty, type JSONContent, type RichValue } from "@/components/rich-text/viewer";
 import { StatusBadge } from "@/components/task-badges";
@@ -67,10 +71,11 @@ import type { DocDTO } from "@/server/services/docs";
 import type { DocTask } from "@/server/services/task-docs";
 import {
   DOC_AI_POLICIES,
-  DOC_DISCIPLINES,
   DOC_STATUSES,
   DOC_TYPES,
   extractDocHeadings,
+  formatDisciplineLabel,
+  selectableDisciplines,
   type DocAiPolicy,
   type DocDiscipline,
   type DocHeading,
@@ -103,7 +108,7 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
   const router = useRouter();
   const pathname = usePathname();
   const apiError = useApiError();
-  const { openCreate } = useDocs();
+  const { openCreate, data: treeData } = useDocs();
   const docUpdatedAtIso = new Date(doc.updatedAt).toISOString();
   const [editing, setEditing] = useState(startEditing);
   const [title, setTitle] = useState(doc.title);
@@ -113,6 +118,7 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
   const [flags, setFlags] = useState({ isFavorite: doc.isFavorite, isFollowing: doc.isFollowing, followerCount: doc.followerCount });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [lintOpen, setLintOpen] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const editBaseUpdatedAt = useRef(docUpdatedAtIso);
   const taskRevision = useRef(docUpdatedAtIso);
@@ -315,13 +321,20 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
   }
 
   const newSub = () => openCreate({ scope: doc.scope, departmentId: doc.departmentId, projectId: doc.projectId, parentId: doc.id });
+  const descendantCount = useMemo(
+    () => descendantIds(indexTree(treeData.nodes).byParent, doc.id).size,
+    [treeData.nodes, doc.id],
+  );
 
   return (
     <div className={cn("mx-auto w-full p-4 sm:p-6 lg:px-8 lg:py-8", showToc ? "max-w-[1440px]" : "max-w-5xl")}>
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <OpenTreeButton />
         <nav className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm text-muted-foreground">
-          <Link href="/docs" className="shrink-0 hover:text-foreground">
+          <Link
+            href={doc.scope === "project" && doc.project?.key ? `/projects/${doc.project.key}?tab=docs` : "/docs"}
+            className="shrink-0 hover:text-foreground"
+          >
             <DocSpaceLabel doc={doc} orgLabel={t("orgSpace")} />
           </Link>
           {doc.path.map((p) => (
@@ -403,6 +416,12 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
                     <DropdownMenuItem onSelect={newSub}>
                       <FilePlus2 />
                       {t("newSub")}
+                    </DropdownMenuItem>
+                  )}
+                  {doc.project?.key && (
+                    <DropdownMenuItem onSelect={() => setLintOpen(true)}>
+                      <FileSearch2 />
+                      {t("lint.button")}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
@@ -646,12 +665,15 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
       </div>
 
       <DocRevisionsSheet docId={doc.id} canEdit={doc.canEdit} open={historyOpen} onOpenChange={setHistoryOpen} />
+      {doc.project?.key && <DocLintDialog open={lintOpen} onOpenChange={setLintOpen} defaultProjectKey={doc.project.key} />}
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteTitle", { title: doc.title })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {descendantCount > 0 ? t("deleteBodyWithSubpages", { count: descendantCount }) : t("deleteBody")}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("cancelEdit")}</AlertDialogCancel>
@@ -712,7 +734,10 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
 
 function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (updatedAt: string) => void }) {
   const t = useTranslations("docs.engineering");
+  const td = useTranslations("docs");
   const tc = useTranslations("common");
+  const locale = useLocale();
+  const { meta } = useAppData();
   const router = useRouter();
   const apiError = useApiError();
   const { data } = useDocs();
@@ -720,6 +745,7 @@ function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (upda
   const [saving, setSaving] = useState(false);
   const initialForm = useCallback(
     () => ({
+      parentId: doc.parentId ?? null,
       docNo: doc.docNo ?? "",
       docType: doc.docType ?? null,
       discipline: doc.discipline ?? null,
@@ -734,6 +760,28 @@ function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (upda
     [doc],
   );
   const [form, setForm] = useState(initialForm);
+
+  const parentOptions = useMemo(() => {
+    const spaceNodes = data.nodes.filter((n) => {
+      if (doc.scope === "project") return n.scope === "project" && n.projectId === doc.projectId;
+      if (doc.scope === "department") return n.scope === "department" && n.departmentId === doc.departmentId;
+      return n.scope === "org";
+    });
+    const idx = indexTree(spaceNodes);
+    const blocked = descendantIds(idx.byParent, doc.id);
+    blocked.add(doc.id);
+    const sk = doc.scope === "project" ? `project:${doc.projectId}` : doc.scope === "department" ? `department:${doc.departmentId}` : "org";
+    const out: Array<{ id: number; title: string; depth: number }> = [];
+    const walk = (list: typeof spaceNodes, depth: number) => {
+      for (const n of list) {
+        if (blocked.has(n.id)) continue;
+        out.push({ id: n.id, title: n.title, depth });
+        walk(idx.byParent.get(n.id) ?? [], depth + 1);
+      }
+    };
+    walk(idx.roots.get(sk) ?? [], 0);
+    return out;
+  }, [data.nodes, doc.departmentId, doc.id, doc.projectId, doc.scope]);
 
   const replacementOptions = useMemo(() => {
     const filtered = data.nodes
@@ -758,6 +806,7 @@ function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (upda
       const saved = await api<DocDTO>(`/docs/${doc.id}`, {
         method: "PATCH",
         body: {
+          parentId: form.parentId,
           docNo: form.docNo.trim() || null,
           docType: form.docType,
           discipline: form.discipline,
@@ -853,6 +902,27 @@ function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (upda
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="grid gap-1">
+          <Label className="text-xs">{t("fields.parent")}</Label>
+          <Select
+            value={form.parentId ? String(form.parentId) : NONE}
+            onValueChange={(v) => setForm((f) => ({ ...f, parentId: v === NONE ? null : Number(v) }))}
+          >
+            <SelectTrigger className="h-8 w-full text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>{td("create.noParent")}</SelectItem>
+              {parentOptions.map((p) => (
+                <SelectItem key={p.id} value={String(p.id)}>
+                  <span style={{ paddingLeft: p.depth * 10 }} className="truncate">
+                    {p.title}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-1">
           <Label className="text-xs">{t("fields.docNo")}</Label>
           <Input value={form.docNo} onChange={(e) => setForm((f) => ({ ...f, docNo: e.target.value }))} maxLength={80} placeholder="e.g. PJ-CO-001" className="h-8 font-mono text-xs" />
         </div>
@@ -878,8 +948,8 @@ function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (upda
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NONE}>{tc("none")}</SelectItem>
-              {DOC_DISCIPLINES.map((ds) => (
-                <SelectItem key={ds} value={ds}>{t(`discipline.${ds}`)}</SelectItem>
+              {selectableDisciplines(meta.disciplines, form.discipline).map((ds) => (
+                <SelectItem key={ds.code} value={ds.code}>{formatDisciplineLabel(ds, locale)}</SelectItem>
               ))}
             </SelectContent>
           </Select>

@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useAppData } from "@/components/app-data";
 import {
   FileText,
   FolderTree,
@@ -34,7 +35,7 @@ import {
 } from "@/components/docs/doc-badges";
 import { indexTree } from "@/components/docs/tree";
 import { EmptyState } from "@/components/empty-state";
-import { DOC_DISCIPLINES, DOC_STATUSES, DOC_TYPES, type DocDiscipline, type DocStatus, type DocType } from "@/lib/doc-engineering";
+import { DOC_STATUSES, DOC_TYPES, formatDisciplineLabel, type DocDiscipline, type DocStatus, type DocType } from "@/lib/doc-engineering";
 import { api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,12 @@ export function ProjectDocs({
   const t = useTranslations("projects.docsTab");
   const td = useTranslations("docs");
   const te = useTranslations("docs.engineering");
+  const locale = useLocale();
+  const { meta } = useAppData();
+  const disciplineOptions = useMemo(() => {
+    const used = new Set(nodes.map((n) => n.discipline).filter(Boolean));
+    return meta.disciplines.filter((d) => d.isActive || used.has(d.code));
+  }, [meta.disciplines, nodes]);
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
@@ -245,8 +252,8 @@ export function ProjectDocs({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>{t("allDisciplines")}</SelectItem>
-              {DOC_DISCIPLINES.map((ds) => (
-                <SelectItem key={ds} value={ds}>{te(`discipline.${ds}`)}</SelectItem>
+              {disciplineOptions.map((ds) => (
+                <SelectItem key={ds.code} value={ds.code}>{formatDisciplineLabel(ds, locale)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
