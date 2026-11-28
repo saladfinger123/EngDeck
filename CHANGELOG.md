@@ -4,6 +4,12 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-11-28
+
+### Changed
+- **One-Click MCP + Skill Onboarding (`messages/*.json`, `src/app/(app)/api-keys/api-keys-manager.tsx`, `/guide`)**: Expanded the one-click Agent connection prompt into a three-step onboarding flow (MCP config -> non-blocking `engdeck` Skill install/update via `npx -y skills add` or raw public repo fallback -> read-only `whoami`/`list_projects` verification), added a compact Skill CLI copy row on `/api-keys`, updated `/guide`, and added `tests/agent-prompt.test.ts`.
+- **Public Repository Sanitization (`AGENTS.md`, `README.md`, `skills/engdeck/`, `tests/`)**: Removed private deployment infrastructure metadata and replaced internal project/client/user examples with generic placeholders across docs, UI placeholders, MCP tool descriptions, Skill playbooks, and tests; updated `README.md` for public self-hosting and `v1.4.0` Skill parity.
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
