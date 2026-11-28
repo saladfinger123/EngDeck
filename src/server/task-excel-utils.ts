@@ -34,6 +34,7 @@ export const bulkUpdateTasksInput = z
     priorityId: z.number().int().positive().nullable().optional(),
     nextFollowUpDate: optionalDateStr,
     waitingOn: z.string().trim().max(200).nullable().optional(),
+    parentId: z.number().int().positive().nullable().optional(),
   })
   .refine(
     (v) =>
@@ -41,8 +42,15 @@ export const bulkUpdateTasksInput = z
       v.assigneeId !== undefined ||
       v.priorityId !== undefined ||
       v.nextFollowUpDate !== undefined ||
-      v.waitingOn !== undefined,
+      v.waitingOn !== undefined ||
+      v.parentId !== undefined,
     { message: "At least one update field must be provided" },
   );
+
+export const MAX_TASK_DEPTH = 3;
+
+export function exceedsTaskDepth(ancestorDepth: number, descendantHeight = 0, maxDepth = MAX_TASK_DEPTH): boolean {
+  return ancestorDepth + 1 + descendantHeight > maxDepth;
+}
 
 export type BulkUpdateTasksInput = z.infer<typeof bulkUpdateTasksInput>;

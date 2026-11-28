@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, MoveHorizontal, Inbox, ListTree, RotateCcw, SearchX, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, MoveHorizontal, Inbox, ListTree, Loader2, Plus, RotateCcw, SearchX, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DueDate } from "@/components/date-label";
@@ -15,7 +18,9 @@ import { UserAvatar } from "@/components/user-avatar";
 import { useAppData } from "@/components/app-data";
 import type { CustomFieldDef } from "@/server/services/custom-fields";
 import type { TaskDTO } from "@/server/services/tasks";
+import { api } from "@/lib/api-client";
 import { metaLabel } from "@/lib/labels";
+import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
 import { useUrlState } from "../../tasks/use-url-state";
 import { ProjectTaskPreview } from "./project-task-preview";
@@ -31,6 +36,8 @@ const clampColumnWidth = (id: string, value: number) => Math.max(minColumnWidth(
 
 type Props = {
   tasks: TaskDTO[];
+  contextParents?: TaskDTO[];
+  canEdit?: boolean;
   total: number;
   page: number;
   pageSize: number;
@@ -43,13 +50,15 @@ type Props = {
   hasHeaderFilters: boolean;
 };
 
-type DisplayRow = { task: TaskDTO; depth: number; hasChildren: boolean; parentMissing: boolean };
+type DisplayRow = { task: TaskDTO; depth: number; hasChildren: boolean; parentMissing: boolean; isContext: boolean };
 
-function arrangeTasks(tasks: TaskDTO[], hierarchy: boolean, collapsed: Set<number>): DisplayRow[] {
-  if (!hierarchy) return tasks.map((task) => ({ task, depth: 0, hasChildren: false, parentMissing: false }));
-  const byId = new Map(tasks.map((task) => [task.id, task]));
+function arrangeTasks(tasks: TaskDTO[], hierarchy: boolean, collapsed: Set<number>, contextParents: TaskDTO[] = []): DisplayRow[] {
+  if (!hierarchy) return tasks.map((task) => ({ task, depth: 0, hasChildren: false, parentMissing: false, isContext: false }));
+  const realIds = new Set(tasks.map((t) => t.id));
+  const combined = [...tasks, ...contextParents.filter((c) => !realIds.has(c.id))];
+  const byId = new Map(combined.map((task) => [task.id, task]));
   const children = new Map<number, TaskDTO[]>();
-  for (const task of tasks) {
+  for (const task of combined) {
     if (task.parentId != null && byId.has(task.parentId) && task.parentId !== task.id) {
       const group = children.get(task.parentId) ?? [];
       group.push(task);
@@ -66,13 +75,14 @@ function arrangeTasks(tasks: TaskDTO[], hierarchy: boolean, collapsed: Set<numbe
       depth,
       hasChildren: (children.get(task.id)?.length ?? 0) > 0,
       parentMissing: task.parentId != null && !byId.has(task.parentId),
+      isContext: !realIds.has(task.id),
     });
     for (const child of children.get(task.id) ?? []) visit(child, depth + 1, hidden || collapsed.has(task.id));
   }
-  for (const task of tasks) {
+  for (const task of combined) {
     if (task.parentId == null || !byId.has(task.parentId)) visit(task, 0, false);
   }
-  for (const task of tasks) visit(task, 0, false);
+  for (const task of combined) visit(task, 0, false);
   return result;
 }
 
@@ -82,7 +92,12 @@ function formatDate(value: string | Date | null, locale: string) {
   return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(date);
 }
 
-export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, projectKey, hierarchy, customFields, headerFilters, headerFacets, hasHeaderFilters }: Props) {
+export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, total, page, pageSize, filtered, projectKey, hierarchy, customFields, headerFilters, headerFacets, hasHeaderFilters }: Props) {
+  const router = useRouter();
+  const apiError = useApiError();
+  const [inlineParentKey, setInlineParentKey] = useState<string | null>(null);
+  const [inlineTitle, setInlineTitle] = useState("");
+  const [inlinePending, setInlinePending] = useState(false);
   const t = useTranslations();
   const locale = useLocale();
   const { me, users } = useAppData();
@@ -236,13 +251,17 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
   }
 
   const visible = available.filter((column) => column.id === "title" || selected.includes(column.id));
+  const combinedForBranch = useMemo(() => {
+    const realIds = new Set(tasks.map((t) => t.id));
+    return [...tasks, ...contextParents.filter((c) => !realIds.has(c.id))];
+  }, [tasks, contextParents]);
   const branchIds = useMemo(() => {
-    const parentIds = new Set(tasks.map((task) => task.parentId));
-    return tasks.filter((task) => parentIds.has(task.id)).map((task) => task.id);
-  }, [tasks]);
+    const parentIds = new Set(combinedForBranch.map((task) => task.parentId));
+    return combinedForBranch.filter((task) => parentIds.has(task.id)).map((task) => task.id);
+  }, [combinedForBranch]);
   const allExpanded = branchIds.every((id) => !collapsed.has(id));
-  const rows = useMemo(() => arrangeTasks(tasks, hierarchy, collapsed), [tasks, hierarchy, collapsed]);
-  const pageIds = useMemo(() => rows.map((row) => row.task.id), [rows]);
+  const rows = useMemo(() => arrangeTasks(tasks, hierarchy, collapsed, contextParents), [tasks, hierarchy, collapsed, contextParents]);
+  const pageIds = useMemo(() => rows.filter((row) => !row.isContext).map((row) => row.task.id), [rows]);
   const selectedList = useMemo(() => pageIds.filter((id) => selectedIds.has(id)), [pageIds, selectedIds]);
   const allOnPage = pageIds.length > 0 && selectedList.length === pageIds.length;
   const someOnPage = selectedList.length > 0 && !allOnPage;
@@ -359,16 +378,46 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
     if (id === "key") return <span className="font-mono text-xs text-muted-foreground">{task.key}</span>;
     if (id === "title") return (
       <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-1.5" style={hierarchy ? { paddingInlineStart: Math.min(row.depth, 8) * 18 } : undefined}>
+        <div className={cn("group/row flex min-w-0 items-center gap-1.5", hierarchy && row.depth > 0 && "border-s border-border/70 ps-2")} style={hierarchy && row.depth > 0 ? { marginInlineStart: Math.min(row.depth, 8) * 16 } : undefined}>
           {hierarchy && (row.hasChildren ? (
-            <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" aria-label={t("tasks.table.toggleChildren", { title: task.title })} aria-expanded={!collapsed.has(task.id)} onClick={(event) => { event.stopPropagation(); toggleBranch(task.id); }}>
+            <button type="button" className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" aria-label={t("tasks.table.toggleChildren", { title: task.title })} aria-expanded={!collapsed.has(task.id)} onClick={(event) => { event.stopPropagation(); toggleBranch(task.id); }}>
               <ChevronDown className={cn("size-4 transition-transform", collapsed.has(task.id) && "-rotate-90")} />
             </button>
-          ) : <span className="w-7 shrink-0" aria-hidden="true" />)}
+          ) : <span className="w-4 shrink-0" aria-hidden="true" />)}
           <TypeIcon type={task.type} />
           <button type="button" onClick={() => setPreview(task)} className={cn("min-w-0 truncate text-start font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring", closed && "text-muted-foreground line-through decoration-1")} title={task.title}>{task.title}</button>
+          {task.subtasks && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular" title={t("tasks.table.subtaskProgress", task.subtasks)}>
+              <ListTree className="size-3" />
+              {task.subtasks.done}/{task.subtasks.total}
+              {task.subtasks.overdue > 0 && <span className="size-1.5 rounded-full bg-destructive" title={t("tasks.table.subtaskOverdue", { count: task.subtasks.overdue })} />}
+            </span>
+          )}
+          {canEdit && !row.isContext && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setInlineParentKey(task.key);
+                setInlineTitle("");
+                if (collapsed.has(task.id)) toggleBranch(task.id);
+              }}
+              className="hidden size-6 shrink-0 items-center justify-center rounded text-muted-foreground group-hover/row:inline-flex hover:bg-muted hover:text-foreground focus-visible:inline-flex [@media(hover:none)]:inline-flex"
+              aria-label={t("tasks.table.addSubtaskInline")}
+              title={t("tasks.table.addSubtaskInline")}
+            >
+              <Plus className="size-3.5" />
+            </button>
+          )}
         </div>
-        {hierarchy && row.parentMissing && task.parent && <p className="ps-7 text-xs text-muted-foreground">{t("tasks.table.parentOf", { key: task.parent.key })}</p>}
+        {row.isContext && <p className="ps-7 text-[11px] text-muted-foreground">{t("tasks.table.contextParent")}</p>}
+        {(!hierarchy || row.parentMissing) && task.parent && (
+          <Link href={"/tasks/" + task.parent.key} className="inline-flex max-w-full items-center gap-1 ps-6 text-xs text-muted-foreground hover:text-foreground" title={task.parent.title}>
+            <span>↳</span>
+            <span className="shrink-0 font-mono">{task.parent.key}</span>
+            <span className="truncate">{task.parent.title}</span>
+          </Link>
+        )}
         {task.latestProgress && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground" title={task.latestProgress.summary}>{t("tasks.plan.latestProgress")}: {task.latestProgress.summary}</p>}
       </div>
     );
@@ -423,7 +472,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
             <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setColumnWidths({})}><RotateCcw className="size-4" />{t("tasks.table.resetWidths")}</Button>
           </PopoverContent>
         </Popover>
-        <Button variant={hierarchy ? "secondary" : "outline"} size="sm" className="min-h-11 gap-2" aria-pressed={hierarchy} onClick={() => update({ hierarchy: hierarchy ? null : "1" })}><ListTree className="size-4" />{t("tasks.table.hierarchy")}</Button>
+        <Button variant={hierarchy ? "secondary" : "outline"} size="sm" className="min-h-11 gap-2" aria-pressed={hierarchy} onClick={() => update({ hierarchy: hierarchy ? "0" : null })}><ListTree className="size-4" />{t("tasks.table.hierarchy")}</Button>
         {hierarchy && <Button variant="outline" size="sm" className="min-h-11" aria-expanded={allExpanded} disabled={branchIds.length === 0} onClick={() => setCollapsed(allExpanded ? new Set(branchIds) : new Set<number>())}>
           {t(allExpanded ? "tasks.table.collapseAll" : "tasks.table.expandAll")}
         </Button>}
@@ -447,6 +496,7 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
       {selectedList.length > 0 && (
         <TaskBulkBar
           selectedIds={selectedList}
+          projectKey={projectKey}
           onClear={() => setSelectedIds(new Set())}
           onDone={() => setSelectedIds(new Set())}
         />
@@ -482,20 +532,67 @@ export function ProjectTaskTable({ tasks, total, page, pageSize, filtered, proje
             <TableBody className="vx-stagger">
               {rows.length === 0 && <TableRow><TableCell colSpan={visible.length + 1} className="py-8 text-center text-muted-foreground">{t("tasks.empty.filtered")}</TableCell></TableRow>}
               {rows.map((row) => {
-                const checked = selectedIds.has(row.task.id);
+                const checked = !row.isContext && selectedIds.has(row.task.id);
                 return (
-                  <TableRow key={row.task.id} data-selected={checked ? "true" : undefined} className={cn("cursor-pointer", checked && "bg-primary/5")} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
-                    <TableCell className="ps-4" onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={t("tasks.bulk.selectRow", { key: row.task.key })}
-                        checked={checked}
-                        onChange={() => toggleOne(row.task.id)}
-                        className="size-4 cursor-pointer rounded border-input accent-primary"
-                      />
-                    </TableCell>
-                    {visible.map((column) => <TableCell key={column.id} className={cn("truncate", column.id === "key" && "ps-2")}>{cell(row, column.id)}</TableCell>)}
-                  </TableRow>
+                  <Fragment key={row.task.id}>
+                    <TableRow data-selected={checked ? "true" : undefined} className={cn("cursor-pointer", row.isContext && "opacity-65", checked && "bg-primary/5")} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
+                      <TableCell className="ps-4" onClick={(event) => event.stopPropagation()}>
+                        {!row.isContext && (
+                          <input
+                            type="checkbox"
+                            aria-label={t("tasks.bulk.selectRow", { key: row.task.key })}
+                            checked={checked}
+                            onChange={() => toggleOne(row.task.id)}
+                            className="size-4 cursor-pointer rounded border-input accent-primary"
+                          />
+                        )}
+                      </TableCell>
+                      {visible.map((column) => <TableCell key={column.id} className={cn("truncate", column.id === "key" && "ps-2")}>{cell(row, column.id)}</TableCell>)}
+                    </TableRow>
+                    {inlineParentKey === row.task.key && (
+                      <TableRow className="bg-muted/30 hover:bg-muted/30">
+                        <TableCell />
+                        <TableCell colSpan={visible.length}>
+                          <form
+                            className="flex items-center gap-2"
+                            style={{ paddingInlineStart: Math.min(row.depth + 1, 8) * 16 }}
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              const title = inlineTitle.trim();
+                              if (!title || inlinePending) return;
+                              setInlinePending(true);
+                              try {
+                                await api(`/tasks/${row.task.key}/subtasks`, { body: { title } });
+                                setInlineTitle("");
+                                toast.success(t("tasks.new.created", { key: row.task.key }));
+                                router.refresh();
+                              } catch (err) {
+                                apiError.show(err);
+                              } finally {
+                                setInlinePending(false);
+                              }
+                            }}
+                          >
+                            <Input
+                              autoFocus
+                              value={inlineTitle}
+                              disabled={inlinePending}
+                              onChange={(e) => setInlineTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  setInlineParentKey(null);
+                                  setInlineTitle("");
+                                }
+                              }}
+                              placeholder={t("tasks.table.subtaskPlaceholder")}
+                              className="h-8 max-w-md"
+                            />
+                            {inlinePending && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+                          </form>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
                 );
               })}
             </TableBody>

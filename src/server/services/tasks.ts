@@ -11,7 +11,7 @@ import { isoDate, logChange, pageParams } from "./common";
 import { getDoc } from "./docs";
 import { notifyTaskPeople } from "./notifications";
 import { assertCanEditContent, assertCanView, memberRole, visibleProjectIds } from "./projects";
-import { bulkUpdateTasksInput } from "../task-excel-utils";
+import { bulkUpdateTasksInput, exceedsTaskDepth, MAX_TASK_DEPTH } from "../task-excel-utils";
 
 const assignee = alias(schema.users, "assignee");
 const reviewer = alias(schema.users, "reviewer");
@@ -64,7 +64,32 @@ export function baseQuery() {
 
 type Row = Awaited<ReturnType<typeof baseQuery>>[number];
 
-export function toDTO(r: Row) {
+export type SubtaskStats = { total: number; done: number; overdue: number };
+
+export async function subtaskStatsMap(parentIds: number[], today = isoDate()): Promise<Map<number, SubtaskStats>> {
+  const ids = [...new Set(parentIds.filter((v) => Number.isInteger(v) && v > 0))];
+  const out = new Map<number, SubtaskStats>();
+  if (!ids.length) return out;
+  const rows = await db
+    .select({
+      parentId: T.parentId,
+      total: sql<number>`count(*)::int`,
+      done: sql<number>`count(*) filter (where ${S.category} in ('done', 'cancelled'))::int`,
+      overdue: sql<number>`count(*) filter (where ${S.category} not in ('done', 'cancelled') and ${T.dueDate} < ${today})::int`,
+    })
+    .from(T)
+    .innerJoin(S, eq(S.id, T.statusId))
+    .where(and(inArray(T.parentId, ids), isNull(T.deletedAt)))
+    .groupBy(T.parentId);
+  for (const r of rows) {
+    if (r.parentId != null) {
+      out.set(r.parentId, { total: Number(r.total), done: Number(r.done), overdue: Number(r.overdue) });
+    }
+  }
+  return out;
+}
+
+export function toDTO(r: Row, subtasks: SubtaskStats | null = null) {
   const { task } = r;
   const isClosed = (CLOSED as readonly string[]).includes(r.status.category);
   return {
@@ -83,6 +108,7 @@ export function toDTO(r: Row) {
     creator: r.creator,
     parentId: task.parentId,
     parent: r.parent ? { id: r.parent.id, key: `${r.project.key}-${r.parent.number}`, title: r.parent.title } : null,
+    subtasks,
     startDate: task.startDate,
     dueDate: task.dueDate,
     waitingSince: task.waitingSince,
@@ -121,6 +147,8 @@ export const listTasksQuery = z.object({
   due: z.enum(["overdue", "week", "none"]).optional(),
   followUp: z.enum(["due", "overdue", "today", "week", "none"]).optional(),
   waiting: z.enum(["true", "false"]).optional(),
+  level: z.enum(["all", "top", "sub"]).default("all"),
+  parent: z.string().trim().optional(),
   sort: z.enum(["updated", "created", "due", "followUp", "priority", "key"]).default("updated"),
   order: z.enum(["asc", "desc"]).optional(),
   page: z.coerce.number().int().optional(),
@@ -174,6 +202,16 @@ export async function buildListTasksWhere(actor: Actor, query: ListTasksQuery): 
   if (query.followUp === "none") where.push(isNull(T.nextFollowUpDate));
   if (query.waiting === "true") where.push(or(sql`(${T.waitingOn} is not null and trim(${T.waitingOn}) <> '')`, isNotNull(T.waitingSince))!);
   if (query.waiting === "false") where.push(and(sql`(${T.waitingOn} is null or trim(${T.waitingOn}) = '')`, isNull(T.waitingSince))!);
+  if (query.level === "top") where.push(isNull(T.parentId));
+  else if (query.level === "sub") where.push(isNotNull(T.parentId));
+  if (query.parent) {
+    try {
+      const parentId = await resolveTaskId(query.parent);
+      where.push(eq(T.parentId, parentId));
+    } catch {
+      return null;
+    }
+  }
   return where;
 }
 
@@ -221,7 +259,8 @@ export async function listTasks(actor: Actor, query: ListTasksQuery, options?: {
       .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
       .where(and(...where)),
   ]);
-  return { items: rows.map(toDTO), total, page, pageSize };
+  const stats = await subtaskStatsMap(rows.map((r) => r.task.id));
+  return { items: rows.map((r) => toDTO(r, stats.get(r.task.id) ?? null)), total, page, pageSize };
 }
 
 const taskFacetSelection = {
@@ -287,6 +326,7 @@ export async function listTaskFacetRows(actor: Actor, query: ListTasksQuery): Pr
       creator: null,
       parentId: task.parentId,
       parent: r.parent ? { id: r.parent.id, key: `${r.project.key}-${r.parent.number}`, title: r.parent.title } : null,
+      subtasks: null,
       startDate: task.startDate,
       dueDate: task.dueDate,
       waitingSince: task.waitingSince,
@@ -313,7 +353,8 @@ export async function listTasksByIds(actor: Actor, ids: number[]): Promise<TaskD
   const where: SQL[] = [isNull(T.deletedAt), inArray(T.id, ids)];
   if (visible) where.push(inArray(T.projectId, visible));
   const rows = await baseQuery().where(and(...where));
-  const byId = new Map(rows.map((r) => [r.task.id, toDTO(r)]));
+  const stats = await subtaskStatsMap(rows.map((r) => r.task.id));
+  const byId = new Map(rows.map((r) => [r.task.id, toDTO(r, stats.get(r.task.id) ?? null)]));
   return ids.map((id) => byId.get(id)).filter((t): t is TaskDTO => t !== undefined);
 }
 
@@ -326,7 +367,7 @@ async function resolveTaskId(ref: string | number) {
     .select({ id: T.id })
     .from(T)
     .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
-    .where(and(eq(schema.projects.key, m[1].toUpperCase()), eq(T.number, Number(m[2]))));
+    .where(and(eq(schema.projects.key, m[1].toUpperCase()), eq(T.number, Number(m[2])), isNull(T.deletedAt)));
   if (!row) throw notFound("Task");
   return row.id;
 }
@@ -337,7 +378,8 @@ async function loadTask(actor: Actor, ref: string | number) {
   if (!row) throw notFound("Task");
   await assertCanView(actor, row.project.id);
   const role = isAdmin(actor) ? "admin" : await memberRole(row.project.id, actor.user.id);
-  return { ...toDTO(row), canEdit: role != null && role !== "viewer" };
+  const stats = await subtaskStatsMap([row.task.id]);
+  return { ...toDTO(row, stats.get(row.task.id) ?? null), canEdit: role != null && role !== "viewer" };
 }
 
 export const getTask = cache(loadTask);
@@ -443,13 +485,27 @@ async function assertTaskRefs(projectId: number, taskId: number | null, input: {
     if (input.parentId === taskId) throw new ApiError("bad_request", "A task cannot be its own parent");
     const [p] = await db.select({ projectId: T.projectId }).from(T).where(and(eq(T.id, input.parentId), isNull(T.deletedAt)));
     if (p?.projectId !== projectId) throw new ApiError("bad_request", "Parent task must be in the same project");
+    const upRows = await db.execute<{ id: number }>(sql`
+      with recursive up(id, parent_id, lvl) as (
+        select id, parent_id, 1 from tasks where id = ${input.parentId} and deleted_at is null
+        union all select t.id, t.parent_id, up.lvl + 1 from tasks t join up on t.id = up.parent_id
+        where t.deleted_at is null and up.lvl < 20
+      ) select id from up`);
+    if (taskId && upRows.some((r) => Number(r.id) === taskId)) {
+      throw new ApiError("bad_request", "That would make a task its own ancestor");
+    }
+    let childHeight = 0;
     if (taskId) {
-      const rows = await db.execute<{ id: number }>(sql`
-        with recursive up(id, parent_id) as (
-          select id, parent_id from tasks where id = ${input.parentId}
-          union select t.id, t.parent_id from tasks t join up on t.id = up.parent_id
-        ) select id from up where id = ${taskId} limit 1`);
-      if (rows.length) throw new ApiError("bad_request", "That would make a task its own ancestor");
+      const [hRow] = await db.execute<{ height: number }>(sql`
+        with recursive down(id, lvl) as (
+          select id, 0 from tasks where id = ${taskId} and deleted_at is null
+          union all select t.id, down.lvl + 1 from tasks t join down on t.parent_id = down.id
+          where t.deleted_at is null and down.lvl < 20
+        ) select coalesce(max(lvl), 0)::int as height from down`);
+      childHeight = Number(hRow?.height ?? 0);
+    }
+    if (exceedsTaskDepth(upRows.length, childHeight, MAX_TASK_DEPTH)) {
+      throw new ApiError("bad_request", `Task hierarchy may be at most ${MAX_TASK_DEPTH} levels deep`);
     }
   }
 }
@@ -668,7 +724,21 @@ export async function bulkUpdateTasks(actor: Actor, input: z.infer<typeof bulkUp
     }
   }
 
-  const [statusLabels, priorityLabels, assigneeLabels] = await Promise.all([
+  if (parsed.parentId != null) {
+    const [parent] = await db
+      .select({ id: T.id, projectId: T.projectId })
+      .from(T)
+      .where(and(eq(T.id, parsed.parentId), isNull(T.deletedAt)));
+    if (!parent) throw notFound("Parent task");
+    if (rows.some((r) => r.task.projectId !== parent.projectId)) {
+      throw new ApiError("bad_request", "Parent task must be in the same project as all selected tasks");
+    }
+    for (const { task } of rows) {
+      await assertTaskRefs(task.projectId, task.id, { parentId: parsed.parentId });
+    }
+  }
+
+  const [statusLabels, priorityLabels, assigneeLabels, parentLabels] = await Promise.all([
     parsed.statusId !== undefined
       ? refLabels("statusId", [...rows.map((r) => r.task.statusId), parsed.statusId])
       : Promise.resolve(new Map<number, RefLabel>()),
@@ -678,20 +748,25 @@ export async function bulkUpdateTasks(actor: Actor, input: z.infer<typeof bulkUp
     parsed.assigneeId !== undefined
       ? refLabels("assigneeId", [...rows.map((r) => r.task.assigneeId), parsed.assigneeId])
       : Promise.resolve(new Map<number, RefLabel>()),
+    parsed.parentId !== undefined
+      ? refLabels("parentId", [...rows.map((r) => r.task.parentId), parsed.parentId])
+      : Promise.resolve(new Map<number, RefLabel>()),
   ]);
 
   const refMap: Record<string, Map<number, RefLabel>> = {
     statusId: statusLabels,
     priorityId: priorityLabels,
     assigneeId: assigneeLabels,
+    parentId: parentLabels,
   };
 
-  const fieldsToCheck: ("statusId" | "assigneeId" | "priorityId" | "nextFollowUpDate" | "waitingOn")[] = [
+  const fieldsToCheck: ("statusId" | "assigneeId" | "priorityId" | "nextFollowUpDate" | "waitingOn" | "parentId")[] = [
     "statusId",
     "assigneeId",
     "priorityId",
     "nextFollowUpDate",
     "waitingOn",
+    "parentId",
   ];
 
   const updatedIds: number[] = [];
@@ -736,7 +811,9 @@ export async function bulkUpdateTasks(actor: Actor, input: z.infer<typeof bulkUp
   return { updated: updatedIds.length, taskIds: updatedIds };
 }
 
-export async function deleteTask(actor: Actor, ref: string | number) {
+export type DeleteSubtaskStrategy = "block" | "promote" | "cascade";
+
+export async function deleteTask(actor: Actor, ref: string | number, opts: { subtaskStrategy?: DeleteSubtaskStrategy } = {}) {
   const id = await resolveTaskId(ref);
   const [before] = await db.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt)));
   if (!before) throw notFound("Task");
@@ -745,9 +822,40 @@ export async function deleteTask(actor: Actor, ref: string | number) {
     const role = await memberRole(before.projectId, actor.user.id);
     if (role !== "owner" && role !== "admin") throw new ApiError("forbidden", "Only the creator or project admins can delete a task");
   }
+  const strategy: DeleteSubtaskStrategy = opts.subtaskStrategy ?? "block";
+  const children = await db.select({ id: T.id }).from(T).where(and(eq(T.parentId, id), isNull(T.deletedAt)));
+  if (children.length && strategy === "block") {
+    throw new ApiError("conflict", "Task has active subtasks", { code: "has_subtasks", subtaskCount: children.length });
+  }
+  const parentLabel = children.length && strategy === "promote" ? (await refLabels("parentId", [id])).get(id) ?? null : null;
   await db.transaction(async (tx) => {
-    await tx.update(T).set({ deletedAt: new Date() }).where(eq(T.id, id));
-    await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title } });
+    const now = new Date();
+    if (children.length && strategy === "promote") {
+      await tx.update(T).set({ parentId: null }).where(and(eq(T.parentId, id), isNull(T.deletedAt)));
+      for (const child of children) {
+        await logChange(tx, actor, {
+          entityType: "task",
+          entityId: child.id,
+          projectId: before.projectId,
+          action: "updated",
+          changes: [{ field: "parent", from: parentLabel, to: null }],
+        });
+      }
+      await tx.update(T).set({ deletedAt: now }).where(eq(T.id, id));
+      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title, promotedSubtasks: children.length } });
+    } else if (children.length && strategy === "cascade") {
+      const descRows = await tx.execute<{ id: number }>(sql`
+        with recursive down(id) as (
+          select id from tasks where parent_id = ${id} and deleted_at is null
+          union all select t.id from tasks t join down on t.parent_id = down.id where t.deleted_at is null
+        ) select id from down`);
+      const descIds = descRows.map((r) => Number(r.id)).filter((v) => v > 0);
+      await tx.update(T).set({ deletedAt: now }).where(inArray(T.id, [id, ...descIds]));
+      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title, cascadedSubtasks: descIds.length } });
+    } else {
+      await tx.update(T).set({ deletedAt: now }).where(eq(T.id, id));
+      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title } });
+    }
   });
 }
 
@@ -815,7 +923,7 @@ export async function myUpcomingTasks(actor: Actor, limit = 8) {
     )
     .orderBy(asc(T.dueDate), desc(schema.taskPriorities.level))
     .limit(limit);
-  return rows.map(toDTO);
+  return rows.map((r) => toDTO(r));
 }
 
 export async function myReviewQueue(actor: Actor, limit = 5) {
@@ -832,5 +940,5 @@ export async function myReviewQueue(actor: Actor, limit = 5) {
     )
     .orderBy(desc(T.updatedAt))
     .limit(limit);
-  return rows.map(toDTO);
+  return rows.map((r) => toDTO(r));
 }

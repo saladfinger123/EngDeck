@@ -93,6 +93,7 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[key]">) {
             actor={actor}
             taskId={task.id}
             taskKey={task.key}
+            taskTitle={task.title}
             projectId={task.project.id}
             editable={editable}
           />

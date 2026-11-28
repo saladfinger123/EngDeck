@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useAppData } from "@/components/app-data";
 import { StatusIcon } from "@/components/task-badges";
 import { UserPicker } from "@/components/user-picker";
+import { ParentTaskPicker } from "@/components/tasks/parent-task-picker";
 import { api, ApiClientError } from "@/lib/api-client";
 import { metaLabel } from "@/lib/labels";
 import { useApiError } from "@/lib/use-api-error";
@@ -250,10 +251,12 @@ export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string;
 
 export function TaskBulkBar({
   selectedIds,
+  projectKey,
   onClear,
   onDone,
 }: {
   selectedIds: number[];
+  projectKey?: string;
   onClear: () => void;
   onDone: () => void;
 }) {
@@ -355,6 +358,24 @@ export function TaskBulkBar({
           {tb("clearDate")}
         </Button>
       </div>
+      {projectKey && (
+        <div className="flex items-center gap-1.5">
+          <div className="w-44">
+            <ParentTaskPicker
+              projectKeyOrId={projectKey}
+              value={null}
+              allowClear={false}
+              disabled={pending}
+              triggerLabel={tb("setParent")}
+              onChange={(parent) => { if (parent) void runBulk({ parentId: parent.id }); }}
+              className="h-8"
+            />
+          </div>
+          <Button type="button" variant="outline" size="sm" className="h-8" disabled={pending} onClick={() => void runBulk({ parentId: null })}>
+            {tb("promote")}
+          </Button>
+        </div>
+      )}
       <Button type="button" variant="ghost" size="sm" className="ms-auto h-8 gap-1 text-muted-foreground" disabled={pending} onClick={onClear}>
         {pending ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}
         {tb("clearSelection")}

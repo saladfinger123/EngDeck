@@ -63,7 +63,7 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
   }, [q, params, update]);
 
   const get = (k: string) => params.get(k);
-  const hasFilters = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp", "waiting"].some((k) => (lockedProject && k === "project" ? false : get(k))) || (get("state") && get("state") !== "open");
+  const hasFilters = ["q", "project", "status", "type", "priority", "assignee", "due", "followUp", "waiting", "level", "parent"].some((k) => (lockedProject && k === "project" ? false : get(k))) || (get("state") && get("state") !== "open");
 
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
@@ -165,6 +165,10 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
           <SelectItem value="true">{tf("waitingOnly")}</SelectItem>
           <SelectItem value="false">{tf("notWaiting")}</SelectItem>
         </FilterSelect>
+        <FilterSelect value={get("level")} onChange={(v) => update({ level: v })} placeholder={tf("anyLevel")}>
+          <SelectItem value="top">{tf("topOnly")}</SelectItem>
+          <SelectItem value="sub">{tf("subOnly")}</SelectItem>
+        </FilterSelect>
         <Select value={get("sort") ?? "updated"} onValueChange={(v) => update({ sort: v === "updated" ? null : v, order: null })}>
           <SelectTrigger size="sm" className="h-8">
             <span className="text-muted-foreground">{tf("sort")}:</span>
@@ -186,7 +190,7 @@ export function TaskFilters({ scope, lockedProject }: { scope: string; lockedPro
             className="h-8 text-muted-foreground"
             onClick={() => {
               setQ("");
-              update({ q: null, project: lockedProject ? get("project") : null, status: null, type: null, priority: null, assignee: null, due: null, followUp: null, waiting: null, state: null });
+              update({ q: null, project: lockedProject ? get("project") : null, status: null, type: null, priority: null, assignee: null, due: null, followUp: null, waiting: null, level: null, parent: null, state: null });
             }}
           >
             <X />

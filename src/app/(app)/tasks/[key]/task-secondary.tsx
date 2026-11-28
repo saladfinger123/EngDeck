@@ -79,17 +79,19 @@ export async function TaskSecondaryDocs({
   actor,
   taskId,
   taskKey,
+  taskTitle,
   projectId,
   editable,
 }: {
   actor: Actor;
   taskId: number;
   taskKey: string;
+  taskTitle: string;
   projectId: number;
   editable: boolean;
 }) {
   const linkedDocs = await listTaskDocs(actor, taskId);
-  return <LinkedDocs taskKey={taskKey} projectId={projectId} docs={linkedDocs} editable={editable} />;
+  return <LinkedDocs taskKey={taskKey} taskTitle={taskTitle} projectId={projectId} docs={linkedDocs} editable={editable} />;
 }
 
 export function TaskSecondaryMainSkeleton() {

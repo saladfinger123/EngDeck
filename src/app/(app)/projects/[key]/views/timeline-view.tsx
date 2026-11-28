@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Diamond, Info } from "lucide-react";
+import { CornerDownRight, Diamond, Info } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
@@ -39,7 +39,7 @@ function spanOf(task: { startDate: string | null; dueDate: string | null }): Spa
 }
 
 type Drag = { id: number; mode: "move" | "start" | "end"; x: number; delta: number; moved: boolean };
-type Row = { kind: "group"; milestone: MilestoneDTO | null; count: number } | { kind: "task"; task: ViewTask; span: Span };
+type Row = { kind: "group"; milestone: MilestoneDTO | null; count: number } | { kind: "task"; task: ViewTask; span: Span; depth: number; rollup?: Span | null };
 
 export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit: boolean }) {
   const t = useTranslations();
@@ -70,11 +70,49 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
     for (const m of groups) {
       const list = scheduled
         .filter((task) => (m ? task.milestone?.id === m.id : !task.milestone || !data.milestones.some((x) => x.id === task.milestone!.id)))
-        .map((task) => ({ task, span: spanOf(task)! }))
-        .sort((a, b) => a.span.start - b.span.start || a.span.end - b.span.end);
+        .map((task) => ({ task, span: spanOf(task)! }));
       if (!list.length && !(m && m.dueDate)) continue;
       out.push({ kind: "group", milestone: m, count: list.length });
-      list.forEach((r) => out.push({ kind: "task", ...r }));
+      const byId = new Map(list.map((entry) => [entry.task.id, entry]));
+      const children = new Map<number, typeof list>();
+      const roots: typeof list = [];
+      for (const entry of list) {
+        const pid = entry.task.parent?.id;
+        if (pid && byId.has(pid)) {
+          const arr = children.get(pid) ?? [];
+          arr.push(entry);
+          children.set(pid, arr);
+        } else {
+          roots.push(entry);
+        }
+      }
+      const bySpan = (a: (typeof list)[number], b: (typeof list)[number]) =>
+        a.span.start - b.span.start || a.span.end - b.span.end || a.task.id - b.task.id;
+      roots.sort(bySpan);
+      for (const arr of children.values()) arr.sort(bySpan);
+      const rollupSpan = (entry: (typeof list)[number], seen = new Set<number>()): Span => {
+        if (seen.has(entry.task.id)) return entry.span;
+        seen.add(entry.task.id);
+        let start = entry.span.start;
+        let end = entry.span.end;
+        for (const child of children.get(entry.task.id) ?? []) {
+          const cs = rollupSpan(child, seen);
+          if (cs.start < start) start = cs.start;
+          if (cs.end > end) end = cs.end;
+        }
+        return { start, end };
+      };
+      const visited = new Set<number>();
+      const walk = (entry: (typeof list)[number], depth: number) => {
+        if (visited.has(entry.task.id)) return;
+        visited.add(entry.task.id);
+        const agg = rollupSpan(entry);
+        const rollup = agg.start < entry.span.start || agg.end > entry.span.end ? agg : null;
+        out.push({ kind: "task", task: entry.task, span: entry.span, depth: Math.min(depth, 2), rollup });
+        for (const child of children.get(entry.task.id) ?? []) walk(child, depth + 1);
+      };
+      for (const r of roots) walk(r, 0);
+      for (const entry of list) if (!visited.has(entry.task.id)) walk(entry, 0);
     }
     return out;
   }, [scheduled, data.milestones]);
@@ -318,6 +356,8 @@ export function TimelineView({ data, canEdit }: { data: ProjectTaskView; canEdit
                   key={r.task.id}
                   task={r.task}
                   span={effective(r.task, r.span)}
+                  depth={r.depth}
+                  rollup={r.rollup ?? null}
                   x={x}
                   px={px}
                   width={width}
@@ -389,6 +429,8 @@ function DayScale({ start, days, px, zoom, today }: { start: number; days: numbe
 function TaskRow({
   task,
   span,
+  depth,
+  rollup,
   x,
   px,
   width,
@@ -402,6 +444,8 @@ function TaskRow({
 }: {
   task: ViewTask;
   span: Span;
+  depth: number;
+  rollup: Span | null;
   x: (d: number) => number;
   px: number;
   width: number;
@@ -421,15 +465,28 @@ function TaskRow({
     <div className="group flex border-b last:border-b-0 hover:bg-muted/30" style={{ height: ROW }}>
       <Link
         href={`/tasks/${task.key}`}
-        className="sticky start-0 z-[15] flex shrink-0 items-center gap-2 border-e bg-card px-3 text-sm group-hover:bg-muted"
-        style={{ width: LEFT }}
+        className="sticky start-0 z-[15] flex shrink-0 items-center gap-1.5 border-e bg-card pe-3 text-sm group-hover:bg-muted"
+        style={{ width: LEFT, paddingInlineStart: 12 + depth * 16 }}
       >
+        {depth > 0 && <CornerDownRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
         <StatusIcon status={task.status} />
         <span className="w-12 shrink-0 font-mono text-[11px] text-muted-foreground">{task.key}</span>
         <span className={cn("min-w-0 flex-1 truncate", closed && "text-muted-foreground line-through")}>{task.title}</span>
+        {task.subtasks && (
+          <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground tabular">
+            {task.subtasks.done}/{task.subtasks.total}
+          </span>
+        )}
         <UserAvatar user={task.assignee} size="xs" />
       </Link>
       <div className="relative" style={{ width }}>
+        {rollup && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 h-6 -translate-y-1/2 rounded-md border border-dashed border-muted-foreground/45 bg-muted/25"
+            style={{ left: x(rollup.start), width: Math.max((rollup.end - rollup.start + 1) * px, 6) }}
+          />
+        )}
         <div
           className={cn(
             "absolute top-1/2 z-10 flex h-6 -translate-y-1/2 items-center overflow-hidden rounded-md text-[11px] font-medium text-white shadow-sm",

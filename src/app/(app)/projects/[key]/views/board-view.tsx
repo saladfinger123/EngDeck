@@ -22,7 +22,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Loader2, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, GripVertical, ListTree, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -31,6 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAppData } from "@/components/app-data";
 import { useNewTask } from "@/components/new-task-dialog";
 import { StatusIcon } from "@/components/task-badges";
+import { UserAvatar } from "@/components/user-avatar";
 import type { ViewTask } from "@/server/services/project-views";
 import { api } from "@/lib/api-client";
 import { metaLabel } from "@/lib/labels";
@@ -59,6 +60,24 @@ function usePrefersReducedMotion() {
   return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, getReducedMotionServerSnapshot);
 }
 
+const BOARD_MODE_KEY = "engdeck:board:subtaskMode";
+const subscribeBoardMode = (onChange: () => void) => {
+  window.addEventListener("storage", onChange);
+  window.addEventListener("engdeck-pref-change", onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener("engdeck-pref-change", onChange);
+  };
+};
+const getBoardModeSnapshot = (): "collapsed" | "flat" => {
+  try {
+    return window.localStorage.getItem(BOARD_MODE_KEY) === "flat" ? "flat" : "collapsed";
+  } catch {
+    return "collapsed";
+  }
+};
+const getBoardModeServerSnapshot = (): "collapsed" | "flat" => "collapsed";
+
 function group(tasks: ViewTask[], statusIds: number[]): Columns {
   const out: Columns = Object.fromEntries(statusIds.map((id) => [colId(id), [] as ViewTask[]]));
   for (const task of tasks) (out[colId(task.status.id)] ??= []).push(task);
@@ -71,12 +90,43 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
   const router = useRouter();
   const apiError = useApiError();
   const prefersReducedMotion = usePrefersReducedMotion();
+  const mode = useSyncExternalStore(subscribeBoardMode, getBoardModeSnapshot, getBoardModeServerSnapshot);
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
+  function changeMode(next: "collapsed" | "flat") {
+    try {
+      window.localStorage.setItem(BOARD_MODE_KEY, next);
+      window.dispatchEvent(new Event("engdeck-pref-change"));
+    } catch {}
+  }
+  function toggleExpand(taskId: number) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }
+
+  const { boardTasks, childrenByParent } = useMemo(() => {
+    const idSet = new Set(tasks.map((task) => task.id));
+    const map = new Map<number, ViewTask[]>();
+    for (const task of tasks) {
+      if (task.parent) {
+        const list = map.get(task.parent.id) ?? [];
+        list.push(task);
+        map.set(task.parent.id, list);
+      }
+    }
+    const visible = mode === "flat" ? tasks : tasks.filter((task) => !task.parent || !idSet.has(task.parent.id));
+    return { boardTasks: visible, childrenByParent: map };
+  }, [tasks, mode]);
+
   const statusIds = useMemo(() => meta.statuses.map((s) => s.id), [meta.statuses]);
-  const [columns, setColumns] = useState(() => group(tasks, statusIds));
-  const [source, setSource] = useState(tasks);
-  if (source !== tasks) {
-    setSource(tasks);
-    setColumns(group(tasks, statusIds));
+  const [columns, setColumns] = useState(() => group(boardTasks, statusIds));
+  const [source, setSource] = useState(() => ({ tasks, mode }));
+  if (source.tasks !== tasks || source.mode !== mode) {
+    setSource({ tasks, mode });
+    setColumns(group(boardTasks, statusIds));
   }
   const [active, setActive] = useState<ViewTask | null>(null);
   const [origin, setOrigin] = useState<string | null>(null);
@@ -131,7 +181,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
     const { over } = e;
     const col = findColumn(e.active.id);
     if (!task || !over || !col) {
-      setColumns(group(tasks, statusIds));
+      setColumns(group(boardTasks, statusIds));
       return;
     }
     let list = columns[col];
@@ -158,12 +208,38 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
       router.refresh();
     } catch (err) {
       apiError.show(err);
-      setColumns(group(tasks, statusIds));
+      setColumns(group(boardTasks, statusIds));
     }
   }
 
   return (
     <div className="space-y-2">
+      <div className="flex items-center justify-end gap-2">
+        <div className="inline-flex rounded-lg border bg-muted/50 p-0.5">
+          <button
+            type="button"
+            aria-pressed={mode === "collapsed"}
+            onClick={() => changeMode("collapsed")}
+            className={cn(
+              "h-7 rounded-md px-2.5 text-xs transition-colors",
+              mode === "collapsed" ? "bg-background font-medium shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t("board.subtasksCollapsed")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === "flat"}
+            onClick={() => changeMode("flat")}
+            className={cn(
+              "h-7 rounded-md px-2.5 text-xs transition-colors",
+              mode === "flat" ? "bg-background font-medium shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t("board.subtasksFlat")}
+          </button>
+        </div>
+      </div>
       <DndContext
         id="project-board"
         sensors={sensors}
@@ -173,7 +249,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
         onDragEnd={onDragEnd}
         onDragCancel={() => {
           setActive(null);
-          setColumns(group(tasks, statusIds));
+          setColumns(group(boardTasks, statusIds));
         }}
       >
         <div
@@ -190,6 +266,10 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
               tasks={columns[colId(status.id)] ?? []}
               canEdit={canEdit}
               projectId={projectId}
+              mode={mode}
+              childrenByParent={childrenByParent}
+              expandedIds={expandedIds}
+              onToggleExpand={toggleExpand}
             />
           ))}
         </div>
@@ -205,7 +285,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
       <Dialog open={closureMove !== null} onOpenChange={(open) => {
         if (!open && !closurePending) {
           setClosureMove(null);
-          setColumns(group(tasks, statusIds));
+          setColumns(group(boardTasks, statusIds));
         }
       }}>
         <DialogContent>
@@ -224,7 +304,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" disabled={closurePending} onClick={() => { setClosureMove(null); setColumns(group(tasks, statusIds)); }}>{t("common.cancel")}</Button>
+            <Button variant="outline" disabled={closurePending} onClick={() => { setClosureMove(null); setColumns(group(boardTasks, statusIds)); }}>{t("common.cancel")}</Button>
             <Button disabled={closurePending || !closureResult.trim()} onClick={async () => {
               if (!closureMove) return;
               setClosurePending(true);
@@ -236,7 +316,7 @@ export function BoardView({ tasks, canEdit, projectId }: { tasks: ViewTask[]; ca
                 router.refresh();
               } catch (err) {
                 apiError.show(err);
-                setColumns(group(tasks, statusIds));
+                setColumns(group(boardTasks, statusIds));
                 setClosureMove(null);
               } finally { setClosurePending(false); }
             }}>{closurePending && <Loader2 className="animate-spin" />}{t("tasks.closures.submit")}</Button>
@@ -253,12 +333,20 @@ function Column({
   tasks,
   canEdit,
   projectId,
+  mode,
+  childrenByParent,
+  expandedIds,
+  onToggleExpand,
 }: {
   id: string;
   status: { id: number; key: string; name: string; color: string; category: string; isSystem: boolean };
   tasks: ViewTask[];
   canEdit: boolean;
   projectId: number;
+  mode: "collapsed" | "flat";
+  childrenByParent: Map<number, ViewTask[]>;
+  expandedIds: Set<number>;
+  onToggleExpand: (taskId: number) => void;
 }) {
   const t = useTranslations();
   const openNewTask = useNewTask();
@@ -293,7 +381,14 @@ function Column({
           className={cn("flex min-h-24 flex-1 flex-col gap-2 rounded-b-xl px-2 pb-2 transition-colors", isOver && "bg-course/5")}
         >
           {tasks.map((task) => (
-            <Card key={task.id} task={task} canEdit={canEdit} />
+            <Card
+              key={task.id}
+              task={task}
+              canEdit={canEdit}
+              childrenList={mode === "collapsed" ? childrenByParent.get(task.id) : undefined}
+              expanded={expandedIds.has(task.id)}
+              onToggleExpand={() => onToggleExpand(task.id)}
+            />
           ))}
           {tasks.length === 0 && (
             <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed py-6 text-xs text-muted-foreground/70">
@@ -316,8 +411,22 @@ function Column({
   );
 }
 
-function Card({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
+function Card({
+  task,
+  canEdit,
+  childrenList,
+  expanded,
+  onToggleExpand,
+}: {
+  task: ViewTask;
+  canEdit: boolean;
+  childrenList?: ViewTask[];
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+}) {
+  const t = useTranslations();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: String(task.id), disabled: !canEdit });
+  const hasVisibleChildren = !!childrenList && childrenList.length > 0;
   return (
     <div
       ref={setNodeRef}
@@ -340,15 +449,55 @@ function Card({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
             <GripVertical className="size-3.5" aria-hidden="true" />
           </button>
         )}
-        <Link
-          href={`/tasks/${task.key}`}
-          draggable={false}
-          className="block min-w-0 flex-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <TaskCardBody task={task} />
-          {task.latestProgress && <p className="mt-2 line-clamp-2 border-t pt-2 text-xs text-muted-foreground">{task.latestProgress.summary}</p>}
-        </Link>
+        <div className="min-w-0 flex-1">
+          <Link
+            href={`/tasks/${task.key}`}
+            draggable={false}
+            className="block rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <TaskCardBody task={task} hideSubtasks={hasVisibleChildren} />
+            {task.latestProgress && <p className="mt-2 line-clamp-2 border-t pt-2 text-xs text-muted-foreground">{task.latestProgress.summary}</p>}
+          </Link>
+          {hasVisibleChildren && (
+            <button
+              type="button"
+              aria-expanded={!!expanded}
+              aria-label={expanded ? t("board.collapseSubtasks") : t("board.expandSubtasks", { count: task.subtasks?.total ?? childrenList.length })}
+              onClick={onToggleExpand}
+              className={cn(
+                "mt-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground tabular hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                (task.subtasks?.overdue ?? 0) > 0 && "text-destructive",
+              )}
+            >
+              {expanded ? <ChevronDown className="size-3" aria-hidden="true" /> : <ChevronRight className="size-3" aria-hidden="true" />}
+              <ListTree className="size-3.5" aria-hidden="true" />
+              <span>{task.subtasks ? `${task.subtasks.done}/${task.subtasks.total}` : childrenList.length}</span>
+            </button>
+          )}
+        </div>
       </div>
+      {expanded && hasVisibleChildren && (
+        <div className="mt-2 space-y-1 border-t ps-2 pt-2">
+          {childrenList.map((child) => {
+            const childClosed = child.status.category === "done" || child.status.category === "cancelled";
+            return (
+              <Link
+                key={child.id}
+                href={`/tasks/${child.key}`}
+                draggable={false}
+                className="flex items-center gap-1.5 rounded px-1.5 py-1 text-xs hover:bg-muted/70"
+              >
+                <StatusIcon status={child.status} className="size-3 shrink-0" />
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{child.key}</span>
+                <span className={cn("min-w-0 flex-1 truncate", childClosed && "text-muted-foreground line-through")}>
+                  {child.title}
+                </span>
+                <UserAvatar user={child.assignee} size="xs" />
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

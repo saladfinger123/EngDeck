@@ -76,13 +76,42 @@ export function CalendarView({ data, canEdit }: { data: ProjectTaskView; canEdit
     useSensor(KeyboardSensor),
   );
 
+  const showSubtasks = useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("storage", onChange);
+      window.addEventListener("engdeck-pref-change", onChange);
+      return () => {
+        window.removeEventListener("storage", onChange);
+        window.removeEventListener("engdeck-pref-change", onChange);
+      };
+    },
+    () => {
+      try {
+        return window.localStorage.getItem("engdeck:calendar:showSubtasks") !== "0";
+      } catch {
+        return true;
+      }
+    },
+    () => true,
+  );
+  function toggleShowSubtasks() {
+    try {
+      window.localStorage.setItem("engdeck:calendar:showSubtasks", showSubtasks ? "0" : "1");
+      window.dispatchEvent(new Event("engdeck-pref-change"));
+    } catch {}
+  }
+
   const tasks = useMemo(() => data.tasks.map((task) => ({ ...task, ...overrides[task.id] })), [data.tasks, overrides]);
+  const visibleTasks = useMemo(
+    () => (showSubtasks ? tasks : tasks.filter((task) => !task.parent)),
+    [tasks, showSubtasks],
+  );
   const byDay = useMemo(() => {
     const map = new Map<string, ViewTask[]>();
-    for (const task of tasks) if (task.dueDate) map.set(task.dueDate, [...(map.get(task.dueDate) ?? []), task]);
+    for (const task of visibleTasks) if (task.dueDate) map.set(task.dueDate, [...(map.get(task.dueDate) ?? []), task]);
     for (const list of map.values()) list.sort((a, b) => Number(isClosed(a)) - Number(isClosed(b)) || (b.priority?.level ?? 0) - (a.priority?.level ?? 0));
     return map;
-  }, [tasks]);
+  }, [visibleTasks]);
   const milestonesByDay = useMemo(() => {
     const map = new Map<string, typeof data.milestones>();
     for (const m of data.milestones) if (m.dueDate) map.set(m.dueDate, [...(map.get(m.dueDate) ?? []), m]);
@@ -97,7 +126,7 @@ export function CalendarView({ data, canEdit }: { data: ProjectTaskView; canEdit
   const weeks = Math.ceil((offset + daysInMonth) / 7);
   const cells = Array.from({ length: weeks * 7 }, (_, i) => gridStart + i);
   const today = data.today;
-  const unscheduled = tasks.filter((task) => !task.dueDate).length;
+  const unscheduled = visibleTasks.filter((task) => !task.dueDate).length;
 
   const shift = (delta: number) => {
     const d = new Date(Date.UTC(y, m - 1 + delta, 1));
@@ -150,6 +179,15 @@ export function CalendarView({ data, canEdit }: { data: ProjectTaskView; canEdit
         </h3>
         <Button variant="ghost" size="sm" className="h-8" onClick={() => setMonth(today.slice(0, 7))}>
           {tc("today")}
+        </Button>
+        <Button
+          variant={showSubtasks ? "secondary" : "outline"}
+          size="sm"
+          className="h-8"
+          aria-pressed={showSubtasks}
+          onClick={toggleShowSubtasks}
+        >
+          {tc("showSubtasks")}
         </Button>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground sm:ms-auto">
           <Info className="size-3.5" />
@@ -284,6 +322,7 @@ function ChipContent({ task }: { task: ViewTask }) {
   return (
     <>
       <StatusIcon status={task.status} className="size-3" />
+      {task.parent && <span className="shrink-0 text-muted-foreground" aria-hidden="true">↳</span>}
       <span className={cn("min-w-0 flex-1 truncate", closed && "text-muted-foreground line-through")}>{task.title}</span>
       <UserAvatar user={task.assignee} size="xs" className="size-4 text-[7px]" />
     </>
@@ -316,7 +355,7 @@ function Chip({ task, canEdit }: { task: ViewTask; canEdit: boolean }) {
       <Link
         href={`/tasks/${task.key}`}
         draggable={false}
-        title={`${task.key} ${task.title}`}
+        title={task.parent ? `${task.parent.key} › ${task.key} ${task.title}` : `${task.key} ${task.title}`}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-0.5 focus-visible:outline-2 focus-visible:outline-ring",
           !canEdit && "ps-1.5",

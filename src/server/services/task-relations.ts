@@ -4,9 +4,9 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { Actor } from "../auth";
 import { ApiError, conflict } from "../errors";
-import { logChange } from "./common";
+import { isoDate, logChange } from "./common";
 import { visibleProjectIds } from "./projects";
-import { baseQuery, taskIdFor, toDTO } from "./tasks";
+import { baseQuery, subtaskStatsMap, taskIdFor, toDTO, type SubtaskStats } from "./tasks";
 
 const T = schema.tasks;
 const D = schema.taskDependencies;
@@ -22,7 +22,7 @@ async function tasksByIds(actor: Actor, ids: number[]) {
   const rows = await baseQuery()
     .where(and(inArray(T.id, ids), isNull(T.deletedAt), visible ? inArray(T.projectId, visible.length ? visible : [0]) : undefined))
     .orderBy(asc(T.sortOrder), asc(T.number));
-  return rows.map(toDTO);
+  return rows.map((r) => toDTO(r));
 }
 
 export async function listSubtasks(actor: Actor, taskRef: string | number) {
@@ -30,7 +30,8 @@ export async function listSubtasks(actor: Actor, taskRef: string | number) {
   const rows = await baseQuery()
     .where(and(eq(T.parentId, id), isNull(T.deletedAt)))
     .orderBy(asc(T.sortOrder), asc(T.number));
-  return rows.map(toDTO);
+  const stats = await subtaskStatsMap(rows.map((r) => r.task.id));
+  return rows.map((r) => toDTO(r, stats.get(r.task.id) ?? null));
 }
 
 export async function listDependencies(actor: Actor, taskRef: string | number) {
@@ -104,16 +105,18 @@ export async function removeDependency(actor: Actor, taskRef: string | number, o
 
 /** Per task: subtask progress and number of unfinished blockers. Used by board, timeline and calendar. */
 export async function relationStats(taskIds: number[]) {
-  const subtasks = new Map<number, { total: number; done: number }>();
+  const subtasks = new Map<number, SubtaskStats>();
   const openBlockers = new Map<number, number>();
   const edges: { taskId: number; dependsOnId: number }[] = [];
   if (!taskIds.length) return { subtasks, openBlockers, edges };
+  const today = isoDate();
   const [sub, blk, all] = await Promise.all([
     db
       .select({
         parentId: T.parentId,
         total: sql<number>`count(*)`,
         done: sql<number>`count(*) filter (where ${schema.taskStatuses.category} in ('done','cancelled'))`,
+        overdue: sql<number>`count(*) filter (where ${schema.taskStatuses.category} not in ('done','cancelled') and ${T.dueDate} < ${today})`,
       })
       .from(T)
       .innerJoin(schema.taskStatuses, eq(schema.taskStatuses.id, T.statusId))
@@ -138,7 +141,7 @@ export async function relationStats(taskIds: number[]) {
       .from(D)
       .where(and(eq(D.type, "blocks"), inArray(D.taskId, taskIds), inArray(D.dependsOnId, taskIds))),
   ]);
-  sub.forEach((r) => subtasks.set(r.parentId!, { total: Number(r.total), done: Number(r.done) }));
+  sub.forEach((r) => subtasks.set(r.parentId!, { total: Number(r.total), done: Number(r.done), overdue: Number(r.overdue) }));
   blk.forEach((r) => openBlockers.set(r.taskId, Number(r.n)));
   return { subtasks, openBlockers, edges: all };
 }

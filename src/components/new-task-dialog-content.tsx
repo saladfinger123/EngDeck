@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useAppData, type PickerUser } from "@/components/app-data";
 import { LabelChip, type LabelLike } from "@/components/label-chip";
+import { ParentTaskPicker, type ParentTaskRef } from "@/components/tasks/parent-task-picker";
 import { MetaSelect } from "@/components/meta-select";
 import { UserPicker } from "@/components/user-picker";
 import type { CustomFieldDef } from "@/server/services/custom-fields";
@@ -55,6 +56,7 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
     waitingOn: "",
     completionCriteria: "",
   });
+  const [parentTask, setParentTask] = useState<ParentTaskRef | null>(null);
   const [closureOpen, setClosureOpen] = useState(false);
   const [closureResult, setClosureResult] = useState("");
   const [closureUrl, setClosureUrl] = useState("");
@@ -105,6 +107,7 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
         setFieldDefs(defs);
         setSelectedLabels([]);
         setCustomValues({});
+        setParentTask(null);
         setForm((f) => ({
           ...f,
           assigneeId: list.some((m) => m.id === f.assigneeId) ? f.assigneeId : null,
@@ -173,6 +176,7 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
           waitingOn: form.waitingOn.trim() || null,
           completionCriteria: form.completionCriteria.trim() || null,
           ...(isClosed ? { closure: { result: closureResult.trim(), evidence: closureUrl.trim() ? [{ kind: "url", url: closureUrl.trim(), label: closureUrl.trim() }] : [] } } : {}),
+          parentId: parentTask?.id ?? undefined,
           statusId: form.statusId || undefined,
         },
       });
@@ -285,6 +289,10 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
               <div className="grid gap-2">
                 <Label htmlFor="nt-priority">{t("fields.priority")}</Label>
                 <MetaSelect id="nt-priority" kind="priority" value={form.priorityId} onChange={(v) => set("priorityId", v)} allowNone />
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="nt-parent">{t("fields.parent")}</Label>
+                <ParentTaskPicker id="nt-parent" projectKeyOrId={form.projectId} value={parentTask} onChange={setParentTask} />
               </div>
               <div className="grid grid-cols-2 gap-2 sm:col-span-2">
                 <div className="grid gap-2">

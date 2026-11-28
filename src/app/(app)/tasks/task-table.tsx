@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { ChevronLeft, ChevronRight, Download, Inbox, SearchX } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Inbox, ListTree, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DueDate } from "@/components/date-label";
@@ -33,8 +33,37 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
   const router = useRouter();
   const { params, update, pending } = useUrlState();
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [groupByParent, setGroupByParent] = useState(false);
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
 
-  const pageIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
+  const rows = useMemo(() => {
+    if (!groupByParent) return tasks.map((task) => ({ task, depth: 0, hasChildren: false }));
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const children = new Map<number, TaskDTO[]>();
+    for (const t of tasks) {
+      if (t.parentId != null && byId.has(t.parentId) && t.parentId !== t.id) {
+        const g = children.get(t.parentId) ?? [];
+        g.push(t);
+        children.set(t.parentId, g);
+      }
+    }
+    const out: { task: TaskDTO; depth: number; hasChildren: boolean }[] = [];
+    const seen = new Set<number>();
+    const visit = (t: TaskDTO, depth: number, hidden: boolean) => {
+      if (seen.has(t.id)) return;
+      seen.add(t.id);
+      const kids = children.get(t.id) ?? [];
+      if (!hidden) out.push({ task: t, depth, hasChildren: kids.length > 0 });
+      for (const c of kids) visit(c, depth + 1, hidden || collapsed.has(t.id));
+    };
+    for (const t of tasks) {
+      if (t.parentId == null || !byId.has(t.parentId)) visit(t, 0, false);
+    }
+    for (const t of tasks) visit(t, 0, false);
+    return out;
+  }, [tasks, groupByParent, collapsed]);
+
+  const pageIds = useMemo(() => rows.map((r) => r.task.id), [rows]);
   const selectedList = useMemo(() => pageIds.filter((id) => selectedIds.has(id)), [pageIds, selectedIds]);
   const allOnPage = pageIds.length > 0 && selectedList.length === pageIds.length;
   const someOnPage = selectedList.length > 0 && !allOnPage;
@@ -92,7 +121,17 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
 
   return (
     <div className={cn("space-y-3 transition-opacity", pending && "opacity-60")}>
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          type="button"
+          variant={groupByParent ? "secondary" : "outline"}
+          size="sm"
+          aria-pressed={groupByParent}
+          onClick={() => setGroupByParent((v) => !v)}
+        >
+          <ListTree className="size-4" />
+          {t("tasks.table.hierarchy")}
+        </Button>
         <Button variant="outline" size="sm" asChild>
           <a href={exportHref} download>
             <Download className="size-4" />
@@ -103,6 +142,7 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
       {selectedList.length > 0 && (
         <TaskBulkBar
           selectedIds={selectedList}
+          projectKey={params.get("project") ?? undefined}
           onClear={() => setSelectedIds(new Set())}
           onDone={() => setSelectedIds(new Set())}
         />
@@ -133,7 +173,7 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
             </TableRow>
           </TableHeader>
           <TableBody className="vx-stagger">
-            {tasks.map((task) => {
+            {rows.map(({ task, depth, hasChildren }) => {
               const closed = task.status.category === "done" || task.status.category === "cancelled";
               const checked = selectedIds.has(task.id);
               return (
@@ -157,15 +197,57 @@ export function TaskTable({ tasks, total, page, pageSize, scope, filtered, showP
                   </TableCell>
                   <TableCell className="ps-2 font-mono text-xs text-muted-foreground">{task.key}</TableCell>
                   <TableCell className="max-w-0">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5" style={groupByParent && depth > 0 ? { paddingInlineStart: Math.min(depth, 4) * 16 } : undefined}>
+                      {groupByParent && (hasChildren ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCollapsed((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(task.id)) next.delete(task.id);
+                              else next.add(task.id);
+                              return next;
+                            });
+                          }}
+                          className="flex size-5 shrink-0 items-center justify-center rounded hover:bg-muted"
+                          aria-label={t("tasks.table.toggleChildren", { title: task.title })}
+                          aria-expanded={!collapsed.has(task.id)}
+                        >
+                          <ChevronDown className={cn("size-3.5 transition-transform", collapsed.has(task.id) && "-rotate-90")} />
+                        </button>
+                      ) : <span className="w-5 shrink-0" aria-hidden="true" />)}
                       <TypeIcon type={task.type} />
                       <Link
                         href={`/tasks/${task.key}`}
-                        className={cn("truncate font-medium hover:underline", closed && "text-muted-foreground line-through decoration-1")}
+                        className={cn("min-w-0 truncate font-medium hover:underline", closed && "text-muted-foreground line-through decoration-1")}
                       >
                         {task.title}
                       </Link>
+                      {task.subtasks && (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular"
+                          title={t("tasks.table.subtaskProgress", task.subtasks)}
+                        >
+                          <ListTree className="size-3" />
+                          {task.subtasks.done}/{task.subtasks.total}
+                          {task.subtasks.overdue > 0 && (
+                            <span className="size-1.5 rounded-full bg-destructive" title={t("tasks.table.subtaskOverdue", { count: task.subtasks.overdue })} />
+                          )}
+                        </span>
+                      )}
                     </div>
+                    {task.parent && (!groupByParent || depth === 0) && (
+                      <Link
+                        href={`/tasks/${task.parent.key}`}
+                        className="mt-0.5 inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                        title={task.parent.title}
+                      >
+                        <span>↳</span>
+                        <span className="shrink-0 font-mono">{task.parent.key}</span>
+                        <span className="truncate">{task.parent.title}</span>
+                      </Link>
+                    )}
                     <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground md:hidden">
                       <StatusBadge status={task.status} className="h-5 px-1.5 text-[11px]" />
                     </div>

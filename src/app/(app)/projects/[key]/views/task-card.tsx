@@ -12,11 +12,19 @@ import { cn } from "@/lib/utils";
 export const isClosed = (task: ViewTask) => task.status.category === "done" || task.status.category === "cancelled";
 
 /** Body of a board card / overlay. */
-export function TaskCardBody({ task }: { task: ViewTask }) {
+export function TaskCardBody({ task, hideSubtasks = false }: { task: ViewTask; hideSubtasks?: boolean }) {
   const t = useTranslations("views");
   const closed = isClosed(task);
   return (
     <>
+      {task.parent && (
+        <p
+          className="mb-1 truncate text-[11px] text-muted-foreground"
+          title={`${task.parent.key} ${task.parent.title}`}
+        >
+          ↳ <span className="font-mono">{task.parent.key}</span> {task.parent.title}
+        </p>
+      )}
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <TypeIcon type={task.type} />
         <span className="font-mono">{task.key}</span>
@@ -28,10 +36,15 @@ export function TaskCardBody({ task }: { task: ViewTask }) {
       {task.labels.length > 0 && <LabelList labels={task.labels} className="mt-2" />}
       <div className="mt-2.5 flex items-center gap-2.5 text-xs text-muted-foreground">
         {task.dueDate && <DueDate date={task.dueDate} closed={closed} showIcon className="text-xs" />}
-        {task.subtasks && (
-          <span className="inline-flex items-center gap-1 tabular" title={t("subtasks", task.subtasks)}>
+        {!hideSubtasks && task.subtasks && (
+          <span
+            className={cn("inline-flex items-center gap-1 tabular", task.subtasks.overdue > 0 && "text-destructive")}
+            title={t("subtasks", task.subtasks)}
+          >
             <ListTree className="size-3.5" aria-hidden="true" />
-            <span aria-hidden="true">{task.subtasks.done}/{task.subtasks.total}</span>
+            <span aria-hidden="true">
+              {task.subtasks.done}/{task.subtasks.total}
+            </span>
             <span className="sr-only">{t("subtasks", task.subtasks)}</span>
           </span>
         )}

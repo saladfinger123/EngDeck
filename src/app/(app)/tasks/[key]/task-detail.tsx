@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Archive, ArrowLeft, ChevronRight, Link2, Loader2, Lock, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, BookMarked, ChevronRight, Link2, Loader2, Lock, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { DistillTaskDocDialog } from "@/components/docs/distill-task-doc-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +28,7 @@ import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
 import { MetaSelect } from "@/components/meta-select";
 import { UserAvatar } from "@/components/user-avatar";
+import { ParentTaskPicker } from "@/components/tasks/parent-task-picker";
 import { UserPicker } from "@/components/user-picker";
 import type { ActivityDTO } from "@/server/services/activity";
 import type { CommentDTO } from "@/server/services/comments";
@@ -89,6 +91,7 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
   const editable = task.canEdit && !archived;
   const [saving, setSaving] = useState<string | null>(null);
   const [closureStatus, setClosureStatus] = useState<number | null>(null);
+  const [distillOpen, setDistillOpen] = useState(false);
 
   async function patch(field: string, body: Record<string, unknown>) {
     setSaving(field);
@@ -144,7 +147,7 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
             <ParentLink parent={extras.parent} />
             <div className="flex min-w-0 items-start gap-3">
               <TitleEditor key={task.title} task={task} editable={editable} onSave={(title) => patch("title", { title })} />
-              <TaskMenu task={task} />
+              <TaskMenu task={task} editable={editable} onDistill={() => setDistillOpen(true)} />
             </div>
           </div>
           {task.isOverdue && (
@@ -187,6 +190,18 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
               </Field>
               <Field label={t("fields.type")}>
                 <MetaSelect kind="type" allowNone value={task.type?.id} disabled={!editable} onChange={(v) => patch("type", { typeId: v })} size="sm" className="border-transparent shadow-none hover:bg-muted" />
+              </Field>
+              <Field label={t("fields.parent")}>
+                <ParentTaskPicker
+                  projectKeyOrId={task.project.key}
+                  excludeTaskId={task.id}
+                  value={task.parent ? { id: task.parent.id, key: task.parent.key, title: task.parent.title } : null}
+                  disabled={!editable}
+                  placeholder={t("fields.noParent")}
+                  variant="ghost"
+                  className="h-7 px-1.5"
+                  onChange={(p) => void patch("parent", { parentId: p?.id ?? null })}
+                />
               </Field>
               <Field label={t("fields.assignee")}>
                 <UserPicker users={members} value={task.assignee?.id} disabled={!editable} onChange={(v) => patch("assignee", { assigneeId: v })} variant="ghost" className="h-7" />
@@ -236,12 +251,25 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
         open
         taskKey={task.key}
         category={closeCategory}
+        openSubtaskCount={task.subtasks ? Math.max(0, task.subtasks.total - task.subtasks.done) : 0}
         pending={saving === "status"}
         onCancel={() => setClosureStatus(null)}
-        onSubmit={async (closure) => {
-          if (await patch("status", { statusId: closureStatus, closure })) setClosureStatus(null);
+        onSubmit={async (closure, distillAfter) => {
+          if (await patch("status", { statusId: closureStatus, closure })) {
+            setClosureStatus(null);
+            if (distillAfter) setDistillOpen(true);
+          }
         }}
       />}
+      {distillOpen && (
+        <DistillTaskDocDialog
+          open={distillOpen}
+          onOpenChange={setDistillOpen}
+          taskKey={task.key}
+          taskTitle={task.title}
+          projectId={task.project.id}
+        />
+      )}
     </div>
   );
 }
@@ -277,7 +305,7 @@ export function TaskSecondaryMainClient({
   const initialTab = requestedTab === "handoffs" || requestedTab === "followUps" || requestedTab === "closures" ? requestedTab : "comments";
   return (
     <>
-      <Subtasks taskKey={task.key} subtasks={subtasks} editable={editable} />
+      <Subtasks taskId={task.id} taskKey={task.key} projectKey={task.project.key} subtasks={subtasks} members={members} editable={editable} />
       <Dependencies task={task} deps={dependencies} editable={editable} />
 
       <Tabs defaultValue={initialTab}>
@@ -310,7 +338,7 @@ export function TaskSecondaryMainClient({
           <FollowUps taskKey={task.key} items={followUps} editable={editable} taskFields={{ nextAction: task.nextAction, waitingOn: task.waitingOn, nextFollowUpDate: task.nextFollowUpDate }} />
         </TabsContent>
         <TabsContent value="closures" className="pt-4">
-          <ClosureHistory items={closures} />
+          <ClosureHistory items={closures} taskKey={task.key} taskTitle={task.title} projectId={task.project.id} editable={editable} />
         </TabsContent>
         <TabsContent value="history" className="pt-4">
           {activity.length ? (
@@ -443,20 +471,95 @@ function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; 
   );
 }
 
-function ClosureHistory({ items }: { items: TaskClosure[] }) {
+function ClosureHistory({
+  items,
+  taskKey,
+  taskTitle,
+  projectId,
+  editable,
+}: {
+  items: TaskClosure[];
+  taskKey: string;
+  taskTitle: string;
+  projectId: number;
+  editable: boolean;
+}) {
   const t = useTranslations("tasks.closures");
+  const td = useTranslations("docs.distill");
   const format = useFormatter();
+  const [distillOpen, setDistillOpen] = useState(false);
   if (!items.length) return <EmptyState compact description={t("empty")} />;
-  return <ol className="space-y-3">{items.map((item) => <li key={item.id} className="rounded-xl border bg-card p-4">
-    <div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-xs font-medium uppercase text-muted-foreground">{t(item.category === "cancelled" ? "cancelled" : "done")}</p><time className="text-xs text-muted-foreground">{format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short" })}</time></div>
-    <p className="mt-2 whitespace-pre-wrap text-sm">{item.result}</p>
-    {item.evidence.length > 0 && <ul className="mt-3 space-y-1">{item.evidence.map((e, i) => <li key={`${e.kind}-${e.id ?? e.url}-${i}`} className="text-sm">{e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="text-primary underline">{e.label || e.url}</a> : e.kind === "doc" && e.id ? <Link href={`/docs/${e.id}`} className="text-primary underline">{e.label || t("evidenceItem", { kind: e.kind, id: e.id })}</Link> : e.kind === "attachment" && e.id ? <a href={`/api/v1/attachments/${e.id}?download=1`} className="text-primary underline">{e.label || t("evidenceItem", { kind: e.kind, id: e.id })}</a> : <span>{e.label || t("evidenceItem", { kind: e.kind, id: e.id ?? "" })}</span>}</li>)}</ul>}
-    <p className="mt-3 text-xs text-muted-foreground">{item.actor?.displayName ?? "—"}</p>
-  </li>)}</ol>;
+  return (
+    <>
+      <ol className="space-y-3">
+        {items.map((item) => (
+          <li key={item.id} className="rounded-xl border bg-card p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-xs font-medium uppercase text-muted-foreground">{t(item.category === "cancelled" ? "cancelled" : "done")}</p>
+              <time className="text-xs text-muted-foreground">{format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short" })}</time>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap text-sm">{item.result}</p>
+            {item.evidence.length > 0 && (
+              <ul className="mt-3 space-y-1">
+                {item.evidence.map((e, i) => (
+                  <li key={`${e.kind}-${e.id ?? e.url}-${i}`} className="text-sm">
+                    {e.url ? (
+                      <a href={e.url} target="_blank" rel="noreferrer" className="text-primary underline">{e.label || e.url}</a>
+                    ) : e.kind === "doc" && e.id ? (
+                      <Link href={`/docs/${e.id}`} className="text-primary underline">{e.label || t("evidenceItem", { kind: e.kind, id: e.id })}</Link>
+                    ) : e.kind === "attachment" && e.id ? (
+                      <a href={`/api/v1/attachments/${e.id}?download=1`} className="text-primary underline">{e.label || t("evidenceItem", { kind: e.kind, id: e.id })}</a>
+                    ) : (
+                      <span>{e.label || t("evidenceItem", { kind: e.kind, id: e.id ?? "" })}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">{item.actor?.displayName ?? "—"}</p>
+              {editable && (
+                <Button variant="ghost" size="xs" onClick={() => setDistillOpen(true)}>
+                  <BookMarked className="size-3.5" />
+                  {td("button")}
+                </Button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {distillOpen && (
+        <DistillTaskDocDialog
+          open={distillOpen}
+          onOpenChange={setDistillOpen}
+          taskKey={taskKey}
+          taskTitle={taskTitle}
+          projectId={projectId}
+        />
+      )}
+    </>
+  );
 }
 
-function ClosureDialog({ open, taskKey, category, pending, onCancel, onSubmit }: { open: boolean; taskKey: string; category: string | null; pending: boolean; onCancel: () => void; onSubmit: (value: { result: string; evidence: ClosureEvidence[] }) => void }) {
+function ClosureDialog({
+  open,
+  taskKey,
+  category,
+  openSubtaskCount = 0,
+  pending,
+  onCancel,
+  onSubmit,
+}: {
+  open: boolean;
+  taskKey: string;
+  category: string | null;
+  openSubtaskCount?: number;
+  pending: boolean;
+  onCancel: () => void;
+  onSubmit: (value: { result: string; evidence: ClosureEvidence[] }, distillAfter: boolean) => void;
+}) {
   const t = useTranslations("tasks.closures");
+  const td = useTranslations("docs.distill");
   const tc = useTranslations("common");
   const [result, setResult] = useState("");
   const [docs, setDocs] = useState<LinkedDoc[]>([]);
@@ -464,24 +567,87 @@ function ClosureDialog({ open, taskKey, category, pending, onCancel, onSubmit }:
   const [attachments, setAttachments] = useState<AttachmentDTO[]>([]);
   const [attachmentIds, setAttachmentIds] = useState<number[]>([]);
   const [url, setUrl] = useState("");
+  const [distillAfter, setDistillAfter] = useState(false);
   useEffect(() => {
     if (!open) return;
     api<LinkedDoc[]>(`/tasks/${taskKey}/docs`).then(setDocs).catch(() => setDocs([]));
     api<AttachmentDTO[]>(`/tasks/${taskKey}/attachments`).then(setAttachments).catch(() => setAttachments([]));
   }, [open, taskKey]);
   const title = category === "cancelled" ? t("cancelTitle") : t("doneTitle");
-  return <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
-    <DialogContent>
-      <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{t("description")}</DialogDescription></DialogHeader>
-      <div className="grid gap-3">
-        <div className="grid gap-1.5"><Label>{t("result")}</Label><Textarea value={result} onChange={(e) => setResult(e.target.value)} rows={4} autoFocus /></div>
-        {docs.length > 0 && <fieldset className="grid gap-2"><legend className="text-sm font-medium">{t("linkedEvidence")}</legend>{docs.map((doc) => <label key={doc.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={docIds.includes(doc.id)} onChange={(e) => setDocIds((ids) => e.target.checked ? [...ids, doc.id] : ids.filter((id) => id !== doc.id))} />{doc.title}</label>)}</fieldset>}
-        {attachments.length > 0 && <fieldset className="grid gap-2"><legend className="text-sm font-medium">{t("attachmentsEvidence")}</legend>{attachments.map((attachment) => <label key={attachment.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={attachmentIds.includes(attachment.id)} onChange={(e) => setAttachmentIds((ids) => e.target.checked ? [...ids, attachment.id] : ids.filter((id) => id !== attachment.id))} /><span className="truncate">{attachment.filename}</span></label>)}</fieldset>}
-        <div className="grid gap-1.5"><Label>{t("urlEvidence")}</Label><Input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" /></div>
-      </div>
-      <DialogFooter><Button variant="outline" onClick={onCancel}>{tc("cancel")}</Button><Button disabled={pending || !result.trim()} onClick={() => onSubmit({ result: result.trim(), evidence: [...docs.filter((d) => docIds.includes(d.id)).map((d) => ({ kind: "doc" as const, id: d.id, label: d.title })), ...attachments.filter((a) => attachmentIds.includes(a.id)).map((a) => ({ kind: "attachment" as const, id: a.id, label: a.filename })), ...(url.trim() ? [{ kind: "url" as const, url: url.trim(), label: url.trim() }] : [])] })}>{pending ? <Loader2 className="animate-spin" /> : null}{t("submit")}</Button></DialogFooter>
-    </DialogContent>
-  </Dialog>;
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          {openSubtaskCount > 0 && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              {t("openSubtasksWarning", { count: openSubtaskCount })}
+            </div>
+          )}
+          <div className="grid gap-1.5">
+            <Label>{t("result")}</Label>
+            <Textarea value={result} onChange={(e) => setResult(e.target.value)} rows={4} autoFocus />
+          </div>
+          {docs.length > 0 && (
+            <fieldset className="grid gap-2">
+              <legend className="text-sm font-medium">{t("linkedEvidence")}</legend>
+              {docs.map((doc) => (
+                <label key={doc.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={docIds.includes(doc.id)} onChange={(e) => setDocIds((ids) => (e.target.checked ? [...ids, doc.id] : ids.filter((id) => id !== doc.id)))} />
+                  {doc.title}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {attachments.length > 0 && (
+            <fieldset className="grid gap-2">
+              <legend className="text-sm font-medium">{t("attachmentsEvidence")}</legend>
+              {attachments.map((attachment) => (
+                <label key={attachment.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={attachmentIds.includes(attachment.id)} onChange={(e) => setAttachmentIds((ids) => (e.target.checked ? [...ids, attachment.id] : ids.filter((id) => id !== attachment.id)))} />
+                  <span className="truncate">{attachment.filename}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <div className="grid gap-1.5">
+            <Label>{t("urlEvidence")}</Label>
+            <Input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
+          </div>
+          <label className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+            <input type="checkbox" checked={distillAfter} onChange={(e) => setDistillAfter(e.target.checked)} />
+            <BookMarked className="size-3.5 text-primary" />
+            <span>{td("afterClosure")}</span>
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>{tc("cancel")}</Button>
+          <Button
+            disabled={pending || !result.trim()}
+            onClick={() =>
+              onSubmit(
+                {
+                  result: result.trim(),
+                  evidence: [
+                    ...docs.filter((d) => docIds.includes(d.id)).map((d) => ({ kind: "doc" as const, id: d.id, label: d.title })),
+                    ...attachments.filter((a) => attachmentIds.includes(a.id)).map((a) => ({ kind: "attachment" as const, id: a.id, label: a.filename })),
+                    ...(url.trim() ? [{ kind: "url" as const, url: url.trim(), label: url.trim() }] : []),
+                  ],
+                },
+                distillAfter,
+              )
+            }
+          >
+            {pending ? <Loader2 className="animate-spin" /> : null}
+            {t("submit")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function ArchivedNotice() {
@@ -640,13 +806,16 @@ function TitleEditor({ task, editable, onSave }: { task: TaskDTO; editable: bool
   );
 }
 
-function TaskMenu({ task }: { task: TaskDTO & { canEdit: boolean } }) {
+function TaskMenu({ task, editable, onDistill }: { task: TaskDTO & { canEdit: boolean }; editable: boolean; onDistill: () => void }) {
   const t = useTranslations("tasks.detail");
+  const td = useTranslations("docs.distill");
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState(false);
+  const [strategy, setStrategy] = useState<"promote" | "cascade">("promote");
+  const activeSubtasks = task.subtasks?.total ?? 0;
   return (
     <>
       <DropdownMenu>
@@ -656,6 +825,12 @@ function TaskMenu({ task }: { task: TaskDTO & { canEdit: boolean } }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {editable && (
+            <DropdownMenuItem onSelect={onDistill}>
+              <BookMarked />
+              {td("button")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => {
               void navigator.clipboard?.writeText(window.location.href);
@@ -680,8 +855,32 @@ function TaskMenu({ task }: { task: TaskDTO & { canEdit: boolean } }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteTitle", { key: task.key })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("deleteBody")}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {activeSubtasks > 0 ? t("deleteHasSubtasks", { count: activeSubtasks }) : t("deleteBody")}
+            </AlertDialogDescription>
           </AlertDialogHeader>
+          {activeSubtasks > 0 && (
+            <div className="grid gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="radio"
+                  name="subtaskStrategy"
+                  checked={strategy === "promote"}
+                  onChange={() => setStrategy("promote")}
+                />
+                <span>{t("deleteStrategyPromote")}</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-destructive">
+                <input
+                  type="radio"
+                  name="subtaskStrategy"
+                  checked={strategy === "cascade"}
+                  onChange={() => setStrategy("cascade")}
+                />
+                <span>{t("deleteStrategyCascade")}</span>
+              </label>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
@@ -691,7 +890,7 @@ function TaskMenu({ task }: { task: TaskDTO & { canEdit: boolean } }) {
                 e.preventDefault();
                 setPending(true);
                 try {
-                  await api(`/tasks/${task.key}`, { method: "DELETE" });
+                  await api(activeSubtasks > 0 ? `/tasks/${task.key}?subtaskStrategy=${strategy}` : `/tasks/${task.key}`, { method: "DELETE" });
                   toast.success(t("deleted"));
                   router.replace("/tasks");
                   router.refresh();

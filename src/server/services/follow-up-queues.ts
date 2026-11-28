@@ -60,7 +60,7 @@ export async function getFollowUpAndWaitingQueues(actor: Actor, limit = 8) {
   return {
     followUpDueCount: Number(followUpTotal?.total ?? 0),
     waitingCount: Number(waitingTotal?.total ?? 0),
-    followUpQueue: followUpRows.map(toDTO),
-    waitingQueue: waitingRows.map(toDTO),
+    followUpQueue: followUpRows.map((r) => toDTO(r)),
+    waitingQueue: waitingRows.map((r) => toDTO(r)),
   };
 }

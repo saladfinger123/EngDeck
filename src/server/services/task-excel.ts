@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Actor } from "../auth";
 import { ApiError, notFound } from "../errors";
-import { escapeExcelCell, validateImportDate } from "../task-excel-utils";
+import { escapeExcelCell, MAX_TASK_DEPTH, validateImportDate } from "../task-excel-utils";
 import { isoDate } from "./common";
 import { getTaskMeta } from "./meta";
 import { assertCanEditContent } from "./projects";
@@ -38,6 +38,7 @@ export async function exportTasksWorkbook(actor: Actor, query: ListTasksQuery, l
   const headers = zh
     ? [
         "KEY-N",
+        "所属主任务",
         "项目",
         "标题",
         "状态",
@@ -55,6 +56,7 @@ export async function exportTasksWorkbook(actor: Actor, query: ListTasksQuery, l
       ]
     : [
         "KEY-N",
+        "Parent",
         "Project",
         "Title",
         "Status",
@@ -70,7 +72,7 @@ export async function exportTasksWorkbook(actor: Actor, query: ListTasksQuery, l
         "Due Date",
         "Closure Result",
       ];
-  const widths = [12, 20, 40, 14, 14, 12, 16, 16, 36, 32, 20, 14, 16, 14, 36];
+  const widths = [12, 14, 20, 40, 14, 14, 12, 16, 16, 36, 32, 20, 14, 16, 14, 36];
   ws.columns = headers.map((header, i) => ({ header, key: `c${i}`, width: widths[i] }));
   const headerRow = ws.getRow(1);
   headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -88,6 +90,7 @@ export async function exportTasksWorkbook(actor: Actor, query: ListTasksQuery, l
         : "";
     ws.addRow([
       escapeExcelCell(t.key),
+      escapeExcelCell(t.parent?.key ?? ""),
       escapeExcelCell(t.project.name),
       escapeExcelCell(t.title),
       escapeExcelCell(t.status.name),
@@ -109,6 +112,7 @@ export async function exportTasksWorkbook(actor: Actor, query: ListTasksQuery, l
 }
 
 type ImportColumn =
+  | "parent"
   | "title"
   | "description"
   | "status"
@@ -124,6 +128,7 @@ type ImportColumn =
   | "estimateHours";
 
 const IMPORT_HEADERS: Record<ImportColumn, { en: string; zh: string; aliases: string[] }> = {
+  parent: { en: "Parent", zh: "所属主任务", aliases: ["parent", "parent key", "parent task", "所属主任务", "父任务", "主任务"] },
   title: { en: "Title", zh: "标题", aliases: ["title", "标题", "任务标题", "名称"] },
   description: { en: "Description", zh: "描述", aliases: ["description", "desc", "描述", "任务描述"] },
   status: { en: "Status", zh: "状态", aliases: ["status", "状态"] },
@@ -172,6 +177,7 @@ export async function buildTaskImportTemplate(locale: string): Promise<Buffer> {
     status: defaultStatus,
     type: defaultType,
     priority: defaultPriority,
+    parent: "",
     assignee: "",
     reviewer: "",
     startDate: "",
@@ -221,6 +227,8 @@ export type TaskImportErrorCode =
   | "type_unknown"
   | "priority_unknown"
   | "assignee_unknown"
+  | "parent_unknown"
+  | "parent_depth_exceeded"
   | "reviewer_unknown"
   | "start_date_invalid"
   | "due_date_invalid"
@@ -230,6 +238,7 @@ export type TaskImportErrorCode =
 
 export type TaskImportRow = {
   row: number;
+  parent: string | null;
   title: string;
   status: string | null;
   type: string | null;
@@ -314,7 +323,7 @@ export async function importTasksWorkbook(
 
   const rawRows = await readTaskRows(buffer);
 
-  const [statuses, types, priorities, members] = await Promise.all([
+  const [statuses, types, priorities, members, existingTasks] = await Promise.all([
     db
       .select()
       .from(schema.taskStatuses)
@@ -331,6 +340,10 @@ export async function importTasksWorkbook(
       .from(schema.projectMembers)
       .innerJoin(schema.users, eq(schema.users.id, schema.projectMembers.userId))
       .where(and(eq(schema.projectMembers.projectId, project.id), eq(schema.users.isActive, true))),
+    db
+      .select({ id: schema.tasks.id, number: schema.tasks.number, parentId: schema.tasks.parentId })
+      .from(schema.tasks)
+      .where(and(eq(schema.tasks.projectId, project.id), isNull(schema.tasks.deletedAt))),
   ]);
 
   const statusLookup = new Map<string, (typeof statuses)[number]>();
@@ -357,8 +370,22 @@ export async function importTasksWorkbook(
   }
 
   const memberByUsername = new Map(members.map((m) => [m.username.trim().toLowerCase(), m]));
+  const existingById = new Map(existingTasks.map((t) => [t.id, t]));
+  const existingByKey = new Map(existingTasks.map((t) => [`${project.key.toUpperCase()}-${t.number}`, t]));
+  const taskDepth = (taskId: number): number => {
+    let depth = 0;
+    let cur: number | null = taskId;
+    const seen = new Set<number>();
+    while (cur != null && !seen.has(cur)) {
+      seen.add(cur);
+      depth++;
+      cur = existingById.get(cur)?.parentId ?? null;
+    }
+    return depth;
+  };
 
   type ParsedRow = TaskImportRow & {
+    parentId: number | null;
     description: string | null;
     statusId: number;
     typeId: number | null;
@@ -414,8 +441,19 @@ export async function importTasksWorkbook(
       else estimateHours = String(n);
     }
 
+    let parentMatch: { id: number; key: string } | null = null;
+    if (v.parent) {
+      const key = v.parent.trim().toUpperCase();
+      const found = existingByKey.get(key);
+      if (!found) errors.push("parent_unknown");
+      else if (taskDepth(found.id) >= MAX_TASK_DEPTH) errors.push("parent_depth_exceeded");
+      else parentMatch = { id: found.id, key };
+    }
+
     return {
       row,
+      parent: parentMatch?.key ?? (v.parent || null),
+      parentId: parentMatch?.id ?? null,
       title: v.title.slice(0, 500),
       description: v.description ? v.description.slice(0, 100_000) : null,
       status: statusMatch?.name ?? (v.status || null),
@@ -455,6 +493,7 @@ export async function importTasksWorkbook(
         .values(
           valid.map((r, i) => ({
             projectId: project.id,
+            parentId: r.parentId,
             number: startNumber + i,
             sortOrder: startNumber + i,
             title: r.title,
@@ -502,6 +541,7 @@ export async function importTasksWorkbook(
     created,
     rows: rows.map(
       ({
+        parentId: _pid,
         description: _desc,
         statusId: _s,
         typeId: _t,
@@ -515,6 +555,7 @@ export async function importTasksWorkbook(
         estimateHours: _eh,
         ...preview
       }) => {
+        void _pid;
         void _desc;
         void _s;
         void _t;

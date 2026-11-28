@@ -65,7 +65,7 @@ export async function projectTaskView(actor: Actor, projectId: number, query: Pr
     .where(and(...where))
     .orderBy(asc(T.sortOrder), asc(T.number))
     .limit(1000);
-  const tasks = rows.map(toDTO);
+  const tasks = rows.map((r) => toDTO(r));
   const ids = tasks.map((t) => t.id);
   const [labels, stats, hours, allLabels, milestones] = await Promise.all([
     labelsForTasks(ids),

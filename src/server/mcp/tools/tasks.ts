@@ -44,7 +44,10 @@ export const taskTools = [
       assignee: ref.optional().describe("Username, user id, `me`, or `none` for unassigned"),
       state: z.enum(["open", "closed", "all"]).default("open"),
       due: z.enum(["overdue", "week", "none"]).optional().describe("overdue, due within 7 days, or without due date"),
-      followUp: z.enum(["overdue", "today", "week", "none"]).optional().describe("next follow-up date, excluding closed tasks except for none"),
+      followUp: z.enum(["due", "overdue", "today", "week", "none"]).optional().describe("next follow-up date (`due` = today or overdue), excluding closed tasks except for none"),
+      waiting: z.enum(["true", "false"]).optional().describe("`true` for tasks with waitingOn or waitingSince set"),
+      level: z.enum(["all", "top", "sub"]).default("all").describe("Hierarchy filter: all, top (master tasks only), or sub (subtasks only)"),
+      parent: ref.optional().describe("Filter subtasks belonging to this parent task key or id"),
       sort: z.enum(["updated", "created", "due", "followUp", "priority", "key"]).default("updated"),
       order: z.enum(["asc", "desc"]).optional(),
       page: z.number().int().min(1).default(1),
@@ -66,6 +69,9 @@ export const taskTools = [
         state: a.state,
         due: a.due,
         followUp: a.followUp,
+        waiting: a.waiting,
+        level: a.level,
+        parent: a.parent === undefined ? undefined : String(a.parent),
         sort: a.sort,
         order: a.order,
         page: a.page,
@@ -115,7 +121,6 @@ export const taskTools = [
       estimateHours: z.number().min(0).max(100_000).optional(),
     },
     run: async (actor, a) => {
-      const parentId = a.parent === undefined ? undefined : (await getTask(actor, a.parent)).id;
       const input = createTaskInput.parse({
         projectId: await projectId(actor, a.project),
         title: a.title,
@@ -125,7 +130,7 @@ export const taskTools = [
         priorityId: await metaId("priorities", a.priority),
         assigneeId: await userId(actor, a.assignee),
         reviewerId: await userId(actor, a.reviewer),
-        parentId,
+        parentId: a.parent === undefined ? undefined : a.parent === null || a.parent === "none" || a.parent === "" ? null : (await getTask(actor, a.parent)).id,
         startDate: a.startDate,
         dueDate: a.dueDate,
         waitingSince: a.waitingSince,
@@ -154,6 +159,7 @@ export const taskTools = [
       priority: nullableRef.optional(),
       assignee: nullableRef.optional().describe("Username, `me`, or null"),
       reviewer: nullableRef.optional(),
+      parent: nullableRef.optional().describe("Parent task key or id to attach as a subtask (max depth 3), or null to promote to top-level"),
       startDate: date.nullable().optional(),
       dueDate: date.nullable().optional(),
       waitingSince: date.nullable().optional(),
@@ -173,6 +179,7 @@ export const taskTools = [
         priorityId: await metaId("priorities", a.priority),
         assigneeId: await userId(actor, a.assignee),
         reviewerId: await userId(actor, a.reviewer),
+        parentId: a.parent === undefined ? undefined : a.parent === null || a.parent === "none" || a.parent === "" ? null : (await getTask(actor, a.parent)).id,
         startDate: a.startDate,
         dueDate: a.dueDate,
         waitingSince: a.waitingSince,
@@ -243,12 +250,18 @@ export const taskTools = [
   defineTool({
     name: "delete_task",
     title: "Delete task",
-    description: "Deletes a task (soft delete). Only the creator or project owners/admins may do this.",
-    input: { task: ref.describe("Task key like PJ-12, or id") },
+    description: "Deletes a task (soft delete). Only the creator or project owners/admins may do this. By default blocks if active subtasks exist unless subtaskStrategy is promote or cascade.",
+    input: {
+      task: ref.describe("Task key like PJ-12, or id"),
+      subtaskStrategy: z
+        .enum(["block", "promote", "cascade"])
+        .default("block")
+        .describe("How to handle active subtasks: block (default 409), promote to top-level, or cascade delete"),
+    },
     destructive: true,
     run: async (actor, a) => {
-      await deleteTask(actor, a.task);
-      return { deleted: true, task: String(a.task) };
+      await deleteTask(actor, a.task, { subtaskStrategy: a.subtaskStrategy });
+      return { deleted: true, task: String(a.task), subtaskStrategy: a.subtaskStrategy };
     },
   }),
 
