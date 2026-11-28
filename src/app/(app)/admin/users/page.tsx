@@ -24,7 +24,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 p-4 sm:p-6 lg:p-8">
       <PageHeader title={t("title")} description={t("subtitle")} />
-      <UsersManager users={users} departments={departments} meId={actor.user.id} status={query.status} />
+      <UsersManager users={users} departments={departments} meId={actor.user.id} status={query.status} appOrigin={process.env.APP_URL ?? ""} />
     </div>
   );
 }

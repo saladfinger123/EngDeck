@@ -38,7 +38,7 @@ export function isMcpToolAllowed(
   return !tool.destructive;
 }
 
-const STANDARD_BLOCKED_REST_PREFIX = /^\/api\/v1\/(users|departments|config|webhooks)(\/|$)/;
+const STANDARD_BLOCKED_REST_PREFIX = /^\/api\/v1\/(users|departments|disciplines|config|webhooks)(\/|$)/;
 
 /**
  * Checks whether a REST request is permitted by the given API key scope.

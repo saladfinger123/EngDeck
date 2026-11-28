@@ -90,7 +90,7 @@ describe("checkRestApiKeyAccess", () => {
     assert.equal(checkRestApiKeyAccess("POST", "/api/v1/tasks", scope), null);
     assert.equal(checkRestApiKeyAccess("PATCH", "/api/v1/tasks/PJ-1", scope), null);
     assert.notEqual(checkRestApiKeyAccess("DELETE", "/api/v1/tasks/PJ-1", scope), null);
-    for (const path of ["/api/v1/users", "/api/v1/users/2", "/api/v1/departments", "/api/v1/config", "/api/v1/webhooks/1"]) {
+    for (const path of ["/api/v1/users", "/api/v1/users/2", "/api/v1/departments", "/api/v1/disciplines", "/api/v1/config", "/api/v1/webhooks/1"]) {
       assert.notEqual(checkRestApiKeyAccess("GET", path, scope), null);
       assert.notEqual(checkRestApiKeyAccess("POST", path, scope), null);
     }

@@ -8,6 +8,7 @@ import { hashPassword } from "@/lib/password";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden } from "../errors";
 import { enqueueWebhookEvent } from "../webhooks/dispatch";
+import { normalizeDepartmentPath, resolveDepartmentPathMap } from "@/lib/department-tree";
 import { listDepartments } from "./departments";
 
 const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#ec4899", "#14b8a6"];
@@ -58,7 +59,8 @@ export async function buildImportTemplate(locale: string) {
   header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE9A13B" } };
   ws.views = [{ state: "frozen", ySplit: 1 }];
   const departments = await listDepartments();
-  const dept = departments[0]?.name ?? "";
+  const { flat } = resolveDepartmentPathMap(departments);
+  const dept = flat[0]?.path ?? "";
   ws.addRow({
     username: "zhangsan",
     displayName: zh ? "张三" : "Zhang San",
@@ -76,7 +78,7 @@ export async function buildImportTemplate(locale: string) {
     email: "",
     phone: "",
     title: zh ? "产品经理" : "Product manager",
-    department: departments[1]?.name ?? dept,
+    department: flat[1]?.path ?? dept,
     role: zh ? "员工" : "employee",
   });
   ws.getColumn("phone").numFmt = "@";
@@ -95,7 +97,7 @@ export async function buildImportTemplate(locale: string) {
   const ds = wb.addWorksheet(zh ? "部门" : "Departments");
   ds.columns = [{ header: zh ? "部门名称" : "Department", key: "name", width: 28 }];
   ds.getRow(1).font = { bold: true };
-  departments.forEach((d) => ds.addRow({ name: d.name }));
+  flat.forEach((d) => ds.addRow({ name: d.path }));
 
   const help = wb.addWorksheet(zh ? "说明" : "Instructions");
   help.getColumn(1).width = 100;
@@ -104,7 +106,7 @@ export async function buildImportTemplate(locale: string) {
         "填写说明",
         "· 带 * 的列为必填；用户名只能包含字母、数字、下划线、点和短横线，且不能与现有用户重复。",
         "· 初始密码留空时使用导入时填写的默认密码；密码至少 6 位。",
-        "· 部门需与系统中已有部门名称完全一致（见“部门”工作表），可留空。",
+        "· 部门需与系统中已有部门名称或路径一致（见“部门”工作表；同名子部门请写“上级/下级”），可留空。",
         "· 角色可填“员工”或“超级管理员”，留空默认为员工。",
         "· 请保留第一行表头，示例行可直接覆盖或删除。单次最多导入 2000 行。",
       ]
@@ -112,7 +114,7 @@ export async function buildImportTemplate(locale: string) {
         "How to fill in this template",
         "· Columns marked * are required. Usernames may contain letters, digits, _ . - and must be unique.",
         "· Leave Password empty to use the default password chosen when importing. Passwords need at least 6 characters.",
-        "· Department must match an existing department name exactly (see the Departments sheet); it may be empty.",
+        "· Department must match an existing department name or path (see the Departments sheet; use Parent/Child for duplicate names); it may be empty.",
         "· Role is employee or super_admin; empty means employee.",
         "· Keep the header row; overwrite or delete the example rows. Up to 2000 rows per import.",
       ];
@@ -133,6 +135,7 @@ export type ImportErrorCode =
   | "password_short"
   | "email_invalid"
   | "department_unknown"
+  | "department_ambiguous"
   | "role_unknown";
 
 export type ImportRow = {
@@ -197,7 +200,7 @@ export async function importUsers(actor: Actor, data: ArrayBuffer, opts: z.infer
     listDepartments(),
   ]);
   const taken = new Set(existing.map((u) => u.username));
-  const deptByName = new Map(departments.map((d) => [d.name.trim().toLowerCase(), d.id]));
+  const { byPath, byName } = resolveDepartmentPathMap(departments);
   const seen = new Map<string, number>();
   const defaultPassword = opts.defaultPassword?.trim() || "";
 
@@ -214,8 +217,18 @@ export async function importUsers(actor: Actor, data: ArrayBuffer, opts: z.infer
     if (!password) errors.push("password_missing");
     else if (password.length < 6) errors.push("password_short");
     if (v.email && !EMAIL.safeParse(v.email).success) errors.push("email_invalid");
-    const departmentId = v.department ? (deptByName.get(v.department.toLowerCase()) ?? null) : null;
-    if (v.department && departmentId == null) errors.push("department_unknown");
+    let departmentId: number | null = null;
+    if (v.department) {
+      const pathMatch = byPath.get(normalizeDepartmentPath(v.department));
+      if (pathMatch != null) {
+        departmentId = pathMatch;
+      } else {
+        const nameMatch = byName.get(v.department.toLowerCase());
+        if (nameMatch === "ambiguous") errors.push("department_ambiguous");
+        else if (nameMatch != null) departmentId = nameMatch;
+        else errors.push("department_unknown");
+      }
+    }
     const role = v.role ? ROLE_VALUES[v.role.toLowerCase()] : "employee";
     if (!role) errors.push("role_unknown");
     return {

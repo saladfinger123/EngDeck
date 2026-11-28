@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { hashPassword } from "@/lib/password";
 import type { Tx } from "./index";
+import { DEFAULT_DISCIPLINE_DEFS } from "@/lib/doc-engineering";
 import * as s from "./schema";
 import { seedKnowledgeDemo } from "./seed-knowledge";
 
@@ -43,6 +44,21 @@ export async function seedDefaults(tx: Tx): Promise<SeedContext> {
       { key: "low", name: "低", color: "#94a3b8", level: 1, isSystem: true },
     ])
     .returning();
+
+  await tx
+    .insert(s.disciplines)
+    .values(
+      DEFAULT_DISCIPLINE_DEFS.map((d) => ({
+        code: d.code,
+        name: d.name,
+        nameEn: d.nameEn,
+        description: d.description,
+        sortOrder: d.sortOrder,
+        isSystem: true,
+        isActive: true,
+      })),
+    )
+    .onConflictDoNothing();
 
   await tx.insert(s.customFieldDefs).values({
     key: "occurrence_stage",

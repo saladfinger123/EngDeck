@@ -9,7 +9,7 @@ import { allTools } from "./tools";
 
 const INSTRUCTIONS = `EngDeck is an engineering project delivery and knowledge base workspace. You act as the user who owns this API key, with exactly their permissions.
 - Tasks are identified by keys like PJ-12 (project key + number); projects by keys like PJ.
-- People are referenced by username (or "me"); statuses, types and priorities by the keys returned from list_task_options.
+- People are referenced by username (or "me"); statuses, types and priorities by the keys returned from list_task_options; document and space discipline codes by list_disciplines.
 - Dates are YYYY-MM-DD. Every change you make is recorded in the change log and marked as made via agent.
 - Start with get_dashboard, search_tasks, or get_project_context (for engineering project background & active baselines).
 - Respect document aiPolicy: read_only docs cannot be modified; append_only docs (e.g. MOMs, archive/maintenance logs) must use append_doc instead of update_doc. Pass expectedUpdatedAt when updating docs.

@@ -1,9 +1,10 @@
 import "server-only";
 import { unstable_cache, revalidateTag } from "next/cache";
-import { and, asc, count, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import type { UserDeleteImpact } from "@/lib/user-delete";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
 import { logChange } from "./common";
@@ -168,6 +169,60 @@ export async function updateUser(actor: Actor, id: number, input: z.infer<typeof
   if (changes.length) await logChange(db, actor, { entityType: "user", entityId: id, action: "updated", changes });
   invalidateUsersPicker();
   return getUser(id);
+}
+
+export async function getUserDeleteImpact(actor: Actor, id: number): Promise<UserDeleteImpact> {
+  if (!isAdmin(actor)) throw forbidden();
+  await getUser(id);
+  const [[taskRow], [docRow], [workLogRow], [weeklyReportRow], [deptRow]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(schema.tasks)
+      .where(
+        and(
+          isNull(schema.tasks.deletedAt),
+          or(eq(schema.tasks.assigneeId, id), eq(schema.tasks.reviewerId, id), eq(schema.tasks.creatorId, id)),
+        ),
+      ),
+    db
+      .select({ value: count() })
+      .from(schema.docs)
+      .where(and(isNull(schema.docs.deletedAt), or(eq(schema.docs.authorId, id), eq(schema.docs.updatedById, id)))),
+    db.select({ value: count() }).from(schema.workLogs).where(eq(schema.workLogs.userId, id)),
+    db.select({ value: count() }).from(schema.weeklyReports).where(eq(schema.weeklyReports.userId, id)),
+    db.select({ value: count() }).from(schema.departments).where(eq(schema.departments.leaderId, id)),
+  ]);
+  return {
+    tasks: Number(taskRow?.value ?? 0),
+    docs: Number(docRow?.value ?? 0),
+    workLogs: Number(workLogRow?.value ?? 0),
+    weeklyReports: Number(weeklyReportRow?.value ?? 0),
+    ledDepartments: Number(deptRow?.value ?? 0),
+  };
+}
+
+export async function deleteUser(actor: Actor, id: number) {
+  if (!isAdmin(actor)) throw forbidden();
+  if (id === actor.user.id) {
+    throw new ApiError("bad_request", "You cannot delete your own account", { code: "cannot_delete_self" });
+  }
+  const user = await getUser(id);
+  if (user.isActive) {
+    throw new ApiError("conflict", "Deactivate the user before deleting", { code: "user_must_be_inactive" });
+  }
+  await db.transaction(async (tx) => {
+    // departments.leader_id has no foreign key constraint on users.id.
+    await tx.update(schema.departments).set({ leaderId: null }).where(eq(schema.departments.leaderId, id));
+    await tx.delete(schema.users).where(eq(schema.users.id, id));
+    await logChange(tx, actor, {
+      entityType: "user",
+      entityId: id,
+      action: "deleted",
+      meta: { username: user.username, displayName: user.displayName },
+    });
+  });
+  invalidateUsersPicker();
+  return { id, username: user.username };
 }
 
 export async function resetPassword(actor: Actor, id: number, newPassword: string) {
