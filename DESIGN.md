@@ -21,6 +21,7 @@ Achromatic neutral surface hierarchy paired with semantic Engineering Blue (huma
 | `--primary` | `#1D4ED8` (Engineering Blue) | `#3B82F6` (Engineering Blue) | Primary actions & active nav icon |
 | `--agent` | `#0D9488` (Agent Teal) | `#2DD4BF` (Agent Teal) | Agent / MCP attribution (`via Agent` badge, MCP icon) |
 | `--course` | `#1D4ED8` | `#3B82F6` | Active course / selection |
+| `--sidebar-hover` | `rgba(17, 17, 17, 0.045)` | `rgba(255, 255, 255, 0.055)` | Neutral hover state for inactive sidebar items |
 | `--border` | `rgba(17, 17, 17, 0.09)` | `rgba(255, 255, 255, 0.08)` | Hairline borders |
 | `--specimen-*` / `.specimen-plate` | bordered plates (`@utility specimen-plate` in `src/app/globals.css`) | bordered plates | Status / priority / type color quarantine |
 | Semantic | `--destructive` / `--warning` / `--success` | same jobs | State only |
@@ -35,14 +36,15 @@ Achromatic neutral surface hierarchy paired with semantic Engineering Blue (huma
 ## Layout & density
 
 - Sidebar + top bar shell (`src/components/app-shell.tsx`). Main workspace (`bg-card` Surface 1) separates cleanly from the sidebar (`bg-sidebar` Surface 0); main content `max-w-7xl` with generous section gaps and tight intra-group spacing.
-- Nav items use `min-h-9` density and clean `bg-sidebar-accent text-sidebar-accent-foreground` active highlighting (no gradient ribbons).
-- **Centered Antigravity login stage (`src/app/login/page.tsx`, `login-stage.tsx`, `antigravity-field.tsx`):** Single-stage full-bleed viewport (`#FFFFFF` light / `#0E0E0E` dark) framed by an interactive multi-hue radial capsule particle canvas with a central quiet clear-zone, top bar controls (`Logo`, pause/play motion toggle, `LocaleSwitcher`, `ThemeToggle`), centered brand hero + frosted Surface 1 `LoginForm` card (`max-w-[408px]`), and bottom feature strip + `&copy; EngDeck`.
+- Primary sidebar (`w-60` / `240px` expanded, `w-[56px]` collapsed rail, auto-collapses on `/docs/*` unless manually expanded; `Ctrl+\` / `⌘+\` toggle) aligns its `h-14` brand divider with `TopBar`; nav items use neutral `hover:bg-sidebar-hover` for inactive items and bordered tint `bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-inset ring-primary/20` for active items (no gradient ribbons or one-sided accent bars), with `.vx-scroll-shadows` edge affordances.
+- **Centered Antigravity login stage (`src/app/login/page.tsx`, `login-stage.tsx`, `antigravity-field.tsx`):** Single-brand centered stage (`#FFFFFF` light / `#0E0E0E` dark) framed by a 3-layer OKLCH EngDeck orbital particle field with a real-DOM exclusion mask (`excludeRefs`) protecting header, hero/card, and footer; clean top bar (`Logo`, compact `LocaleSwitcher`, `ThemeToggle`); centered hero + calibrated Surface 1 `LoginForm` card (`max-w-[396px]`, `#FFFFFF` / `#161618`) with high-contrast monochrome ink CTA (`#111111` light / `#F2F2F2` dark); and bottom feature strip + `&copy; EngDeck` + labeled motion toggle pill.
 - Mobile: sidebar → sheet; denser padding; same token vocabulary.
 
 ## Components
 
 - shadcn/ui primitives restyled via CSS variables.
 - **Specimen plate:** small bordered color chip via the `.specimen-plate` utility in `src/app/globals.css` alongside `--specimen-*` tokens for status/priority/type (color never as left-border callouts).
+- **Project badge (`<ProjectBadge />`):** Tinted plates (`xs`/`sm`/`md` with 14% accent fill, 34% border, accent icon/monogram) in navigation, docs tree, and task pickers; solid accent plates (`lg`/`xl`) on project cards and detail headers. Supports 20 curated Lucide engineering icons with automatic uppercase `key` monogram fallback.
 - **Agent attribution:** `border border-agent/25 bg-agent/10 text-agent` distinguishes AI Agent actions and MCP setup chrome from primary blue human actions.
 - Buttons, inputs, tabs share one radius (`--radius`) and focus ring vocabulary.
 - Empty: teach next action. Loading: skeletons with stagger. Error: problem + recovery.

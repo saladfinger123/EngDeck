@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api-client";
 import { LOCALE_COOKIE, type Locale } from "@/i18n/config";
+import { cn } from "@/lib/utils";
 
 export const LOCALE_NAMES: Record<Locale, string> = { "zh-CN": "简体中文", en: "English" };
 
@@ -23,7 +24,15 @@ export async function persistLocale(locale: Locale, signedIn: boolean) {
   if (signedIn) await api("/me", { method: "PATCH", body: { locale } }).catch(() => undefined);
 }
 
-export function LocaleSwitcher({ signedIn = false }: { signedIn?: boolean }) {
+export function LocaleSwitcher({
+  signedIn = false,
+  compactLabel = false,
+  className,
+}: {
+  signedIn?: boolean;
+  compactLabel?: boolean;
+  className?: string;
+}) {
   const t = useTranslations("topbar");
   const locale = useLocale();
   const router = useRouter();
@@ -40,8 +49,26 @@ export function LocaleSwitcher({ signedIn = false }: { signedIn?: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={t("language")} disabled={pending}>
-          <Languages />
+        <Button
+          variant="ghost"
+          size={compactLabel ? "sm" : "icon"}
+          aria-label={t("language")}
+          title={t("language")}
+          disabled={pending}
+          className={
+            compactLabel
+              ? cn("h-11 gap-1.5 rounded-xl px-3 text-xs font-medium", className)
+              : className
+          }
+        >
+          {compactLabel ? (
+            <>
+              <Languages className="size-4" aria-hidden="true" />
+              <span>{locale === "zh-CN" ? "中文" : "EN"}</span>
+            </>
+          ) : (
+            <Languages />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-40">

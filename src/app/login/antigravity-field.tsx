@@ -1,19 +1,22 @@
 "use client";
 
+import type * as React from "react";
 import { useEffect, useRef } from "react";
 
 export interface AntigravityFieldProps {
   paused: boolean;
   calm: boolean;
   submitting: boolean;
+  excludeRefs?: ReadonlyArray<React.RefObject<HTMLElement | null>>;
 }
 
+type Oklch = readonly [number, number, number];
 type Rgb = readonly [number, number, number];
 
 interface Particle {
   baseAngle: number;
   u: number;
-  band: 0 | 1;
+  band: 0 | 1 | 2;
   length: number;
   width: number;
   angleOffset: number;
@@ -33,22 +36,35 @@ interface ViewportMetrics {
   count: number;
 }
 
-const LIGHT_STOPS: readonly Rgb[] = [
-  [50, 121, 249],  // #3279F9 Royal Blue
-  [124, 92, 255],  // #7C5CFF Violet
-  [230, 62, 140],  // #E63E8C Magenta Rose
-  [244, 81, 54],   // #F45136 Coral Vermilion
-  [245, 166, 35],  // #F5A623 Warm Amber
-  [50, 121, 249],  // wrap
+interface PaddedBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const LIGHT_STOPS: readonly Oklch[] = [
+  [0.54, 0.21, 258], // Engineering Blue
+  [0.61, 0.14, 184], // Agent Teal
+  [0.55, 0.20, 256], // Engineering Blue
+  [0.57, 0.21, 296], // Precision Indigo
+  [0.63, 0.18, 18],  // Coral Vermilion
+  [0.73, 0.16, 68],  // Calibrated Amber
+  [0.63, 0.18, 18],  // Coral Vermilion
+  [0.57, 0.21, 296], // Precision Indigo
+  [0.54, 0.21, 258], // wrap
 ];
 
-const DARK_STOPS: readonly Rgb[] = [
-  [77, 142, 255],  // #4D8EFF Cobalt
-  [45, 212, 191],  // #2DD4BF EngDeck Agent Teal
-  [155, 123, 255], // #9B7BFF Periwinkle Violet
-  [255, 107, 139], // #FF6B8B Coral Rose
-  [251, 191, 36],  // #FBBF24 Warm Gold
-  [77, 142, 255],  // wrap
+const DARK_STOPS: readonly Oklch[] = [
+  [0.68, 0.19, 256], // Luminous Cobalt
+  [0.79, 0.14, 182], // Luminous Agent Teal
+  [0.69, 0.18, 254], // Luminous Cobalt
+  [0.71, 0.18, 294], // Luminous Indigo
+  [0.73, 0.17, 16],  // Luminous Coral
+  [0.82, 0.16, 74],  // Luminous Amber
+  [0.73, 0.17, 16],  // Luminous Coral
+  [0.71, 0.18, 294], // Luminous Indigo
+  [0.68, 0.19, 256], // wrap
 ];
 
 const TAU = Math.PI * 2;
@@ -84,7 +100,41 @@ function detectDarkMode(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-function sampleSpectrum(stops: readonly Rgb[], tNormalized: number): Rgb {
+function linearToSrgb(channel: number): number {
+  const c = clamp(channel, 0, 1);
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+}
+
+function oklchToRgb(L: number, C: number, hueDeg: number): Rgb {
+  const hRad = (hueDeg * Math.PI) / 180;
+  const a = C * Math.cos(hRad);
+  const b = C * Math.sin(hRad);
+
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+
+  const rLin = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+  return [
+    Math.round(linearToSrgb(rLin) * 255),
+    Math.round(linearToSrgb(gLin) * 255),
+    Math.round(linearToSrgb(bLin) * 255),
+  ];
+}
+
+function lerpHue(h0: number, h1: number, t: number): number {
+  const dh = ((h1 - h0 + 540) % 360) - 180;
+  return (h0 + dh * t + 360) % 360;
+}
+
+function sampleOklchSpectrum(stops: readonly Oklch[], tNormalized: number): Oklch {
   const wrapped = ((tNormalized % 1) + 1) % 1;
   const segments = stops.length - 1;
   const scaled = wrapped * segments;
@@ -95,7 +145,7 @@ function sampleSpectrum(stops: readonly Rgb[], tNormalized: number): Rgb {
   return [
     lerp(c0[0], c1[0], frac),
     lerp(c0[1], c1[1], frac),
-    lerp(c0[2], c1[2], frac),
+    lerpHue(c0[2], c1[2], frac),
   ];
 }
 
@@ -104,23 +154,23 @@ function computeViewportMetrics(coarsePointer: boolean): ViewportMetrics {
   const height = window.innerHeight;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-  let count = 280;
-  let rxInner = Math.max(255, width * 0.24);
-  let ryInner = Math.max(260, height * 0.34);
+  let count = 480;
+  let rxInner = Math.max(220, width * 0.19);
+  let ryInner = Math.max(210, height * 0.25);
 
   if (width < 640 || coarsePointer) {
-    count = width < 640 ? 110 : 150;
-    rxInner = Math.max(170, width * 0.43);
-    ryInner = Math.max(210, height * 0.29);
+    count = 140;
+    rxInner = Math.max(145, width * 0.36);
+    ryInner = Math.max(190, height * 0.24);
   } else if (width < 1024) {
-    count = 180;
-    rxInner = Math.max(225, width * 0.3);
-    ryInner = Math.max(235, height * 0.31);
+    count = 280;
+    rxInner = Math.max(195, width * 0.24);
+    ryInner = Math.max(200, height * 0.25);
   }
 
   const outerSpan = Math.max(width, height) * 0.62;
   const rxOuter = Math.max(rxInner + 180, outerSpan);
-  const ryOuter = Math.max(ryInner + 150, Math.min(outerSpan, height * 0.58 + 80));
+  const ryOuter = Math.max(ryInner + 150, Math.min(outerSpan, height * 0.58 + 70));
 
   return { width, height, dpr, rxInner, ryInner, rxOuter, ryOuter, count };
 }
@@ -130,20 +180,36 @@ function buildParticles(count: number): Particle[] {
   const particles: Particle[] = new Array(count);
 
   for (let i = 0; i < count; i++) {
-    const isInnerBand = i % 3 === 0;
-    const band: 0 | 1 = isInnerBand ? 0 : 1;
+    const slot = i % 20;
+    const band: 0 | 1 | 2 = slot < 5 ? 0 : slot < 14 ? 1 : 2;
     const angleJitter = (rng() - 0.5) * (TAU / count) * 0.85;
     const baseAngle = ((i + 0.5) / count) * TAU + angleJitter;
-    const u = isInnerBand ? 0.04 + rng() * 0.34 : 0.18 + rng() * 0.8;
+
+    let u: number;
+    let length: number;
+    let width: number;
+    if (band === 0) {
+      u = 0.02 + rng() * 0.26;
+      length = 3.0 + rng() * 2.2;
+      width = 1.6 + rng() * 0.5;
+    } else if (band === 1) {
+      u = 0.16 + rng() * 0.52;
+      length = 5.0 + rng() * 4.2;
+      width = 1.8 + rng() * 0.7;
+    } else {
+      u = 0.48 + rng() * 0.5;
+      length = 3.8 + rng() * 3.7;
+      width = 1.3 + rng() * 0.6;
+    }
 
     particles[i] = {
       baseAngle,
       u,
       band,
-      length: isInnerBand ? 4.2 + rng() * 3.6 : 3.5 + rng() * 6.0,
-      width: isInnerBand ? 1.7 + rng() * 0.7 : 1.6 + rng() * 1.0,
-      angleOffset: (rng() - 0.5) * 0.26,
-      driftRate: (rng() - 0.5) * 0.032,
+      length,
+      width,
+      angleOffset: (rng() - 0.5) * 0.09,
+      driftRate: (rng() - 0.5) * 0.028,
       wavePhase: rng() * TAU,
       alphaScale: 0.4 + rng() * 0.6,
     };
@@ -156,13 +222,17 @@ export function AntigravityField({
   paused,
   calm,
   submitting,
+  excludeRefs,
 }: AntigravityFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const propsRef = useRef({ paused, calm, submitting });
+  const excludeRefsRef = useRef(excludeRefs);
   const redrawPausedRef = useRef<(() => void) | null>(null);
   const startLoopRef = useRef<(() => void) | null>(null);
+  const measureExclusionsRef = useRef<(() => void) | null>(null);
 
   propsRef.current = { paused, calm, submitting };
+  excludeRefsRef.current = excludeRefs;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -176,6 +246,7 @@ export function AntigravityField({
 
     let metrics = computeViewportMetrics(coarsePointerMq.matches);
     let particles = buildParticles(metrics.count);
+    let exclusionBoxes: PaddedBox[] = [];
 
     let rafId = 0;
     let lastTs = 0;
@@ -193,6 +264,35 @@ export function AntigravityField({
     let focusX = 0;
     let focusY = 0;
 
+    function measureExclusions() {
+      const refs = excludeRefsRef.current;
+      if (!refs || refs.length === 0) {
+        exclusionBoxes = [];
+        return;
+      }
+      const nextBoxes: PaddedBox[] = [];
+      const contentPad = metrics.width >= 640 ? 36 : 22;
+
+      for (let i = 0; i < refs.length; i++) {
+        const el = refs[i]?.current;
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 && rect.height <= 0) continue;
+
+        const tag = el.tagName;
+        const pad = tag === "HEADER" ? 14 : tag === "FOOTER" ? 20 : contentPad;
+        nextBoxes.push({
+          left: rect.left - pad,
+          top: rect.top - pad,
+          right: rect.right + pad,
+          bottom: rect.bottom + pad,
+        });
+      }
+      exclusionBoxes = nextBoxes;
+    }
+
+    measureExclusionsRef.current = measureExclusions;
+
     function syncCanvasSize() {
       if (!canvas || !ctx) return;
       metrics = computeViewportMetrics(coarsePointerMq.matches);
@@ -202,6 +302,7 @@ export function AntigravityField({
       canvas.width = Math.max(1, Math.round(metrics.width * metrics.dpr));
       canvas.height = Math.max(1, Math.round(metrics.height * metrics.dpr));
       ctx.setTransform(metrics.dpr, 0, 0, metrics.dpr, 0, 0);
+      measureExclusions();
     }
 
     function drawFrame() {
@@ -211,7 +312,7 @@ export function AntigravityField({
 
       const cx = width * 0.5 + focusX;
       const cy = height * 0.5 + focusY;
-      const hueDrift = phase * 0.045;
+      const hueDrift = phase * 0.042;
       const liftOffset = liftMix * 16;
 
       ctx.lineCap = "round";
@@ -221,7 +322,7 @@ export function AntigravityField({
         const theta =
           p.baseAngle +
           phase * p.driftRate +
-          Math.sin(phase * 0.42 + p.wavePhase) * 0.032;
+          Math.sin(phase * 0.42 + p.wavePhase) * 0.028;
 
         const cosT = Math.cos(theta);
         const sinT = Math.sin(theta);
@@ -230,7 +331,7 @@ export function AntigravityField({
           0.56 * Math.sin(phase * 0.92 + theta * 2 - p.u * 3.1) +
           0.44 * Math.sin(phase * 0.78 - theta * 3 + p.u * 2.3);
 
-        const breathSpan = smoothstep(0, 0.22, p.u) * (5.5 + 10.5 * p.u);
+        const breathSpan = smoothstep(0, 0.22, p.u) * (5 + 10 * p.u);
         const rawBreath = wave * breathSpan;
         const safeBreath = p.u < 0.16 ? Math.max(-p.u * 18, rawBreath) : rawBreath;
 
@@ -250,7 +351,7 @@ export function AntigravityField({
             const invDist = 1 / dist;
             px += dx * invDist * push * 22;
             py += dy * invDist * push * 22;
-            rippleAngle = Math.sin(theta - Math.atan2(dy, dx)) * push * 0.28;
+            rippleAngle = Math.sin(theta - Math.atan2(dy, dx)) * push * 0.22;
           }
         }
 
@@ -258,36 +359,69 @@ export function AntigravityField({
           continue;
         }
 
-        const radialEnv =
-          smoothstep(0, 0.14, p.u) * (1 - smoothstep(0.74, 1, p.u));
-        if (radialEnv <= 0.01) continue;
+        const extent = p.length * 0.5 + p.width * 0.5 + 1.5;
+        let minMaskDist = Infinity;
+        for (let j = 0; j < exclusionBoxes.length; j++) {
+          const box = exclusionBoxes[j];
+          const ex =
+            px < box.left ? box.left - px : px > box.right ? px - box.right : 0;
+          const ey =
+            py < box.top ? box.top - py : py > box.bottom ? py - box.bottom : 0;
+          const d = Math.hypot(ex, ey) - extent;
+          if (d <= 0) {
+            minMaskDist = 0;
+            break;
+          }
+          if (d < minMaskDist) {
+            minMaskDist = d;
+          }
+        }
+        if (minMaskDist <= 0) continue;
 
-        const lightAlpha = lerp(0.34, 0.86, p.alphaScale);
-        const darkAlpha = lerp(0.28, 0.76, p.alphaScale);
-        const bandBoost = p.band === 0 ? 1.06 : 0.94;
+        const maskFeather =
+          minMaskDist < 36 ? smoothstep(0, 36, minMaskDist) : 1;
+        const radialEnv =
+          smoothstep(0, 0.12, p.u) * (1 - smoothstep(0.76, 1, p.u));
+        const envelope = radialEnv * maskFeather;
+        if (envelope <= 0.01) continue;
+
+        const lightAlpha = lerp(0.42, 0.9, p.alphaScale);
+        const darkAlpha = lerp(0.48, 0.94, p.alphaScale);
+        const bandBoost = p.band === 1 ? 1.04 : p.band === 0 ? 0.98 : 0.88;
         const alpha = clamp(
-          radialEnv * lerp(lightAlpha, darkAlpha, themeMix) * bandBoost,
+          envelope * lerp(lightAlpha, darkAlpha, themeMix) * bandBoost,
           0,
-          0.92
+          0.95
         );
 
         const hueT = (theta - hueDrift) / TAU;
-        const lightRgb = sampleSpectrum(LIGHT_STOPS, hueT);
-        const darkRgb = sampleSpectrum(DARK_STOPS, hueT);
-        const r = Math.round(lerp(lightRgb[0], darkRgb[0], themeMix));
-        const g = Math.round(lerp(lightRgb[1], darkRgb[1], themeMix));
-        const b = Math.round(lerp(lightRgb[2], darkRgb[2], themeMix));
+        const lightOklch = sampleOklchSpectrum(LIGHT_STOPS, hueT);
+        let rgb: Rgb;
+        if (themeMix <= 0.001) {
+          rgb = oklchToRgb(lightOklch[0], lightOklch[1], lightOklch[2]);
+        } else {
+          const darkOklch = sampleOklchSpectrum(DARK_STOPS, hueT);
+          if (themeMix >= 0.999) {
+            rgb = oklchToRgb(darkOklch[0], darkOklch[1], darkOklch[2]);
+          } else {
+            rgb = oklchToRgb(
+              lerp(lightOklch[0], darkOklch[0], themeMix),
+              lerp(lightOklch[1], darkOklch[1], themeMix),
+              lerpHue(lightOklch[2], darkOklch[2], themeMix)
+            );
+          }
+        }
 
         const orient =
           Math.atan2(py - cy, px - cx) +
           p.angleOffset +
           rippleAngle +
-          Math.sin(phase * 0.6 + p.wavePhase) * 0.04;
+          Math.sin(phase * 0.6 + p.wavePhase) * 0.03;
         const halfLen = p.length * 0.5;
         const ox = Math.cos(orient) * halfLen;
         const oy = Math.sin(orient) * halfLen;
 
-        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`;
         ctx.lineWidth = p.width;
         ctx.beginPath();
         ctx.moveTo(px - ox, py - oy);
@@ -395,6 +529,13 @@ export function AntigravityField({
       }
     }
 
+    function handleExclusionResize() {
+      measureExclusions();
+      if (propsRef.current.paused || document.hidden) {
+        redrawPaused();
+      }
+    }
+
     function handleThemeChange() {
       targetDark = detectDarkMode() ? 1 : 0;
       if (propsRef.current.paused || document.hidden) {
@@ -429,10 +570,24 @@ export function AntigravityField({
       startLoop();
     }
 
-    const observer = new MutationObserver(handleThemeChange);
-    observer.observe(document.documentElement, {
+    const themeObserver = new MutationObserver(handleThemeChange);
+    themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class"],
+    });
+
+    const resizeObserver = new ResizeObserver(handleExclusionResize);
+    if (excludeRefsRef.current) {
+      for (let i = 0; i < excludeRefsRef.current.length; i++) {
+        const el = excludeRefsRef.current[i]?.current;
+        if (el) resizeObserver.observe(el);
+      }
+    }
+    resizeObserver.observe(document.body);
+
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) handleExclusionResize();
     });
 
     window.addEventListener("resize", handleResize);
@@ -444,10 +599,13 @@ export function AntigravityField({
     coarsePointerMq.addEventListener("change", handleResize);
 
     return () => {
+      cancelled = true;
       stopLoop();
       redrawPausedRef.current = null;
       startLoopRef.current = null;
-      observer.disconnect();
+      measureExclusionsRef.current = null;
+      themeObserver.disconnect();
+      resizeObserver.disconnect();
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("pointermove", handlePointerMove);
       document.removeEventListener("pointerleave", handlePointerLeave);
@@ -457,6 +615,10 @@ export function AntigravityField({
       coarsePointerMq.removeEventListener("change", handleResize);
     };
   }, []);
+
+  useEffect(() => {
+    measureExclusionsRef.current?.();
+  }, [excludeRefs]);
 
   useEffect(() => {
     if (paused) {

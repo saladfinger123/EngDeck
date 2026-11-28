@@ -35,7 +35,13 @@ function applyThemeTransition(
   }
 }
 
-export function ThemeToggle({ signedIn = false }: { signedIn?: boolean }) {
+export function ThemeToggle({
+  signedIn = false,
+  className,
+}: {
+  signedIn?: boolean;
+  className?: string;
+}) {
   const t = useTranslations("topbar");
   const { theme, setTheme } = useTheme();
   const options = [
@@ -52,7 +58,13 @@ export function ThemeToggle({ signedIn = false }: { signedIn?: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={t("theme")}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("theme")}
+          title={t("theme")}
+          className={className}
+        >
           <Sun className="dark:hidden" />
           <Moon className="hidden dark:block" />
         </Button>

@@ -22,10 +22,12 @@ function safeInternalPath(next?: string) {
 
 export function LoginForm({
   next,
+  initialUsername,
   onFocusChange,
   onPendingChange,
 }: {
   next?: string;
+  initialUsername?: string;
   onFocusChange?: (focused: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
@@ -34,9 +36,17 @@ export function LoginForm({
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [invalidFields, setInvalidFields] = useState({ username: false, password: false });
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialUsername) {
+      passwordRef.current?.focus();
+    }
+  }, [initialUsername]);
 
   useEffect(() => {
     onPendingChange?.(pending);
@@ -53,26 +63,48 @@ export function LoginForm({
     const form = new FormData(e.currentTarget);
     const username = String(form.get("username") ?? "").trim();
     const password = String(form.get("password") ?? "");
-    if (!username || !password) {
-      setError(t("required"));
-      if (!username) usernameRef.current?.focus();
+    const missingUsername = !username;
+    const missingPassword = !password;
+    if (missingUsername || missingPassword) {
+      setInvalidFields({ username: missingUsername, password: missingPassword });
+      setError(
+        missingUsername && missingPassword
+          ? t("required")
+          : missingUsername
+            ? t("usernameRequired")
+            : t("passwordRequired"),
+      );
+      if (missingUsername) usernameRef.current?.focus();
       else passwordRef.current?.focus();
       return;
     }
     setPending(true);
     setError(null);
+    setInvalidFields({ username: false, password: false });
     try {
       await api("/auth/login", { body: { username, password } });
       router.replace(safeInternalPath(next));
       router.refresh();
     } catch (err) {
       setPending(false);
-      if (err instanceof ApiClientError && err.status === 401) setError(t("invalid"));
-      else if (err instanceof ApiClientError && err.status === 403) setError(t("deactivated"));
-      else if (err instanceof ApiClientError && err.code === "network") setError(te("network"));
-      else setError(te("generic"));
+      if (err instanceof ApiClientError && err.status === 401) {
+        setInvalidFields({ username: true, password: true });
+        setError(t("invalid"));
+      } else if (err instanceof ApiClientError && err.status === 403) {
+        setError(t("deactivated"));
+      } else if (err instanceof ApiClientError && err.code === "network") {
+        setError(te("network"));
+      } else {
+        setError(te("generic"));
+      }
     }
   }
+
+  function syncCapsLock(e: React.KeyboardEvent<HTMLInputElement>) {
+    setCapsLock(Boolean(e.getModifierState?.("CapsLock")));
+  }
+
+  const passwordToggleLabel = t(passwordVisible ? "hidePassword" : "showPassword");
 
   return (
     <form
@@ -93,15 +125,27 @@ export function LoginForm({
           ref={usernameRef}
           id="username"
           name="username"
+          defaultValue={initialUsername || undefined}
           required
           autoComplete="username"
+          placeholder={t("usernamePlaceholder")}
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="none"
           enterKeyHint="next"
           disabled={pending}
-          className="h-11 rounded-xl border-input bg-background/60 dark:bg-secondary/60 px-3.5 text-base shadow-none transition-colors focus-visible:bg-card sm:text-sm"
-          aria-invalid={!!error}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !passwordRef.current?.value) {
+              e.preventDefault();
+              passwordRef.current?.focus();
+            }
+          }}
+          onChange={() => {
+            setError(null);
+            setInvalidFields((prev) => (prev.username ? { ...prev, username: false } : prev));
+          }}
+          className="login-input h-11 rounded-xl px-3.5 text-base shadow-none transition-colors sm:text-sm"
+          aria-invalid={invalidFields.username}
           aria-describedby={error ? "login-error" : undefined}
         />
       </div>
@@ -117,21 +161,33 @@ export function LoginForm({
             autoComplete="current-password"
             enterKeyHint="done"
             disabled={pending}
-            className="h-11 rounded-xl border-input bg-background/60 dark:bg-secondary/60 px-3.5 pr-11 text-base shadow-none transition-colors focus-visible:bg-card sm:text-sm"
-            aria-invalid={!!error}
+            onKeyDown={syncCapsLock}
+            onKeyUp={syncCapsLock}
+            onBlur={() => setCapsLock(false)}
+            onChange={() => {
+              setError(null);
+              setInvalidFields((prev) => (prev.password ? { ...prev, password: false } : prev));
+            }}
+            className="login-input h-11 rounded-xl px-3.5 pr-11 text-base shadow-none transition-colors sm:text-sm"
+            aria-invalid={invalidFields.password}
             aria-describedby={error ? "login-error" : undefined}
           />
           <button
             type="button"
-            aria-label={t(passwordVisible ? "hidePassword" : "showPassword")}
-            aria-pressed={passwordVisible}
+            aria-label={passwordToggleLabel}
+            title={passwordToggleLabel}
             onClick={() => setPasswordVisible((value) => !value)}
             disabled={pending}
-            className="absolute inset-y-0 right-1 flex min-w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+            className="absolute inset-y-0 right-0 flex min-w-11 items-center justify-center rounded-r-xl text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
           >
             {passwordVisible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
           </button>
         </div>
+        {capsLock ? (
+          <p className="text-xs text-muted-foreground" role="status">
+            {t("capsLockOn")}
+          </p>
+        ) : null}
       </div>
       <div
         id="login-error"
@@ -151,14 +207,14 @@ export function LoginForm({
       </div>
       <Button
         type="submit"
-        className="group mt-1 h-11 w-full rounded-xl text-sm font-semibold shadow-[0_10px_24px_-14px_rgba(29,78,216,0.55)] dark:shadow-[0_12px_28px_-14px_rgba(0,0,0,0.75)]"
+        className="login-cta group mt-1 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold"
         disabled={pending}
       >
         {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
         <span>{pending ? t("signingIn") : t("signIn")}</span>
         {!pending && (
           <ArrowRight
-            className="ml-auto size-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+            className="size-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
             aria-hidden
           />
         )}
