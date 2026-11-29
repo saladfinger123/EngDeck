@@ -3,11 +3,11 @@ import { cache } from "react";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { db, schema } from "@/db";
+import { db, schema, type Tx } from "@/db";
 import type { FieldChange } from "@/db/schema";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, notFound } from "../errors";
-import { isoDate, logChange, pageParams } from "./common";
+import { escapeLike, isoDate, logChange, pageParams } from "./common";
 import { getDoc } from "./docs";
 import { notifyTaskPeople } from "./notifications";
 import { assertCanEditContent, assertCanView, memberRole, visibleProjectIds } from "./projects";
@@ -178,7 +178,7 @@ export async function buildListTasksWhere(actor: Actor, query: ListTasksQuery): 
   }
   if (query.q) {
     const m = query.q.match(/^([A-Za-z][A-Za-z0-9]*)-(\d+)$/);
-    const like = `%${query.q}%`;
+    const like = `%${escapeLike(query.q)}%`;
     where.push(
       m
         ? or(and(eq(schema.projects.key, m[1].toUpperCase()), eq(T.number, Number(m[2]))), ilike(T.title, like))!
@@ -372,7 +372,7 @@ async function resolveTaskId(ref: string | number) {
   return row.id;
 }
 
-async function loadTask(actor: Actor, ref: string | number) {
+export async function loadTask(actor: Actor, ref: string | number) {
   const id = await resolveTaskId(ref);
   const [row] = await baseQuery().where(and(eq(T.id, id), isNull(T.deletedAt)));
   if (!row) throw notFound("Task");
@@ -475,8 +475,27 @@ async function assertMembers(projectId: number, userIds: (number | null | undefi
   if (rows.length !== ids.length) throw new ApiError("bad_request", "Assignee and reviewer must be project members");
 }
 
-/** Parent must be a task in the same project and not create a cycle; milestone must belong to the project. */
-async function assertTaskRefs(projectId: number, taskId: number | null, input: { parentId?: number | null; milestoneId?: number | null }) {
+/** Parent must be a task in the same project and not create a cycle; milestone, status, and type must belong to the project (or be global). */
+async function assertTaskRefs(
+  projectId: number,
+  taskId: number | null,
+  input: { parentId?: number | null; milestoneId?: number | null; statusId?: number | null; typeId?: number | null },
+) {
+  if (input.statusId != null) {
+    const [st] = await db.select({ projectId: S.projectId }).from(S).where(eq(S.id, input.statusId));
+    if (!st || (st.projectId !== null && st.projectId !== projectId)) {
+      throw new ApiError("bad_request", "Status must be global or belong to the task's project");
+    }
+  }
+  if (input.typeId != null) {
+    const [ty] = await db
+      .select({ projectId: schema.taskTypes.projectId })
+      .from(schema.taskTypes)
+      .where(eq(schema.taskTypes.id, input.typeId));
+    if (!ty || (ty.projectId !== null && ty.projectId !== projectId)) {
+      throw new ApiError("bad_request", "Task type must be global or belong to the task's project");
+    }
+  }
   if (input.milestoneId) {
     const [m] = await db.select({ projectId: schema.milestones.projectId }).from(schema.milestones).where(eq(schema.milestones.id, input.milestoneId));
     if (m?.projectId !== projectId) throw new ApiError("bad_request", "Milestone must belong to the task's project");
@@ -512,13 +531,18 @@ async function assertTaskRefs(projectId: number, taskId: number | null, input: {
 
 export async function createTask(actor: Actor, input: z.infer<typeof createTaskInput>) {
   await assertCanEditContent(actor, input.projectId);
-  const [project] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, input.projectId));
-  if (project?.status === "archived") throw new ApiError("conflict", "Archived projects are read-only");
   await assertMembers(input.projectId, [input.assigneeId, input.reviewerId]);
   await assertTaskRefs(input.projectId, null, input);
   const statusId =
     input.statusId ??
-    (await db.select({ id: S.id }).from(S).where(eq(S.category, "todo")).orderBy(asc(S.sortOrder)).limit(1))[0]?.id;
+    (
+      await db
+        .select({ id: S.id })
+        .from(S)
+        .where(and(eq(S.category, "todo"), or(isNull(S.projectId), eq(S.projectId, input.projectId))))
+        .orderBy(sql`${S.projectId} is null asc`, asc(S.sortOrder))
+        .limit(1)
+    )[0]?.id;
   if (!statusId) throw new ApiError("internal", "No default status configured");
   const [status] = await db.select({ category: S.category }).from(S).where(eq(S.id, statusId));
   if (!status) throw new ApiError("bad_request", "Unknown status");
@@ -595,9 +619,13 @@ async function refLabels(field: string, ids: (number | null)[]): Promise<Map<num
 
 const REF_FIELDS = new Set(["statusId", "typeId", "priorityId", "assigneeId", "reviewerId", "milestoneId", "parentId"]);
 
-export async function updateTask(actor: Actor, ref: string | number, input: z.infer<typeof updateTaskInput>) {
-  const id = await resolveTaskId(ref);
-  const [before] = await db.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt)));
+export async function applyTaskUpdateInTx(
+  tx: Tx,
+  actor: Actor,
+  id: number,
+  input: z.infer<typeof updateTaskInput>,
+): Promise<{ projectId: number }> {
+  const [before] = await tx.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt))).for("update");
   if (!before) throw notFound("Task");
   await assertCanEditContent(actor, before.projectId);
   await assertMembers(before.projectId, [input.assigneeId, input.reviewerId]);
@@ -632,9 +660,9 @@ export async function updateTask(actor: Actor, ref: string | number, input: z.in
       });
     }
   }
-  const [beforeStatus] = await db.select({ category: S.category }).from(S).where(eq(S.id, before.statusId));
+  const [beforeStatus] = await tx.select({ category: S.category }).from(S).where(eq(S.id, before.statusId));
   const [targetStatus] = patch.statusId
-    ? await db.select({ category: S.category }).from(S).where(eq(S.id, patch.statusId))
+    ? await tx.select({ category: S.category }).from(S).where(eq(S.id, patch.statusId))
     : [beforeStatus];
   if (!targetStatus) throw new ApiError("bad_request", "Unknown status");
   const closing = (CLOSED as readonly string[]).includes(targetStatus.category)
@@ -643,31 +671,35 @@ export async function updateTask(actor: Actor, ref: string | number, input: z.in
   else if (input.closure) throw new ApiError("validation_failed", "Closure requires a transition into a closed status");
   const closure = input.closure ? closureInput.parse(input.closure) : null;
   const evidence = closure ? await normalizeClosureEvidence(actor, id, closure) : [];
-  if (!changes.length) return loadTask(actor, id);
+  if (!changes.length) return { projectId: before.projectId };
 
   if (patch.statusId) patch.completedAt = targetStatus.category === "done" ? new Date() : null;
-  await db.transaction(async (tx) => {
-    const updated = await tx.update(T).set(patch)
-      .where(and(eq(T.id, id), eq(T.statusId, before.statusId), isNull(T.deletedAt)))
-      .returning({ id: T.id });
-    if (!updated.length) throw new ApiError("conflict", "Task status changed; refresh and retry");
-    await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "updated", changes });
-    if (closure) {
-      const [record] = await tx.insert(schema.taskClosures).values({
-        taskId: id,
-        actorId: actor.user.id,
-        category: targetStatus.category as "done" | "cancelled",
-        result: closure.result,
-        evidence,
-        viaAgent: actor.viaApiKey,
-      }).returning({ id: schema.taskClosures.id });
-      await logChange(tx, actor, {
-        entityType: "task", entityId: id, projectId: before.projectId,
-        action: "closure_recorded", meta: { closureId: record.id, category: targetStatus.category },
-      });
-    }
-    await notifyTaskPeople(tx, actor, id, { assigneeId: patch.assigneeId, reviewerId: patch.reviewerId });
-  });
+  const updated = await tx.update(T).set(patch)
+    .where(and(eq(T.id, id), eq(T.statusId, before.statusId), isNull(T.deletedAt)))
+    .returning({ id: T.id });
+  if (!updated.length) throw new ApiError("conflict", "Task status changed; refresh and retry");
+  await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "updated", changes });
+  if (closure) {
+    const [record] = await tx.insert(schema.taskClosures).values({
+      taskId: id,
+      actorId: actor.user.id,
+      category: targetStatus.category as "done" | "cancelled",
+      result: closure.result,
+      evidence,
+      viaAgent: actor.viaApiKey,
+    }).returning({ id: schema.taskClosures.id });
+    await logChange(tx, actor, {
+      entityType: "task", entityId: id, projectId: before.projectId,
+      action: "closure_recorded", meta: { closureId: record.id, category: targetStatus.category },
+    });
+  }
+  await notifyTaskPeople(tx, actor, id, { assigneeId: patch.assigneeId, reviewerId: patch.reviewerId });
+  return { projectId: before.projectId };
+}
+
+export async function updateTask(actor: Actor, ref: string | number, input: z.infer<typeof updateTaskInput>) {
+  const id = await resolveTaskId(ref);
+  await db.transaction((tx) => applyTaskUpdateInTx(tx, actor, id, input));
   return loadTask(actor, id);
 }
 
@@ -677,18 +709,14 @@ export async function bulkUpdateTasks(actor: Actor, input: z.infer<typeof bulkUp
   const parsed = bulkUpdateTasksInput.parse(input);
   const ids = [...new Set(parsed.taskIds)];
   const rows = await db
-    .select({ task: T, projectStatus: schema.projects.status })
+    .select({ task: T })
     .from(T)
-    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
     .where(and(inArray(T.id, ids), isNull(T.deletedAt)));
   if (rows.length !== ids.length) throw notFound("Task");
 
   const projectIds = [...new Set(rows.map((r) => r.task.projectId))];
   for (const pid of projectIds) {
     await assertCanEditContent(actor, pid);
-  }
-  if (rows.some((r) => r.projectStatus === "archived")) {
-    throw new ApiError("conflict", "Archived projects are read-only");
   }
 
   if (parsed.statusId !== undefined) {

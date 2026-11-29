@@ -120,7 +120,7 @@ export async function createProjectWorkLog(actor: Actor, projectId: number, inpu
 async function loadEditable(actor: Actor, id: number) {
   const [row] = await db.select().from(W).where(eq(W.id, id));
   if (!row) throw notFound("Work log");
-  await assertCanView(actor, row.projectId);
+  await assertCanEditContent(actor, row.projectId);
   if (row.userId !== actor.user.id && !(await canManage(actor, row.projectId))) throw forbidden("You can only change your own time entries");
   return row;
 }

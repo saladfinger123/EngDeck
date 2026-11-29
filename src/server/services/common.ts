@@ -58,6 +58,10 @@ export async function logChange(
   });
 }
 
+export function escapeLike(value: string) {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 export function pageParams(page?: number, pageSize?: number) {
   const size = Math.min(Math.max(pageSize ?? 50, 1), 200);
   const p = Math.max(page ?? 1, 1);

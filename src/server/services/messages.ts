@@ -2,14 +2,18 @@ import "server-only";
 import { and, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { isProjectScopedKey } from "../api-key-scope";
 import type { Actor } from "../auth";
-import { ApiError, notFound } from "../errors";
+import { ApiError, forbidden, notFound } from "../errors";
 import { userSummaryColumns } from "./common";
 
 const M = schema.messages;
 
 /** One entry per person the actor has exchanged messages with, newest first. */
 export async function listConversations(actor: Actor) {
+  if (isProjectScopedKey(actor.apiKeyScope)) {
+    throw forbidden("Project-scoped API keys cannot access direct messages");
+  }
   const me = actor.user.id;
   const rows = await db
     .select()
@@ -51,6 +55,9 @@ export const threadQuery = z.object({
 
 /** Messages with one person (oldest first). Marks their messages to the actor as read. */
 export async function getThread(actor: Actor, userId: number, query: z.infer<typeof threadQuery> = { limit: 100 }) {
+  if (isProjectScopedKey(actor.apiKeyScope)) {
+    throw forbidden("Project-scoped API keys cannot access direct messages");
+  }
   const me = actor.user.id;
   const [other] = await db.select(userSummaryColumns).from(schema.users).where(eq(schema.users.id, userId));
   if (!other) throw notFound("User");
@@ -62,10 +69,12 @@ export async function getThread(actor: Actor, userId: number, query: z.infer<typ
     .where(and(...where))
     .orderBy(desc(M.id))
     .limit(query.limit);
-  await db
-    .update(M)
-    .set({ readAt: new Date() })
-    .where(and(eq(M.fromUserId, userId), eq(M.toUserId, me), isNull(M.readAt)));
+  if (actor.apiKeyScope?.mode !== "read_only") {
+    await db
+      .update(M)
+      .set({ readAt: new Date() })
+      .where(and(eq(M.fromUserId, userId), eq(M.toUserId, me), isNull(M.readAt)));
+  }
   return {
     user: other,
     messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, createdAt: r.createdAt, fromMe: r.fromUserId === me, readAt: r.readAt })),
@@ -80,6 +89,9 @@ export const sendMessageInput = z.object({
 });
 
 export async function sendMessage(actor: Actor, input: z.infer<typeof sendMessageInput>) {
+  if (isProjectScopedKey(actor.apiKeyScope)) {
+    throw forbidden("Project-scoped API keys cannot access direct messages");
+  }
   if (input.toUserId === actor.user.id) throw new ApiError("bad_request", "You cannot message yourself");
   const [to] = await db
     .select({ id: schema.users.id, isActive: schema.users.isActive })

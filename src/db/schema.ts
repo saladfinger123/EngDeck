@@ -1,7 +1,9 @@
 import { relations, sql } from "drizzle-orm";
 import type { DocAiPolicy, DocStatus, DocType } from "@/lib/doc-engineering";
 import {
+  type AnyPgColumn,
   boolean,
+  check,
   date,
   index,
   integer,
@@ -128,14 +130,18 @@ export const apiKeys = pgTable(
     name: varchar("name", { length: 120 }).notNull(),
     prefix: varchar("prefix", { length: 16 }).notNull(),
     keyHash: varchar("key_hash", { length: 64 }).notNull(),
-    accessMode: varchar("access_mode", { length: 20 }).notNull().default("full"),
+    accessMode: varchar("access_mode", { length: 20 }).notNull().default("standard"),
     allowedProjectIds: integer("allowed_project_ids").array(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("api_keys_hash_uq").on(t.keyHash), index("api_keys_user_idx").on(t.userId)],
+  (t) => [
+    uniqueIndex("api_keys_hash_uq").on(t.keyHash),
+    index("api_keys_user_idx").on(t.userId),
+    check("api_keys_access_mode_check", sql`${t.accessMode} IN ('read_only', 'standard', 'full')`),
+  ],
 );
 
 // ── Projects ────────────────────────────────────────────────────────────────
@@ -407,7 +413,11 @@ export const workLogs = pgTable(
     note: text("note"),
     ...timestamps,
   },
-  (t) => [index("work_logs_task_idx").on(t.taskId), index("work_logs_user_date_idx").on(t.userId, t.workDate)],
+  (t) => [
+    index("work_logs_task_idx").on(t.taskId),
+    index("work_logs_user_date_idx").on(t.userId, t.workDate),
+    index("work_logs_project_date_idx").on(t.projectId, t.workDate),
+  ],
 );
 
 /** 交接单 — multi-round handoff of a task between people. */
@@ -426,7 +436,7 @@ export const handoffs = pgTable(
     respondedAt: timestamp("responded_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("handoffs_task_idx").on(t.taskId)],
+  (t) => [index("handoffs_task_idx").on(t.taskId), index("handoffs_to_user_idx").on(t.toUserId)],
 );
 
 export const attachments = pgTable(
@@ -538,7 +548,9 @@ export const docs = pgTable(
     discipline: varchar("discipline", { length: 32 }),
     revision: varchar("revision", { length: 24 }),
     docStatus: varchar("doc_status", { length: 24 }).$type<DocStatus>().notNull().default("effective"),
-    supersededByDocId: integer("superseded_by_doc_id"),
+    supersededByDocId: integer("superseded_by_doc_id").references((): AnyPgColumn => docs.id, {
+      onDelete: "set null",
+    }),
     sourceParty: varchar("source_party", { length: 120 }),
     effectiveDate: date("effective_date"),
     pinnedForAi: boolean("pinned_for_ai").notNull().default(false),
@@ -579,7 +591,7 @@ export const docRevisions = pgTable(
     viaAgent: boolean("via_agent").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("doc_revisions_doc_version_idx").on(t.docId, t.versionNo)],
+  (t) => [uniqueIndex("doc_revisions_doc_version_idx").on(t.docId, t.versionNo)],
 );
 
 export const docFavorites = pgTable(

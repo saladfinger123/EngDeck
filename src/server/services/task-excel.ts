@@ -5,12 +5,14 @@ import { db, schema } from "@/db";
 import type { Actor } from "../auth";
 import { ApiError, notFound } from "../errors";
 import { escapeExcelCell, MAX_TASK_DEPTH, validateImportDate } from "../task-excel-utils";
+import { enqueueWebhookEvent } from "../webhooks/dispatch";
 import { isoDate } from "./common";
 import { getTaskMeta } from "./meta";
+import { notify } from "./notifications";
 import { assertCanEditContent } from "./projects";
 import { listTasks, type ListTasksQuery } from "./tasks";
 
-const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 const MAX_IMPORT_ROWS = 1000;
 const EXPORT_LIMIT = 5000;
 
@@ -319,7 +321,6 @@ export async function importTasksWorkbook(
   const [project] = await db.select().from(schema.projects).where(projectWhere);
   if (!project) throw notFound("Project");
   await assertCanEditContent(actor, project.id);
-  if (project.status === "archived") throw new ApiError("conflict", "Archived projects are read-only");
 
   const rawRows = await readTaskRows(buffer);
 
@@ -328,12 +329,12 @@ export async function importTasksWorkbook(
       .select()
       .from(schema.taskStatuses)
       .where(or(isNull(schema.taskStatuses.projectId), eq(schema.taskStatuses.projectId, project.id)))
-      .orderBy(desc(schema.taskStatuses.projectId), asc(schema.taskStatuses.sortOrder)),
+      .orderBy(sql`${schema.taskStatuses.projectId} is null asc`, asc(schema.taskStatuses.sortOrder)),
     db
       .select()
       .from(schema.taskTypes)
       .where(or(isNull(schema.taskTypes.projectId), eq(schema.taskTypes.projectId, project.id)))
-      .orderBy(desc(schema.taskTypes.projectId), asc(schema.taskTypes.sortOrder)),
+      .orderBy(sql`${schema.taskTypes.projectId} is null asc`, asc(schema.taskTypes.sortOrder)),
     db.select().from(schema.taskPriorities).orderBy(desc(schema.taskPriorities.level)),
     db
       .select({ id: schema.users.id, username: schema.users.username, displayName: schema.users.displayName })
@@ -512,7 +513,13 @@ export async function importTasksWorkbook(
             estimateHours: r.estimateHours,
           })),
         )
-        .returning({ id: schema.tasks.id });
+        .returning({
+          id: schema.tasks.id,
+          number: schema.tasks.number,
+          title: schema.tasks.title,
+          assigneeId: schema.tasks.assigneeId,
+          reviewerId: schema.tasks.reviewerId,
+        });
 
       if (inserted.length) {
         await tx.insert(schema.changeLogs).values(
@@ -527,6 +534,63 @@ export async function importTasksWorkbook(
             viaAgent: actor.viaApiKey,
           })),
         );
+        await enqueueWebhookEvent(tx, {
+          entityType: "task",
+          entityId: inserted[0].id,
+          projectId: project.id,
+          action: "imported",
+          changes: [],
+          meta: {
+            count: inserted.length,
+            projectKey: project.key,
+            taskIds: inserted.map((t) => t.id),
+          },
+          actor: { id: actor.user.id, username: actor.user.username, displayName: actor.user.displayName },
+          viaAgent: actor.viaApiKey,
+        });
+
+        const assignedByUser = new Map<number, typeof inserted>();
+        const reviewByUser = new Map<number, typeof inserted>();
+        for (const t of inserted) {
+          if (t.assigneeId && t.assigneeId !== actor.user.id) {
+            const list = assignedByUser.get(t.assigneeId) ?? [];
+            list.push(t);
+            assignedByUser.set(t.assigneeId, list);
+          }
+          if (t.reviewerId && t.reviewerId !== actor.user.id) {
+            const list = reviewByUser.get(t.reviewerId) ?? [];
+            list.push(t);
+            reviewByUser.set(t.reviewerId, list);
+          }
+        }
+        for (const [uid, list] of assignedByUser) {
+          const first = list[0];
+          await notify(tx, actor, {
+            userIds: [uid],
+            type: "task_assigned",
+            entityType: "task",
+            entityId: first.id,
+            data: {
+              taskKey: `${project.key}-${first.number}`,
+              title: list.length === 1 ? first.title : `${first.title} (+${list.length - 1})`,
+              importCount: list.length,
+            },
+          });
+        }
+        for (const [uid, list] of reviewByUser) {
+          const first = list[0];
+          await notify(tx, actor, {
+            userIds: [uid],
+            type: "task_review",
+            entityType: "task",
+            entityId: first.id,
+            data: {
+              taskKey: `${project.key}-${first.number}`,
+              title: list.length === 1 ? first.title : `${first.title} (+${list.length - 1})`,
+              importCount: list.length,
+            },
+          });
+        }
       }
       created = inserted.length;
     });

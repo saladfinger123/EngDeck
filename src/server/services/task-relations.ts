@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { Actor } from "../auth";
-import { ApiError, conflict } from "../errors";
+import { ApiError, conflict, notFound } from "../errors";
 import { isoDate, logChange } from "./common";
 import { visibleProjectIds } from "./projects";
 import { baseQuery, subtaskStatsMap, taskIdFor, toDTO, type SubtaskStats } from "./tasks";
@@ -59,9 +59,16 @@ async function reaches(from: number, to: number) {
   return rows.length > 0;
 }
 
+async function assertProjectNotArchived(projectId: number) {
+  const [p] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId));
+  if (!p) throw notFound("Project");
+  if (p.status === "archived") throw conflict("Archived projects are read-only");
+}
+
 export async function addDependency(actor: Actor, taskRef: string | number, input: z.infer<typeof dependencyInput>) {
   const me = await taskIdFor(actor, taskRef, { edit: true });
   const other = await taskIdFor(actor, input.task);
+  if (other.projectId !== me.projectId) await assertProjectNotArchived(other.projectId);
   if (me.id === other.id) throw new ApiError("bad_request", "A task cannot depend on itself");
   const [existing] = await db
     .select()
@@ -93,6 +100,7 @@ export async function addDependency(actor: Actor, taskRef: string | number, inpu
 export async function removeDependency(actor: Actor, taskRef: string | number, otherRef: string | number) {
   const me = await taskIdFor(actor, taskRef, { edit: true });
   const other = await taskIdFor(actor, otherRef);
+  if (other.projectId !== me.projectId) await assertProjectNotArchived(other.projectId);
   const removed = await db
     .delete(D)
     .where(or(and(eq(D.taskId, me.id), eq(D.dependsOnId, other.id)), and(eq(D.taskId, other.id), eq(D.dependsOnId, me.id))))

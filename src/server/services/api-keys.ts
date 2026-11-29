@@ -63,7 +63,7 @@ export const createApiKeyInput = z.object({
   expiresInDays: z.number().int().min(1).max(3650).nullish(),
   /** Admins may bind the key to another (e.g. service) user. */
   userId: z.number().int().positive().optional(),
-  accessMode: z.enum(API_KEY_ACCESS_MODES).default("full"),
+  accessMode: z.enum(API_KEY_ACCESS_MODES).default("standard"),
   allowedProjectIds: z.array(z.number().int().positive()).nullish(),
 });
 

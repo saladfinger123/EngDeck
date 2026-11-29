@@ -7,7 +7,7 @@ export type ApiKeyScope = {
 };
 
 export function normalizeAccessMode(value: unknown): ApiKeyAccessMode {
-  return value === "read_only" || value === "standard" || value === "full" ? value : "full";
+  return value === "read_only" || value === "standard" || value === "full" ? value : "read_only";
 }
 
 /**
@@ -19,6 +19,10 @@ export function intersectAllowedProjects(userProjectIds: number[] | null, scope?
   const allowed = new Set(scope.allowedProjectIds);
   if (userProjectIds === null) return Array.from(allowed);
   return userProjectIds.filter((id) => allowed.has(id));
+}
+
+export function isProjectScopedKey(scope?: ApiKeyScope): boolean {
+  return Boolean(scope?.allowedProjectIds?.length);
 }
 
 export function isProjectAllowedByScope(projectId: number, scope?: ApiKeyScope): boolean {
@@ -39,13 +43,18 @@ export function isMcpToolAllowed(
 }
 
 const STANDARD_BLOCKED_REST_PREFIX = /^\/api\/v1\/(users|departments|disciplines|config|webhooks)(\/|$)/;
+const PROJECT_SCOPED_BLOCKED_REST_PREFIX = /^\/api\/v1\/messages(\/|$)/;
 
 /**
  * Checks whether a REST request is permitted by the given API key scope.
  * Returns a human-readable error reason if denied, or `null` if allowed.
  */
 export function checkRestApiKeyAccess(method: string, pathname: string, scope?: ApiKeyScope): string | null {
-  if (!scope || scope.mode === "full") return null;
+  if (!scope) return null;
+  if (isProjectScopedKey(scope) && PROJECT_SCOPED_BLOCKED_REST_PREFIX.test(pathname)) {
+    return "Project-scoped API keys cannot access direct messages";
+  }
+  if (scope.mode === "full") return null;
   const upperMethod = method.toUpperCase();
   if (scope.mode === "read_only") {
     if (upperMethod !== "GET" && upperMethod !== "HEAD") {

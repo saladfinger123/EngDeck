@@ -61,7 +61,7 @@
 - `whoami` `[readOnly]`：查看当前密钥绑定用户与权限上下文
 - `get_dashboard` `[readOnly]`：拉取工作台统计与待办队列摘要
 - `list_projects` `[readOnly]` `(status, query)` / `get_project` `[readOnly]` `(project)` / `get_project_activity` `[readOnly]` `(project, limit)`：查询可见项目详情（含 `color` 与 `icon`）、成员角色与项目动态
-- `create_project` `(key, name, description, color, icon, startDate, endDate, members)` / `update_project` `(project, name, description, color, icon, startDate, endDate, owner)` / `archive_project` `(project, archived)` / `add_project_member` `(project, user, role)` / `remove_project_member` `[destructive]` `(project, user)`：项目创建、外观与成员管理（`icon` 支持 20 个预设 Lucide 图标 key 如 `briefcase`、`file-diff`、`wind`、`flame`、`factory`、`wrench`、`zap`、`gauge`、`hard-hat`、`package`、`truck`、`building-2`、`compass`、`layers`、`shield-check`、`cpu`、`globe`、`folder-kanban`、`milestone`、`clipboard-check`，传 `null` 回退 2 字符 Key 徽标）
+- `create_project` `(key, name, description, color, icon, startDate, endDate, members)` / `update_project` `(project, name, description, color, icon, startDate, endDate, owner)` / `archive_project` `[destructive]` `(project, archived)` / `add_project_member` `[destructive]` `(project, user, role)` / `remove_project_member` `[destructive]` `(project, user)`：项目创建、外观与成员管理（`icon` 支持 20 个预设 Lucide 图标 key 如 `briefcase`、`file-diff`、`wind`、`flame`、`factory`、`wrench`、`zap`、`gauge`、`hard-hat`、`package`、`truck`、`building-2`、`compass`、`layers`、`shield-check`、`cpu`、`globe`、`folder-kanban`、`milestone`、`clipboard-check`，传 `null` 回退 2 字符 Key 徽标）
 
 ### 任务、主/子任务、跟进与结项（11 个）
 - `list_task_options` `[readOnly]`：获取全系统 `statuses`（含 `category`）、`types`、`priorities` 的精确 `key`

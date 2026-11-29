@@ -1656,7 +1656,8 @@
         "commented": "Comment added",
         "attachment_added": "Attachment added",
         "attachment_removed": "Attachment removed",
-        "daily_digest": "Daily digest"
+        "daily_digest": "Daily digest",
+        "imported": "Tasks imported"
       },
       "project": {
         "created": "Project created",
@@ -1701,6 +1702,11 @@
     "verify": {
       "title": "Verifying signatures",
       "body": "Each request carries X-EngDeck-Event, X-EngDeck-Delivery, X-EngDeck-Timestamp and X-EngDeck-Signature. The signature is an HMAC-SHA256 of “timestamp.body” using the signing secret:"
+    },
+    "secretCreated": {
+      "title": "Copy your signing secret",
+      "warning": "This is the only time the signing secret is shown. Store it somewhere safe — if you lose it, rotate the secret to generate a new one.",
+      "done": "I've saved it"
     }
   },
   "userImport": {

@@ -7,7 +7,7 @@ import { intersectAllowedProjects, isProjectAllowedByScope } from "../api-key-sc
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
 import { isProjectIconKey } from "@/lib/project-appearance";
-import { logChange, userSummaryColumns, type DbOrTx, type UserSummary } from "./common";
+import { escapeLike, logChange, userSummaryColumns, type DbOrTx, type UserSummary } from "./common";
 
 type MemberRole = (typeof schema.projectMemberRole.enumValues)[number];
 
@@ -40,10 +40,17 @@ export async function assertCanView(actor: Actor, projectId: number) {
 
 export async function assertCanEditContent(actor: Actor, projectId: number) {
   if (!isProjectAllowedByScope(projectId, actor.apiKeyScope)) throw notFound("Project");
-  if (isAdmin(actor)) return;
-  const role = await memberRole(projectId, actor.user.id);
-  if (!role) throw notFound("Project");
-  if (role === "viewer") throw forbidden("Viewers cannot modify this project");
+  if (!isAdmin(actor)) {
+    const role = await memberRole(projectId, actor.user.id);
+    if (!role) throw notFound("Project");
+    if (role === "viewer") throw forbidden("Viewers cannot modify this project");
+  }
+  const [project] = await db
+    .select({ status: schema.projects.status })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, projectId));
+  if (!project) throw notFound("Project");
+  if (project.status === "archived") throw conflict("Archived projects are read-only");
 }
 
 export async function assertCanManage(actor: Actor, projectId: number) {
@@ -94,7 +101,7 @@ export async function listProjects(actor: Actor, query: z.infer<typeof listProje
   if (ids) filters.push(inArray(schema.projects.id, ids));
   if (query.status !== "all") filters.push(eq(schema.projects.status, query.status));
   if (query.q) {
-    const like = `%${query.q}%`;
+    const like = `%${escapeLike(query.q)}%`;
     filters.push(or(ilike(schema.projects.name, like), ilike(schema.projects.key, like)));
   }
   const order =
@@ -281,9 +288,23 @@ export const updateProjectInput = createProjectInput.omit({ key: true, memberIds
 
 export async function updateProject(actor: Actor, id: number, input: z.infer<typeof updateProjectInput>) {
   await assertCanManage(actor, id);
-  const [before] = await db.select().from(schema.projects).where(eq(schema.projects.id, id));
-  if (!before) throw notFound("Project");
   await db.transaction(async (tx) => {
+    const [before] = await tx.select().from(schema.projects).where(eq(schema.projects.id, id)).for("update");
+    if (!before) throw notFound("Project");
+    if (before.status === "archived") throw conflict("Archived projects are read-only");
+    if (input.ownerId !== undefined && input.ownerId !== before.ownerId) {
+      if (!isAdmin(actor) && before.ownerId !== actor.user.id) {
+        throw forbidden("Only the project owner or an administrator can transfer project ownership");
+      }
+      const [nextOwner] = await tx
+        .select({ id: schema.users.id, isActive: schema.users.isActive })
+        .from(schema.users)
+        .where(eq(schema.users.id, input.ownerId));
+      if (!nextOwner) throw notFound("User");
+      if (!nextOwner.isActive) {
+        throw new ApiError("bad_request", "Cannot transfer ownership to a deactivated user");
+      }
+    }
     await tx.update(schema.projects).set(input).where(eq(schema.projects.id, id));
     if (input.ownerId && input.ownerId !== before.ownerId) {
       await tx
@@ -324,6 +345,9 @@ export async function deleteProject(actor: Actor, id: number) {
   await assertCanManage(actor, id);
   const [p] = await db.select().from(schema.projects).where(eq(schema.projects.id, id));
   if (!p) throw notFound("Project");
+  if (!isAdmin(actor) && p.ownerId !== actor.user.id) {
+    throw forbidden("Only the project owner or an administrator can delete this project");
+  }
   if (p.status !== "archived") throw new ApiError("conflict", "Archive the project before deleting it");
   await db.delete(schema.projects).where(eq(schema.projects.id, id));
 }
@@ -350,6 +374,16 @@ export const memberInput = z.object({
 
 export async function addMember(actor: Actor, projectId: number, input: z.infer<typeof memberInput>) {
   await assertCanManage(actor, projectId);
+  const [project] = await db
+    .select({ ownerId: schema.projects.ownerId, status: schema.projects.status })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, projectId));
+  if (!project) throw notFound("Project");
+  if (project.status === "archived") throw conflict("Archived projects are read-only");
+  const existingRole = await memberRole(projectId, input.userId);
+  if (existingRole === "owner" || project.ownerId === input.userId) {
+    throw new ApiError("bad_request", "Cannot change the project owner's role; transfer ownership instead");
+  }
   await db
     .insert(schema.projectMembers)
     .values({ projectId, ...input })
@@ -366,8 +400,16 @@ export async function addMember(actor: Actor, projectId: number, input: z.infer<
 
 export async function removeMember(actor: Actor, projectId: number, userId: number) {
   await assertCanManage(actor, projectId);
+  const [project] = await db
+    .select({ ownerId: schema.projects.ownerId, status: schema.projects.status })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, projectId));
+  if (!project) throw notFound("Project");
+  if (project.status === "archived") throw conflict("Archived projects are read-only");
   const role = await memberRole(projectId, userId);
-  if (role === "owner") throw new ApiError("bad_request", "Transfer ownership before removing the owner");
+  if (role === "owner" || project.ownerId === userId) {
+    throw new ApiError("bad_request", "Transfer ownership before removing the owner");
+  }
   await db
     .delete(schema.projectMembers)
     .where(and(eq(schema.projectMembers.projectId, projectId), eq(schema.projectMembers.userId, userId)));

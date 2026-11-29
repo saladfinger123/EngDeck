@@ -6,7 +6,11 @@ import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { User } from "@/db/schema";
 import { normalizeAccessMode, type ApiKeyScope } from "./api-key-scope";
+import { isCookieSecure } from "./csrf";
 import { ApiError } from "./errors";
+import { extractClientIp } from "./login-rate-limit";
+
+export { isCookieSecure };
 
 export const SESSION_COOKIE = "pj_session";
 const SESSION_TTL_DAYS = 30;
@@ -32,13 +36,13 @@ export async function createSession(userId: number) {
     userId,
     expiresAt,
     userAgent: h.get("user-agent")?.slice(0, 500),
-    ip: (h.get("x-forwarded-for")?.split(",")[0] ?? "").trim().slice(0, 64) || null,
+    ip: (() => { const v = extractClientIp(h); return v === "unknown" ? null : v.slice(0, 64); })(),
   });
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: isCookieSecure(),
     path: "/",
     expires: expiresAt,
   });

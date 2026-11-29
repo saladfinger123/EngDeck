@@ -109,6 +109,7 @@ export const projectTools = [
     title: "Archive or restore project",
     description: "Archives a project (read-only, hidden from default lists) or restores it with archived=false.",
     input: { project: ref, archived: z.boolean().default(true) },
+    destructive: true,
     run: async (actor, a) => summary(await setArchived(actor, await projectId(actor, a.project), a.archived)),
   }),
 
@@ -117,6 +118,7 @@ export const projectTools = [
     title: "Add project member",
     description: "Adds a user to a project or changes their role (admin, member, viewer). Returns the member list.",
     input: { project: ref, user: ref.describe("Username or id"), role: z.enum(["admin", "member", "viewer"]).default("member") },
+    destructive: true,
     run: async (actor, a) => {
       const id = await projectId(actor, a.project);
       await addMember(actor, id, memberInput.parse({ userId: await userId(actor, a.user), role: a.role }));

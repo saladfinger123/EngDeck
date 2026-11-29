@@ -7,7 +7,7 @@ import { hashPassword, verifyPassword } from "@/lib/password";
 import type { UserDeleteImpact } from "@/lib/user-delete";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
-import { logChange } from "./common";
+import { escapeLike, logChange } from "./common";
 
 function invalidateUsersPicker() {
   try {
@@ -51,7 +51,7 @@ export async function listUsers(actor: Actor, query: z.infer<typeof listUsersQue
   if (status === "inactive") filters.push(eq(schema.users.isActive, false));
   if (query.departmentId) filters.push(eq(schema.users.departmentId, query.departmentId));
   if (query.q) {
-    const like = `%${query.q}%`;
+    const like = `%${escapeLike(query.q)}%`;
     filters.push(
       or(ilike(schema.users.username, like), ilike(schema.users.displayName, like), ilike(schema.users.email, like)),
     );
@@ -229,9 +229,16 @@ export async function resetPassword(actor: Actor, id: number, newPassword: strin
   if (!isAdmin(actor)) throw forbidden();
   password.parse(newPassword);
   await getUser(id);
-  await db.update(schema.users).set({ passwordHash: await hashPassword(newPassword) }).where(eq(schema.users.id, id));
-  await db.delete(schema.sessions).where(eq(schema.sessions.userId, id));
-  await logChange(db, actor, { entityType: "user", entityId: id, action: "password_reset" });
+  const passwordHash = await hashPassword(newPassword);
+  await db.transaction(async (tx) => {
+    await tx.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, id));
+    await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
+    await tx
+      .update(schema.apiKeys)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(schema.apiKeys.userId, id), isNull(schema.apiKeys.revokedAt)));
+    await logChange(tx, actor, { entityType: "user", entityId: id, action: "password_reset" });
+  });
 }
 
 export const updateMeInput = z.object({

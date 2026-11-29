@@ -21,13 +21,15 @@ import {
   extractInternalDocIds,
   recommendedFolderTitleForDocType,
 } from "@/lib/doc-engineering";
-import { isProjectAllowedByScope } from "../api-key-scope";
+import { isProjectAllowedByScope, isProjectScopedKey } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden, notFound } from "../errors";
-import { logChange } from "./common";
+import { escapeLike, logChange } from "./common";
+import { orgDeleteOrMoveAllowed, projectScopedBlocksNonProject } from "./doc-acl";
+import { shouldSnapshotDoc } from "./doc-snapshot";
 import { assertValidDisciplineCode } from "./disciplines";
 import { notify } from "./notifications";
-import { getProject, memberRole, visibleProjectIds } from "./projects";
+import { assertCanEditContent, getProject, memberRole, visibleProjectIds } from "./projects";
 import { coerceTiptapContent, excerpt, htmlText, markdownToTiptap, tiptapText, tiptapToMarkdown } from "./rich-text";
 
 const D = schema.docs;
@@ -86,6 +88,7 @@ async function visibleWhere(actor: Actor): Promise<SQL> {
 }
 
 async function canEditScope(actor: Actor, scope: DocScope, departmentId: number | null, projectId: number | null) {
+  if (projectScopedBlocksNonProject(actor.apiKeyScope, scope)) return false;
   if (scope === "project") {
     if (projectId == null || !isProjectAllowedByScope(projectId, actor.apiKeyScope)) return false;
     const [p] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId));
@@ -109,8 +112,20 @@ async function canEditScope(actor: Actor, scope: DocScope, departmentId: number 
 }
 
 async function canEditDoc(actor: Actor, doc: DocRow) {
+  if (projectScopedBlocksNonProject(actor.apiKeyScope, doc.scope)) return false;
   if (doc.authorId === actor.user.id && doc.scope !== "project") return true;
   return canEditScope(actor, doc.scope, doc.departmentId, doc.projectId);
+}
+
+async function canDeleteOrMoveDoc(
+  actor: Actor,
+  doc: Pick<DocRow, "scope" | "departmentId" | "projectId" | "authorId">,
+): Promise<boolean> {
+  if (projectScopedBlocksNonProject(actor.apiKeyScope, doc.scope)) return false;
+  if (doc.scope === "org") {
+    return orgDeleteOrMoveAllowed(isAdmin(actor), doc.authorId, actor.user.id);
+  }
+  return canEditDoc(actor, doc as DocRow);
 }
 
 async function loadVisible(actor: Actor, id: number) {
@@ -222,8 +237,9 @@ export async function docSpaces(actor: Actor) {
           .where(eq(schema.projectMembers.userId, actor.user.id)),
   ]);
   const roleByProject = new Map(memberships.map((m) => [m.projectId, m.role]));
+  const projectScoped = isProjectScopedKey(actor.apiKeyScope);
   return {
-    departments: departments.map((d) => ({ ...d, canCreate: admin || !!d.code || actor.user.departmentId === d.id })),
+    departments: departments.map((d) => ({ ...d, canCreate: !projectScoped && (admin || !!d.code || actor.user.departmentId === d.id) })),
     projects: projects.map((p) => {
       const role = roleByProject.get(p.id);
       return { ...p, canCreate: p.status === "active" && (admin || (!!role && role !== "viewer")) };
@@ -278,7 +294,7 @@ export const listDocsQuery = z.object({
 export async function listDocs(actor: Actor, query: z.infer<typeof listDocsQuery>) {
   const where: SQL[] = [await visibleWhere(actor)];
   if (query.q) {
-    const like = `%${query.q}%`;
+    const like = `%${escapeLike(query.q)}%`;
     where.push(or(ilike(D.title, like), ilike(D.contentText, like), ilike(D.docNo, like), ilike(D.sourceParty, like))!);
   }
   if (query.projectId) where.push(eq(D.projectId, query.projectId));
@@ -365,7 +381,7 @@ async function loadDoc(actor: Actor, id: number) {
     .leftJoin(supersededTarget, eq(supersededTarget.id, D.supersededByDocId))
     .where(eq(D.id, id));
   const me = actor.user.id;
-  const [children, backlinks, [fav], [follow], [followers], [revCount], path, canEdit] = await Promise.all([
+  const [children, backlinks, [fav], [follow], [followers], [revCount], path, canEdit, canDelete] = await Promise.all([
     db
       .select({
         id: D.id,
@@ -402,6 +418,7 @@ async function loadDoc(actor: Actor, id: number) {
     db.select({ n: sql<number>`count(*)` }).from(DR).where(eq(DR.docId, id)),
     ancestors(r.doc),
     canEditDoc(actor, r.doc),
+    canDeleteOrMoveDoc(actor, r.doc),
   ]);
   const supersededBy =
     r.supersededBy?.id && !r.supersededBy.deletedAt
@@ -441,6 +458,7 @@ async function loadDoc(actor: Actor, id: number) {
     followerCount: Number(followers?.n ?? 0),
     revisionCount: Number(revCount?.n ?? 0),
     canEdit,
+    canDelete,
   };
 }
 
@@ -477,12 +495,14 @@ export async function createDoc(actor: Actor, input: z.infer<typeof createDocInp
   if (input.parentId) {
     const parent = await loadVisible(actor, input.parentId);
     ({ scope, departmentId, projectId } = parent);
+    if (scope === "project" && projectId != null) await assertCanEditContent(actor, projectId);
     if (!(await canEditDoc(actor, parent))) throw forbidden("You cannot add pages here");
   } else {
     if (scope === "department" && !departmentId) throw new ApiError("validation_failed", "departmentId is required", [{ path: "departmentId" }]);
     if (scope === "project" && !projectId) throw new ApiError("validation_failed", "projectId is required", [{ path: "projectId" }]);
     if (scope !== "department") departmentId = null;
     if (scope !== "project") projectId = null;
+    if (scope === "project" && projectId != null) await assertCanEditContent(actor, projectId);
     if (!(await canEditScope(actor, scope, departmentId, projectId))) throw forbidden("You cannot create documents in this space");
   }
   if (input.supersededByDocId) {
@@ -596,6 +616,9 @@ function timestampsMatch(actual: Date, expectedIso: string) {
 
 export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof updateDocInput>) {
   const before = await loadVisible(actor, id);
+  if (before.scope === "project" && before.projectId != null) {
+    await assertCanEditContent(actor, before.projectId);
+  }
   if (!(await canEditDoc(actor, before))) throw forbidden("You cannot edit this document");
   assertAiPolicy(actor, before, "update");
   if (input.expectedUpdatedAt && !timestampsMatch(before.updatedAt, input.expectedUpdatedAt)) {
@@ -633,6 +656,9 @@ export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof 
     patch.supersededByDocId = input.supersededByDocId;
   }
   if (input.parentId !== undefined && input.parentId !== before.parentId) {
+    if (!(await canDeleteOrMoveDoc(actor, before))) {
+      throw forbidden("Only the document author or an administrator can move organization documents");
+    }
     if (input.parentId) {
       const parent = await loadVisible(actor, input.parentId);
       if (parent.scope !== before.scope || parent.projectId !== before.projectId || parent.departmentId !== before.departmentId) {
@@ -655,30 +681,28 @@ export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof 
   if (patch.pinnedForAi !== undefined && patch.pinnedForAi !== before.pinnedForAi) changes.push({ field: "pinnedForAi", from: before.pinnedForAi, to: patch.pinnedForAi });
   if (patch.aiPolicy !== undefined && patch.aiPolicy !== before.aiPolicy) changes.push({ field: "aiPolicy", from: before.aiPolicy, to: patch.aiPolicy });
 
-  const shouldSnapshot =
-    (patch.title !== undefined && patch.title !== before.title) ||
-    (patch.content !== undefined && JSON.stringify(patch.content) !== JSON.stringify(before.content)) ||
-    (patch.revision !== undefined && patch.revision !== before.revision);
-
   await db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(D)
+      .where(and(eq(D.id, id), isNull(D.deletedAt)))
+      .for("update");
+    if (!locked) throw notFound("Document");
+    if (input.expectedUpdatedAt && !timestampsMatch(locked.updatedAt, input.expectedUpdatedAt)) {
+      throw new ApiError("conflict", "This document has changed. Reload it and try again.");
+    }
+    const shouldSnapshot = shouldSnapshotDoc(patch, locked);
     const updated = await tx
       .update(D)
       .set(patch)
-      .where(
-        and(
-          eq(D.id, id),
-          input.expectedUpdatedAt
-            ? sql`date_trunc('milliseconds', ${D.updatedAt}) = date_trunc('milliseconds', ${input.expectedUpdatedAt}::timestamptz)`
-            : undefined,
-        ),
-      )
+      .where(eq(D.id, id))
       .returning({ id: D.id });
     if (!updated.length) throw new ApiError("conflict", "This document has changed. Reload it and try again.");
     if (patch.content !== undefined) {
       await syncDocLinks(tx, id, patch.content as Record<string, unknown> | null, (patch.contentText as string | null) ?? null);
     }
     if (shouldSnapshot) {
-      await saveRevisionSnapshot(tx, actor, before, input.changeNote ?? null);
+      await saveRevisionSnapshot(tx, actor, locked, input.changeNote ?? null);
     }
     if (!changes.length) return;
     const [recent] = await tx
@@ -718,24 +742,37 @@ export const appendDocInput = z
   });
 
 export async function appendDoc(actor: Actor, id: number, input: z.infer<typeof appendDocInput>) {
-  const before = await loadVisible(actor, id);
-  if (!(await canEditDoc(actor, before))) throw forbidden("You cannot edit this document");
-  assertAiPolicy(actor, before, "append");
-  if (input.expectedUpdatedAt && !timestampsMatch(before.updatedAt, input.expectedUpdatedAt)) {
-    throw new ApiError("conflict", "This document has changed. Reload it and try again.");
-  }
   const incoming = coerceTiptapContent(input);
   if (!incoming || !incoming.content?.length) {
     throw new ApiError("validation_failed", "Appended content cannot be empty");
   }
-  const merged = appendTiptapNodes(
-    before.content as { type?: string; content?: Record<string, unknown>[] } | null,
-    incoming.content,
-    { heading: input.heading, separator: input.separator },
-  );
-  const mergedText = tiptapText(merged);
 
   await db.transaction(async (tx) => {
+    const [before] = await tx
+      .select()
+      .from(D)
+      .where(and(eq(D.id, id), isNull(D.deletedAt)))
+      .for("update");
+    if (!before) throw notFound("Document");
+    const visIds = await visibleProjectIds(actor);
+    if (before.scope === "project" && (before.projectId == null || (visIds !== null && !visIds.includes(before.projectId)))) {
+      throw notFound("Document");
+    }
+    if (before.scope === "project" && before.projectId != null) {
+      await assertCanEditContent(actor, before.projectId);
+    }
+    if (!(await canEditDoc(actor, before))) throw forbidden("You cannot edit this document");
+    assertAiPolicy(actor, before, "append");
+    if (input.expectedUpdatedAt && !timestampsMatch(before.updatedAt, input.expectedUpdatedAt)) {
+      throw new ApiError("conflict", "This document has changed. Reload it and try again.");
+    }
+    const merged = appendTiptapNodes(
+      before.content as { type?: string; content?: Record<string, unknown>[] } | null,
+      incoming.content,
+      { heading: input.heading, separator: input.separator },
+    );
+    const mergedText = tiptapText(merged);
+
     const updated = await tx
       .update(D)
       .set({
@@ -743,14 +780,7 @@ export async function appendDoc(actor: Actor, id: number, input: z.infer<typeof 
         contentText: mergedText,
         updatedById: actor.user.id,
       })
-      .where(
-        and(
-          eq(D.id, id),
-          input.expectedUpdatedAt
-            ? sql`date_trunc('milliseconds', ${D.updatedAt}) = date_trunc('milliseconds', ${input.expectedUpdatedAt}::timestamptz)`
-            : undefined,
-        ),
-      )
+      .where(eq(D.id, id))
       .returning({ id: D.id });
     if (!updated.length) throw new ApiError("conflict", "This document has changed. Reload it and try again.");
     await syncDocLinks(tx, id, merged, mergedText);
@@ -837,13 +867,22 @@ export async function getDocRevision(actor: Actor, docId: number, revisionId: nu
 
 export async function restoreDocRevision(actor: Actor, docId: number, revisionId: number) {
   const before = await loadVisible(actor, docId);
+  if (before.scope === "project" && before.projectId != null) {
+    await assertCanEditContent(actor, before.projectId);
+  }
   if (!(await canEditDoc(actor, before))) throw forbidden("You cannot edit this document");
   assertAiPolicy(actor, before, "restore");
   const [target] = await db.select().from(DR).where(and(eq(DR.id, revisionId), eq(DR.docId, docId)));
   if (!target) throw notFound("Document revision");
 
   await db.transaction(async (tx) => {
-    await saveRevisionSnapshot(tx, actor, before, `Auto-backup before restoring v${target.versionNo}`);
+    const [locked] = await tx
+      .select()
+      .from(D)
+      .where(and(eq(D.id, docId), isNull(D.deletedAt)))
+      .for("update");
+    if (!locked) throw notFound("Document");
+    await saveRevisionSnapshot(tx, actor, locked, `Auto-backup before restoring v${target.versionNo}`);
     await tx
       .update(D)
       .set({
@@ -868,7 +907,7 @@ export async function restoreDocRevision(actor: Actor, docId: number, revisionId
 
 export async function initProjectDocSkeleton(actor: Actor, projectRef: string | number) {
   const project = await getProject(actor, projectRef);
-  if (project.status !== "active") throw forbidden("Cannot initialize docs in an archived project");
+  await assertCanEditContent(actor, project.id);
   if (!(await canEditScope(actor, "project", null, project.id))) {
     throw forbidden("You cannot create documents in this project");
   }
@@ -1204,7 +1243,7 @@ export async function distillTaskToDoc(actor: Actor, taskRef: string | number, i
     import("./task-docs"),
   ]);
   const task = await getTask(actor, taskRef);
-  if (task.project.status !== "active") throw forbidden("Cannot distill tasks in an archived project");
+  await assertCanEditContent(actor, task.project.id);
   if (!(await canEditScope(actor, "project", null, task.project.id))) {
     throw forbidden("You cannot write docs in this project");
   }
@@ -1295,30 +1334,60 @@ export async function distillTaskToDoc(actor: Actor, taskRef: string | number, i
 }
 
 export async function deleteDoc(actor: Actor, id: number) {
-  const doc = await loadVisible(actor, id);
-  if (!(await canEditDoc(actor, doc))) throw forbidden("You cannot delete this document");
-  assertAiPolicy(actor, doc, "delete");
-  const ids = [id];
-  for (let frontier = [id]; frontier.length; ) {
-    const kids = await db
-      .select({ id: D.id, aiPolicy: D.aiPolicy })
+  return db.transaction(async (tx) => {
+    const subtreeRows = await tx.execute<{ id: number }>(sql`
+      with recursive subtree(id, depth, visited) as (
+        select d.id, 1, array[d.id]
+        from ${D} d
+        where d.id = ${id} and d.deleted_at is null
+        union all
+        select c.id, s.depth + 1, s.visited || c.id
+        from ${D} c
+        join subtree s on c.parent_id = s.id
+        where c.deleted_at is null
+          and s.depth < 50
+          and not (c.id = any(s.visited))
+      )
+      select id from subtree
+    `);
+    const candidateIds = subtreeRows.map((r) => Number(r.id)).filter((v) => Number.isInteger(v) && v > 0);
+    if (!candidateIds.length) throw notFound("Document");
+
+    const nodes = await tx
+      .select()
       .from(D)
-      .where(and(inArray(D.parentId, frontier), isNull(D.deletedAt)));
-    for (const k of kids) {
-      assertAiPolicy(actor, k, "delete");
+      .where(and(inArray(D.id, candidateIds), isNull(D.deletedAt)))
+      .for("update");
+    const doc = nodes.find((n) => n.id === id);
+    if (!doc) throw notFound("Document");
+
+    const visIds = await visibleProjectIds(actor);
+    if (doc.scope === "project" && (doc.projectId == null || (visIds !== null && !visIds.includes(doc.projectId)))) {
+      throw notFound("Document");
     }
-    frontier = kids.map((k) => k.id);
-    ids.push(...frontier);
-  }
-  await db.transaction(async (tx) => {
+    if (doc.scope === "project" && doc.projectId != null) {
+      await assertCanEditContent(actor, doc.projectId);
+    }
+
+    for (const node of nodes) {
+      assertAiPolicy(actor, node, "delete");
+      if (!(await canDeleteOrMoveDoc(actor, node))) {
+        throw forbidden("You cannot delete this document or one of its child pages");
+      }
+    }
+
+    const ids = nodes.map((n) => n.id);
     await tx.update(D).set({ deletedAt: new Date() }).where(inArray(D.id, ids));
     await logChange(tx, actor, { entityType: "doc", entityId: id, projectId: doc.projectId, action: "deleted", meta: { title: doc.title, count: ids.length } });
+    return { deleted: ids.length };
   });
-  return { deleted: ids.length };
 }
 
 export async function setDocFlag(actor: Actor, id: number, flag: "favorite" | "follow", on: boolean) {
-  await loadVisible(actor, id);
+  const doc = await loadVisible(actor, id);
+  if (projectScopedBlocksNonProject(actor.apiKeyScope, doc.scope)) {
+    throw forbidden("Project-scoped API keys cannot modify organization or department documents");
+  }
   const table = flag === "favorite" ? schema.docFavorites : schema.docFollows;
   if (on) await db.insert(table).values({ userId: actor.user.id, docId: id }).onConflictDoNothing();
   else await db.delete(table).where(and(eq(table.userId, actor.user.id), eq(table.docId, id)));

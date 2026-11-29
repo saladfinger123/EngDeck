@@ -1,8 +1,8 @@
 import { getLocale } from "next-intl/server";
 import { requireActor } from "@/server/auth";
 import { ApiError } from "@/server/errors";
-import { ok, route } from "@/server/http";
-import { buildTaskImportTemplate, importTasksWorkbook } from "@/server/services/task-excel";
+import { ok, readLimitedFormData, route } from "@/server/http";
+import { buildTaskImportTemplate, importTasksWorkbook, MAX_IMPORT_BYTES } from "@/server/services/task-excel";
 
 export const GET = route(async (req) => {
   await requireActor();
@@ -20,12 +20,10 @@ export const GET = route(async (req) => {
 /** multipart/form-data: `file` (.xlsx), `project` (id or key), `dryRun` ("true" to only validate). */
 export const POST = route(async (req) => {
   const actor = await requireActor();
-  const form = await req.formData().catch(() => {
-    throw new ApiError("bad_request", "Expected multipart/form-data");
-  });
+  const form = await readLimitedFormData(req, MAX_IMPORT_BYTES);
   const file = form.get("file");
   if (!(file instanceof File)) throw new ApiError("bad_request", "Missing `file` field");
-  if (file.size > 10 * 1024 * 1024) throw new ApiError("bad_request", "The file is larger than 10 MB", { code: "too_large" });
+  if (file.size > MAX_IMPORT_BYTES) throw new ApiError("payload_too_large", "The file is larger than 10 MB", { code: "too_large" });
   const project = form.get("project");
   if (typeof project !== "string" || !project.trim()) throw new ApiError("bad_request", "Missing `project` field");
   const dryRun = form.get("dryRun") !== "false";

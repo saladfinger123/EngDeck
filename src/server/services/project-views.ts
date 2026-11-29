@@ -4,12 +4,12 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { Actor } from "../auth";
 import { ApiError } from "../errors";
-import { isoDate } from "./common";
+import { escapeLike, isoDate } from "./common";
 import { labelsForTasks, listLabels } from "./labels";
 import { listMilestones } from "./milestones";
 import { assertCanView } from "./projects";
 import { relationStats } from "./task-relations";
-import { baseQuery, closureInput, taskIdFor, toDTO, updateTask } from "./tasks";
+import { applyTaskUpdateInTx, baseQuery, closureInput, loadTask, taskIdFor, toDTO } from "./tasks";
 import { loggedHoursByTask } from "./work-logs";
 
 const T = schema.tasks;
@@ -38,7 +38,7 @@ export async function projectTaskView(actor: Actor, projectId: number, query: Pr
   await assertCanView(actor, projectId);
   const where: SQL[] = [eq(T.projectId, projectId), isNull(T.deletedAt)];
   if (query.q) {
-    const like = `%${query.q}%`;
+    const like = `%${escapeLike(query.q)}%`;
     const n = query.q.match(/^(?:[A-Za-z][A-Za-z0-9]*-)?(\d+)$/);
     where.push(n ? or(eq(T.number, Number(n[1])), ilike(T.title, like))! : ilike(T.title, like));
   }
@@ -96,27 +96,49 @@ export const moveTaskInput = z.object({
   statusId: z.number().int().positive(),
   closure: closureInput.optional(),
   /** Full order of task ids in the destination column after the move. */
-  orderedIds: z.array(z.number().int().positive()).max(1000).default([]),
+  orderedIds: z.array(z.number().int().positive()).max(1000).optional(),
+  /** Place the task before this task id in the destination column (ignored when `orderedIds` is provided). */
+  beforeId: z.number().int().positive().nullable().optional(),
 });
 
-/** Kanban drop: change status (logged like any edit) and persist the column order. */
+/** Kanban drop: change status (logged like any edit) and persist column order in one transaction. */
 export async function moveTask(actor: Actor, taskRef: string | number, input: z.infer<typeof moveTaskInput>) {
-  const { id, projectId } = await taskIdFor(actor, taskRef, { edit: true });
-  const [project] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId));
-  if (project?.status === "archived") throw new ApiError("conflict", "Archived projects are read-only");
-  const task = await updateTask(actor, id, { statusId: input.statusId, closure: input.closure });
-  const ordered = input.orderedIds.includes(id) ? input.orderedIds : [...input.orderedIds, id];
-  if (ordered.length) {
-    const cases = sql.join(
-      ordered.map((tid, i) => sql`when ${tid} then ${i + 1}`),
-      sql` `,
-    );
-    await db
-      .update(T)
-      .set({ sortOrder: sql`case ${T.id} ${cases} else ${T.sortOrder} end`, updatedAt: sql`${T.updatedAt}` })
-      .where(and(eq(T.projectId, projectId), inArray(T.id, ordered)));
-  }
-  return task;
+  const { id } = await taskIdFor(actor, taskRef, { edit: true });
+  await db.transaction(async (tx) => {
+    const { projectId } = await applyTaskUpdateInTx(tx, actor, id, { statusId: input.statusId, closure: input.closure });
+    let ordered: number[];
+    if (input.orderedIds !== undefined) {
+      ordered = input.orderedIds.includes(id) ? input.orderedIds : [...input.orderedIds, id];
+    } else {
+      const colRows = await tx
+        .select({ id: T.id })
+        .from(T)
+        .where(and(eq(T.projectId, projectId), eq(T.statusId, input.statusId), isNull(T.deletedAt)))
+        .orderBy(asc(T.sortOrder), asc(T.number), asc(T.id));
+      const siblings = colRows.map((r) => r.id).filter((tid) => tid !== id);
+      if (input.beforeId != null) {
+        const idx = siblings.indexOf(input.beforeId);
+        if (idx < 0) {
+          throw new ApiError("bad_request", "Target `before` task is not in the destination status column");
+        }
+        siblings.splice(idx, 0, id);
+      } else {
+        siblings.push(id);
+      }
+      ordered = siblings;
+    }
+    if (ordered.length) {
+      const cases = sql.join(
+        ordered.map((tid, i) => sql`when ${tid} then ${i + 1}`),
+        sql` `,
+      );
+      await tx
+        .update(T)
+        .set({ sortOrder: sql`case ${T.id} ${cases} else ${T.sortOrder} end`, updatedAt: sql`${T.updatedAt}` })
+        .where(and(eq(T.projectId, projectId), inArray(T.id, ordered)));
+    }
+  });
+  return loadTask(actor, id);
 }
 
 /** Open / overdue task counts and hours logged in the last 30 days per member. */

@@ -4,6 +4,24 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-11-29
+
+### Added
+- **CI**: GitHub Actions workflow runs i18n, lint, typecheck, unit tests, and production build on pushes and pull requests to `main`.
+- **Targeted security tests**: Permission, API-key scope, archived-project, upload-limit, revision-snapshot, database error-mapping, and MCP bridge coverage in `tests/`.
+
+### Changed
+- **Auth and sessions**: Trusted-proxy client IP handling, a per-username login bucket, cookie-request CSRF checks, secure cookies on HTTPS, and fail-closed API key access modes. Admin password reset revokes API keys; self-service password change does not.
+- **API key scope**: Project-scoped keys cannot use direct messages, non-project document writes, or unfiltered notifications, and read-only keys do not mark threads read.
+- **Documents**: Org pages stay wiki-editable, while delete and move are limited to the author or an admin and checked across descendants. Concurrent appends and updates lock the row, and revision numbers are unique.
+- **Archived projects**: Content edits, including custom field changes on an archived project, are rejected for every role.
+- **Uploads and imports**: Multipart requests are size-checked before they are buffered. Excel import emits one batch webhook and aggregated notifications.
+- **MCP**: Database failures return HTTP 500, Postgres unique and foreign-key errors map to conflict and bad request, `move_task` reorders in one transaction, and the stdio bridge times out and replies only for requests that have an id.
+- **Defense in depth**: Webhook URL checks cover more embedded private addresses, search wildcards are escaped, `/api/v1/meta` requires an actor, webhook secrets are masked after creation or rotation, and a Permissions-Policy header is set.
+
+### Security
+- Seed and compose defaults no longer ship a fixed demo password. New databases require an explicit Postgres password and do not seed demo data unless asked.
+
 ## [0.4.1] - 2026-11-28
 
 ### Changed

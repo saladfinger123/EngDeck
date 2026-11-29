@@ -437,7 +437,7 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
                     <Link2 />
                     {t("copyLink")}
                   </DropdownMenuItem>
-                  {doc.canEdit && (
+                  {doc.canDelete && (
                     <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
@@ -906,6 +906,7 @@ function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (upda
           <Select
             value={form.parentId ? String(form.parentId) : NONE}
             onValueChange={(v) => setForm((f) => ({ ...f, parentId: v === NONE ? null : Number(v) }))}
+            disabled={!doc.canDelete}
           >
             <SelectTrigger className="h-8 w-full text-xs">
               <SelectValue />

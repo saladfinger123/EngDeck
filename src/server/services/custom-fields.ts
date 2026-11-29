@@ -89,8 +89,19 @@ function assertAdmin(actor: Actor) {
   if (!isAdmin(actor)) throw forbidden("Only administrators can manage custom fields");
 }
 
+async function assertCustomFieldProjectWritable(projectId: number | null) {
+  if (projectId == null) return;
+  const [project] = await db
+    .select({ status: schema.projects.status })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, projectId));
+  if (!project) throw notFound("Project");
+  if (project.status === "archived") throw conflict("Archived projects are read-only");
+}
+
 export async function createCustomField(actor: Actor, input: z.infer<typeof customFieldInput>) {
   assertAdmin(actor);
+  await assertCustomFieldProjectWritable(input.projectId ?? null);
   const key = input.key ?? slugKey(input.name);
   const [dupe] = await db
     .select({ id: F.id })
@@ -112,6 +123,7 @@ export async function updateCustomField(actor: Actor, id: number, input: z.infer
   assertAdmin(actor);
   const [before] = await db.select().from(F).where(eq(F.id, id));
   if (!before) throw notFound("Custom field");
+  await assertCustomFieldProjectWritable(before.projectId);
   const isChoice = before.type === "select" || before.type === "multi_select";
   if (isChoice && input.options && input.options.length === 0) throw new ApiError("validation_failed", "Add at least one option");
   await db
@@ -131,6 +143,9 @@ export async function reorderCustomFields(actor: Actor, ids: number[]) {
 
 export async function deleteCustomField(actor: Actor, id: number) {
   assertAdmin(actor);
+  const [before] = await db.select({ projectId: F.projectId }).from(F).where(eq(F.id, id));
+  if (!before) throw notFound("Custom field");
+  await assertCustomFieldProjectWritable(before.projectId);
   const [row] = await db.delete(F).where(eq(F.id, id)).returning({ id: F.id });
   if (!row) throw notFound("Custom field");
   return listAllCustomFields();

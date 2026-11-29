@@ -1,9 +1,11 @@
 import "server-only";
-import { and, count, desc, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { isProjectScopedKey } from "../api-key-scope";
 import type { Actor } from "../auth";
 import { userSummaryColumns, type DbOrTx } from "./common";
+import { visibleProjectIds } from "./projects";
 
 const N = schema.notifications;
 
@@ -111,8 +113,34 @@ export const listNotificationsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 
+function scopedNotificationCondition(allowedIds: number[]) {
+  const taskMatch = and(
+    eq(N.entityType, "task"),
+    inArray(
+      N.entityId,
+      db.select({ id: schema.tasks.id }).from(schema.tasks).where(inArray(schema.tasks.projectId, allowedIds)),
+    ),
+  );
+  const docMatch = and(
+    eq(N.entityType, "doc"),
+    inArray(
+      N.entityId,
+      db
+        .select({ id: schema.docs.id })
+        .from(schema.docs)
+        .where(and(eq(schema.docs.scope, "project"), inArray(schema.docs.projectId, allowedIds))),
+    ),
+  );
+  const projectMatch = and(eq(N.entityType, "project"), inArray(N.entityId, allowedIds));
+  return or(taskMatch, docMatch, projectMatch)!;
+}
+
 export async function listNotifications(actor: Actor, query: z.infer<typeof listNotificationsQuery>) {
+  const projectScoped = isProjectScopedKey(actor.apiKeyScope);
+  const allowedIds = projectScoped ? ((await visibleProjectIds(actor)) ?? []) : null;
+  if (allowedIds && allowedIds.length === 0) return [];
   const where = [eq(N.userId, actor.user.id)];
+  if (allowedIds) where.push(scopedNotificationCondition(allowedIds));
   if (query.unread) where.push(isNull(N.readAt));
   if (query.before) where.push(lt(N.id, query.before));
   const rows = await db
@@ -162,7 +190,11 @@ export type NotificationDTO = Awaited<ReturnType<typeof listNotifications>>[numb
 export const markReadInput = z.object({ ids: z.array(z.number().int().positive()).max(500).optional(), all: z.boolean().optional() });
 
 export async function markNotificationsRead(actor: Actor, input: z.infer<typeof markReadInput>) {
+  const projectScoped = isProjectScopedKey(actor.apiKeyScope);
+  const allowedIds = projectScoped ? ((await visibleProjectIds(actor)) ?? []) : null;
+  if (allowedIds && allowedIds.length === 0) return;
   const where = [eq(N.userId, actor.user.id), isNull(N.readAt)];
+  if (allowedIds) where.push(scopedNotificationCondition(allowedIds));
   if (!input.all) {
     if (!input.ids?.length) return;
     where.push(inArray(N.id, input.ids));
@@ -171,12 +203,23 @@ export async function markNotificationsRead(actor: Actor, input: z.infer<typeof 
 }
 
 export async function unreadCounts(actor: Actor) {
-  const [[n], [m]] = await Promise.all([
-    db.select({ n: count() }).from(N).where(and(eq(N.userId, actor.user.id), isNull(N.readAt))),
-    db
-      .select({ n: count() })
-      .from(schema.messages)
-      .where(and(eq(schema.messages.toUserId, actor.user.id), isNull(schema.messages.readAt))),
+  const projectScoped = isProjectScopedKey(actor.apiKeyScope);
+  const allowedIds = projectScoped ? ((await visibleProjectIds(actor)) ?? []) : null;
+  if (allowedIds && allowedIds.length === 0) {
+    return { notifications: 0, messages: 0, total: 0 };
+  }
+  const notifWhere = [eq(N.userId, actor.user.id), isNull(N.readAt)];
+  if (allowedIds) notifWhere.push(scopedNotificationCondition(allowedIds));
+  const [[n], msgRows] = await Promise.all([
+    db.select({ n: count() }).from(N).where(and(...notifWhere)),
+    projectScoped
+      ? Promise.resolve([{ n: 0 }])
+      : db
+          .select({ n: count() })
+          .from(schema.messages)
+          .where(and(eq(schema.messages.toUserId, actor.user.id), isNull(schema.messages.readAt))),
   ]);
-  return { notifications: Number(n.n), messages: Number(m.n), total: Number(n.n) + Number(m.n) };
+  const notificationsCount = Number(n.n);
+  const messagesCount = projectScoped ? 0 : Number(msgRows[0]?.n ?? 0);
+  return { notifications: notificationsCount, messages: messagesCount, total: notificationsCount + messagesCount };
 }

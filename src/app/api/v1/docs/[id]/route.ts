@@ -1,3 +1,4 @@
+import { isProjectScopedKey } from "@/server/api-key-scope";
 import { requireActor } from "@/server/auth";
 import { intParam, ok, parseBody, route } from "@/server/http";
 import { deleteDoc, getDoc, recordDocVisit, updateDoc, updateDocInput } from "@/server/services/docs";
@@ -8,7 +9,9 @@ type P = { id: string };
 export const GET = route<P>(async (_req, { id }) => {
   const actor = await requireActor();
   const doc = await getDoc(actor, intParam(id));
-  await recordDocVisit(actor, doc.id);
+  if (actor.apiKeyScope?.mode !== "read_only" && !(isProjectScopedKey(actor.apiKeyScope) && doc.scope !== "project")) {
+    await recordDocVisit(actor, doc.id);
+  }
   return ok(doc);
 });
 

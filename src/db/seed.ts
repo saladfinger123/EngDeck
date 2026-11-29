@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { hashPassword } from "@/lib/password";
 import type { Tx } from "./index";
@@ -74,13 +75,19 @@ export async function seedDefaults(tx: Tx): Promise<SeedContext> {
     ],
   });
 
+  const envAdminPassword = process.env.ADMIN_PASSWORD?.trim();
+  const adminPassword = envAdminPassword || randomBytes(12).toString("base64url");
+  if (!envAdminPassword) {
+    console.log(`[seed] Generated one-time admin password for "admin": ${adminPassword}`);
+  }
+
   const [admin] = await tx
     .insert(s.users)
     .values({
       username: "admin",
       displayName: "管理员",
       email: "admin@example.com",
-      passwordHash: await hashPassword("admin123"),
+      passwordHash: await hashPassword(adminPassword),
       role: "super_admin",
       avatarColor: "#6366f1",
       title: "系统管理员",
@@ -123,7 +130,12 @@ export async function seedDemo(tx: Tx, ctx: SeedContext) {
     { name: "后端组", parentId: rd.id, sortOrder: 2 },
   ]);
 
-  const demoHash = await hashPassword("demo123");
+  const envDemoPassword = process.env.DEMO_PASSWORD?.trim();
+  const demoPassword = envDemoPassword || randomBytes(12).toString("base64url");
+  if (!envDemoPassword) {
+    console.log(`[seed] Generated one-time demo password for demo accounts: ${demoPassword}`);
+  }
+  const demoHash = await hashPassword(demoPassword);
   const people = await tx
     .insert(s.users)
     .values([

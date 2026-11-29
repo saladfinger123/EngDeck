@@ -9,11 +9,11 @@ services:
     ports:
       - "${APP_PORT:-4317}:3000"
     environment:
-      DATABASE_URL: postgres://projecty:${POSTGRES_PASSWORD:-projecty}@db:5432/projecty
+      DATABASE_URL: postgres://projecty:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/projecty
       # Set to "true" when serving over HTTPS so the session cookie is marked Secure.
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
       # Seed demo projects/tasks on first boot of an empty database.
-      SEED_DEMO: ${SEED_DEMO:-true}
+      SEED_DEMO: ${SEED_DEMO:-false}
       TZ: ${TZ:-Asia/Shanghai}
       # Public URL shown in MCP setup snippets (defaults to the request's host).
       APP_URL: ${APP_URL:-}
@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: projecty
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-projecty}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: projecty
       TZ: ${TZ:-Asia/Shanghai}
     volumes:

@@ -4,7 +4,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { ZodError } from "zod";
 import { isMcpToolAllowed } from "../api-key-scope";
 import type { Actor } from "../auth";
-import { ApiError } from "../errors";
+import { ApiError, mapDbError } from "../errors";
 import { allTools } from "./tools";
 
 const INSTRUCTIONS = `EngDeck is an engineering project delivery and knowledge base workspace. You act as the user who owns this API key, with exactly their permissions.
@@ -22,8 +22,13 @@ function errorResult(err: unknown): CallToolResult {
   if (err instanceof ApiError) text = `${err.code}: ${err.message}${err.details ? ` ${JSON.stringify(err.details)}` : ""}`;
   else if (err instanceof ZodError) text = `validation_failed: ${err.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`;
   else {
-    console.error("[mcp] tool failed", err);
-    text = "internal: Unexpected server error";
+    const dbErr = mapDbError(err);
+    if (dbErr) {
+      text = `${dbErr.code}: ${dbErr.message}`;
+    } else {
+      console.error("[mcp] tool failed", err);
+      text = "internal: Unexpected server error";
+    }
   }
   return { isError: true, content: [{ type: "text", text }] };
 }

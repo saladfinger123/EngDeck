@@ -2,11 +2,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { isProjectScopedKey } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden, notFound } from "../errors";
 import { deleteObject, getObject, putObject } from "../storage";
 import { logChange, userSummaryColumns } from "./common";
-import { memberRole } from "./projects";
+import { assertCanEditContent, memberRole } from "./projects";
 import { taskIdFor } from "./tasks";
 
 const A = schema.attachments;
@@ -45,7 +46,7 @@ function safeFilename(name: string) {
 async function storeFile(actor: Actor, file: File, values: { taskId?: number; docId?: number; projectId?: number | null }) {
   if (file.size === 0) throw new ApiError("bad_request", "The file is empty");
   if (file.size > maxAttachmentBytes()) {
-    throw new ApiError("bad_request", `Files may be at most ${Math.round(maxAttachmentBytes() / 1048576)} MB`, { code: "too_large" });
+    throw new ApiError("payload_too_large", `Files may be at most ${Math.round(maxAttachmentBytes() / 1048576)} MB`, { code: "too_large" });
   }
   const filename = safeFilename(file.name);
   const now = new Date();
@@ -144,6 +145,15 @@ export async function addAttachment(actor: Actor, taskRef: string | number, file
 export async function listDocAttachments(actor: Actor, docId: number) {
   const { getDoc } = await import("./docs");
   const doc = await getDoc(actor, docId);
+  const projectScopedNonProject = isProjectScopedKey(actor.apiKeyScope) && doc.scope !== "project";
+  let archivedProject = false;
+  if (doc.scope === "project" && doc.projectId != null) {
+    const [p] = await db
+      .select({ status: schema.projects.status })
+      .from(schema.projects)
+      .where(eq(schema.projects.id, doc.projectId));
+    archivedProject = p?.status === "archived";
+  }
   const rows = await db
     .select({ a: A, uploader: userSummaryColumns })
     .from(A)
@@ -158,7 +168,7 @@ export async function listDocAttachments(actor: Actor, docId: number) {
     createdAt: r.a.createdAt,
     uploader: r.uploader,
     url: `/api/v1/attachments/${r.a.id}`,
-    canDelete: doc.canEdit || isAdmin(actor) || r.a.uploaderId === actor.user.id,
+    canDelete: !projectScopedNonProject && !archivedProject && (doc.canEdit || isAdmin(actor) || r.a.uploaderId === actor.user.id),
   }));
 }
 
@@ -234,6 +244,12 @@ export async function deleteAttachment(actor: Actor, id: number) {
       });
     });
   } else if (doc) {
+    if (isProjectScopedKey(actor.apiKeyScope) && doc.scope !== "project") {
+      throw forbidden("Project-scoped API keys cannot modify organization or department documents");
+    }
+    if (doc.scope === "project" && doc.projectId != null) {
+      await assertCanEditContent(actor, doc.projectId);
+    }
     if (actor.viaApiKey && doc.aiPolicy !== "editable") {
       throw forbidden("This document's aiPolicy blocks AI agents from deleting attachments");
     }

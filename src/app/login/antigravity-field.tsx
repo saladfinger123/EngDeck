@@ -1,7 +1,7 @@
 "use client";
 
 import type * as React from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface AntigravityFieldProps {
   paused: boolean;
@@ -231,8 +231,10 @@ export function AntigravityField({
   const startLoopRef = useRef<(() => void) | null>(null);
   const measureExclusionsRef = useRef<(() => void) | null>(null);
 
-  propsRef.current = { paused, calm, submitting };
-  excludeRefsRef.current = excludeRefs;
+  useLayoutEffect(() => {
+    propsRef.current = { paused, calm, submitting };
+    excludeRefsRef.current = excludeRefs;
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;

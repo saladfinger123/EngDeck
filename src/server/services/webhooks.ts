@@ -17,6 +17,11 @@ function requireAdminActor(actor: Actor) {
 
 const newSecret = () => "whsec_" + randomBytes(24).toString("base64url");
 
+function maskSecret(secret: string) {
+  const suffix = secret.length >= 4 ? secret.slice(-4) : secret;
+  return `whsec_${"•".repeat(12)}${suffix}`;
+}
+
 export async function listWebhooks(actor: Actor) {
   requireAdminActor(actor);
   const stats = db
@@ -42,11 +47,15 @@ export async function listWebhooks(actor: Actor) {
     .leftJoin(schema.projects, eq(schema.projects.id, W.projectId))
     .leftJoin(stats, eq(stats.webhookId, W.id))
     .orderBy(desc(W.createdAt));
-  return rows.map((r) => ({
-    ...r.hook,
-    project: r.project,
-    stats: { total: Number(r.total ?? 0), failed: Number(r.failed ?? 0), lastAt: r.lastAt ? new Date(r.lastAt) : null },
-  }));
+  return rows.map((r) => {
+    const { secret, ...hook } = r.hook;
+    return {
+      ...hook,
+      secretMasked: maskSecret(secret),
+      project: r.project,
+      stats: { total: Number(r.total ?? 0), failed: Number(r.failed ?? 0), lastAt: r.lastAt ? new Date(r.lastAt) : null },
+    };
+  });
 }
 
 export type WebhookDTO = Awaited<ReturnType<typeof listWebhooks>>[number];
@@ -100,8 +109,10 @@ export async function getWebhook(actor: Actor, id: number): Promise<WebhookDTO> 
     .leftJoin(stats, eq(stats.webhookId, W.id))
     .where(eq(W.id, id));
   if (!row) throw notFound("Webhook");
+  const { secret, ...hook } = row.hook;
   return {
-    ...row.hook,
+    ...hook,
+    secretMasked: maskSecret(secret),
     project: row.project,
     stats: {
       total: Number(row.total ?? 0),
@@ -111,35 +122,44 @@ export async function getWebhook(actor: Actor, id: number): Promise<WebhookDTO> 
   };
 }
 
-export async function createWebhook(actor: Actor, input: z.infer<typeof webhookInput>) {
+export type WebhookSecretDTO = WebhookDTO & { secret: string };
+
+export async function createWebhook(actor: Actor, input: z.infer<typeof webhookInput>): Promise<WebhookSecretDTO> {
   requireAdminActor(actor);
   await assertSafeWebhookUrl(input.url);
+  const secret = newSecret();
   const [row] = await db
     .insert(W)
-    .values({ ...input, events: [...new Set(input.events)], secret: newSecret(), createdById: actor.user.id })
+    .values({ ...input, events: [...new Set(input.events)], secret, createdById: actor.user.id })
     .returning({ id: W.id });
-  return getWebhook(actor, row.id);
+  return { ...(await getWebhook(actor, row.id)), secret };
 }
 
 export const updateWebhookInput = webhookInput.partial().extend({ rotateSecret: z.boolean().optional() });
 
-export async function updateWebhook(actor: Actor, id: number, input: z.infer<typeof updateWebhookInput>) {
+export async function updateWebhook(
+  actor: Actor,
+  id: number,
+  input: z.infer<typeof updateWebhookInput>,
+): Promise<WebhookDTO | WebhookSecretDTO> {
   requireAdminActor(actor);
   const { rotateSecret, ...rest } = input;
   if (rest.url) {
     await assertSafeWebhookUrl(rest.url);
   }
+  const nextSecret = rotateSecret ? newSecret() : undefined;
   const [row] = await db
     .update(W)
     .set({
       ...rest,
       ...(rest.events && { events: [...new Set(rest.events)] }),
-      ...(rotateSecret && { secret: newSecret() }),
+      ...(nextSecret && { secret: nextSecret }),
     })
     .where(eq(W.id, id))
     .returning({ id: W.id });
   if (!row) throw notFound("Webhook");
-  return getWebhook(actor, id);
+  const dto = await getWebhook(actor, id);
+  return nextSecret ? { ...dto, secret: nextSecret } : dto;
 }
 
 export async function deleteWebhook(actor: Actor, id: number) {

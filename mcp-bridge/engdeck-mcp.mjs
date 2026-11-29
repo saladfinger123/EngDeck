@@ -48,34 +48,76 @@ if (!ENGDECK_API_KEY) {
   process.exit(1);
 }
 
+const TIMEOUT_MS = Number(process.env.ENGDECK_MCP_TIMEOUT_MS) || 30_000;
 const endpoint = `${ENGDECK_URL}/api/mcp`;
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
-async function forward(line) {
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      Authorization: `Bearer ${ENGDECK_API_KEY}`,
-    },
-    body: line,
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    let id = null;
-    try {
-      id = JSON.parse(line)?.id ?? null;
-    } catch {
-      /* ignore */
-    }
+function collectRequestIds(parsed) {
+  if (Array.isArray(parsed)) {
+    return parsed
+      .filter((item) => item !== null && typeof item === "object" && Object.hasOwn(item, "id") && item.id !== undefined)
+      .map((item) => item.id);
+  }
+  if (parsed !== null && typeof parsed === "object" && Object.hasOwn(parsed, "id") && parsed.id !== undefined) {
+    return [parsed.id];
+  }
+  return [];
+}
+
+function writeJsonRpcErrors(ids, code, message) {
+  for (const id of ids) {
     process.stdout.write(
       JSON.stringify({
         jsonrpc: "2.0",
         id,
-        error: { code: -32000, message: `HTTP ${res.status}: ${text.slice(0, 200)}` },
+        error: { code, message },
       }) + "\n",
     );
+  }
+}
+
+async function forward(line) {
+  let parsed;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    process.stdout.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32700, message: "Parse error: invalid JSON" },
+      }) + "\n",
+    );
+    return;
+  }
+
+  const requestIds = collectRequestIds(parsed);
+
+  let res;
+  try {
+    res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${ENGDECK_API_KEY}`,
+      },
+      body: line,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    console.error("[engdeck-mcp] forward error:", err);
+    const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    const msg = isTimeout
+      ? `Request timed out after ${TIMEOUT_MS}ms`
+      : `Network error: ${err instanceof Error ? err.message : String(err)}`;
+    writeJsonRpcErrors(requestIds, -32000, msg);
+    return;
+  }
+
+  const text = await res.text();
+  if (!res.ok) {
+    writeJsonRpcErrors(requestIds, -32000, `HTTP ${res.status}: ${text.slice(0, 200)}`);
     return;
   }
   // HTTP transport may return a single object or newline-delimited objects.
@@ -87,6 +129,6 @@ async function forward(line) {
 rl.on("line", (line) => {
   if (!line.trim()) return;
   forward(line).catch((err) => {
-    console.error("[engdeck-mcp] forward error:", err);
+    console.error("[engdeck-mcp] unexpected error:", err);
   });
 });

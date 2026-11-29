@@ -43,7 +43,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const rootDir = fileURLToPath(${JSON.stringify(rootUrl)});
-const noop = "data:text/javascript,export default {}; export const db = {}; export const schema = {}; export const isAdmin = () => false; export const forbidden = () => new Error(); export const notFound = () => new Error(); export const deleteObject = async () => {}; export const getObject = async () => ({}); export const putObject = async () => ''; export const logChange = async () => {}; export const userSummaryColumns = {}; export const memberRole = async () => 'member'; export const taskIdFor = async () => ({ id: 1, projectId: 1 }); export const desc = () => {}; export const eq = () => {};";
+const noop = "data:text/javascript,export default {}; export const db = {}; export const schema = {}; export const isAdmin = () => false; export const isProjectScopedKey = () => false; export const assertCanEditContent = async () => {}; export const forbidden = () => new Error(); export const notFound = () => new Error(); export const deleteObject = async () => {}; export const getObject = async () => ({}); export const putObject = async () => ''; export const logChange = async () => {}; export const userSummaryColumns = {}; export const memberRole = async () => 'member'; export const taskIdFor = async () => ({ id: 1, projectId: 1 }); export const desc = () => {}; export const eq = () => {};";
 const apiErrorMod = "data:text/javascript,export class ApiError extends Error { constructor(code, message, details) { super(message ?? code); this.code = code; this.details = details; } } export const forbidden = (m) => new ApiError('forbidden', m); export const notFound = (w) => new ApiError('not_found', w);";
 
 export async function resolve(specifier, context, nextResolve) {
@@ -106,6 +106,8 @@ describe("webhook url-guard SSRF rules", () => {
       "192.168.1.1",
       "224.0.0.1",
       "239.255.255.255",
+      "198.18.0.1",
+      "198.19.255.254",
       "240.0.0.1",
       "255.255.255.255",
     ];
@@ -137,6 +139,12 @@ describe("webhook url-guard SSRF rules", () => {
       "::ffff:a9fe:a9fe",
       "::ffff:10.0.0.1",
       "::ffff:192.168.1.1",
+      "::127.0.0.1",
+      "::7f00:1",
+      "64:ff9b::127.0.0.1",
+      "64:ff9b:1::1",
+      "2002:7f00:0001::1",
+      "2001:0:4136:e378:8000:63bf:3f57:fefd",
     ];
     for (const ip of blocked) {
       assert.equal(urlGuard.isPrivateIp(ip), true, `Expected ${ip} to be private`);

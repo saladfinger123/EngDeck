@@ -1,7 +1,7 @@
 import { requireActor } from "@/server/auth";
 import { ApiError } from "@/server/errors";
-import { created, ok, route } from "@/server/http";
-import { addAttachment, listAttachments } from "@/server/services/attachments";
+import { created, ok, readLimitedFormData, route } from "@/server/http";
+import { addAttachment, listAttachments, maxAttachmentBytes } from "@/server/services/attachments";
 
 export const GET = route<{ task: string }>(async (_req, { task }) => {
   const actor = await requireActor();
@@ -11,9 +11,7 @@ export const GET = route<{ task: string }>(async (_req, { task }) => {
 /** multipart/form-data with a `file` field. */
 export const POST = route<{ task: string }>(async (req, { task }) => {
   const actor = await requireActor();
-  const form = await req.formData().catch(() => {
-    throw new ApiError("bad_request", "Expected multipart/form-data");
-  });
+  const form = await readLimitedFormData(req, maxAttachmentBytes());
   const file = form.get("file");
   if (!(file instanceof File)) throw new ApiError("bad_request", "Missing `file` field");
   return created(await addAttachment(actor, decodeURIComponent(task), file));

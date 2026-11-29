@@ -1656,7 +1656,8 @@
         "commented": "新增评论",
         "attachment_added": "上传附件",
         "attachment_removed": "删除附件",
-        "daily_digest": "每日跟进摘要"
+        "daily_digest": "每日跟进摘要",
+        "imported": "批量导入任务"
       },
       "project": {
         "created": "创建项目",
@@ -1701,6 +1702,11 @@
     "verify": {
       "title": "校验签名",
       "body": "每个请求都带有 X-EngDeck-Event、X-EngDeck-Delivery、X-EngDeck-Timestamp 和 X-EngDeck-Signature 请求头。签名是用签名密钥对“timestamp.body”计算的 HMAC-SHA256："
+    },
+    "secretCreated": {
+      "title": "复制签名密钥",
+      "warning": "签名密钥只显示这一次，请妥善保存。如果丢失，可通过重置密钥生成新密钥。",
+      "done": "我已保存"
     }
   },
   "userImport": {

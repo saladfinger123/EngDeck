@@ -4,11 +4,10 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronRight,
   Clock,
-  Eye,
-  EyeOff,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -88,6 +87,7 @@ export function WebhooksManager({ hooks, projects }: { hooks: WebhookDTO[]; proj
   const [editing, setEditing] = useState<WebhookDTO | "new" | null>(null);
   const [deleting, setDeleting] = useState<WebhookDTO | null>(null);
   const [logFor, setLogFor] = useState<WebhookDTO | null>(null);
+  const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
 
   return (
     <>
@@ -115,7 +115,14 @@ export function WebhooksManager({ hooks, projects }: { hooks: WebhookDTO[]; proj
       ) : (
         <div className="space-y-3">
           {hooks.map((h) => (
-            <WebhookCard key={h.id} hook={h} onEdit={() => setEditing(h)} onDelete={() => setDeleting(h)} onLog={() => setLogFor(h)} />
+            <WebhookCard
+              key={h.id}
+              hook={h}
+              onEdit={() => setEditing(h)}
+              onDelete={() => setDeleting(h)}
+              onLog={() => setLogFor(h)}
+              onSecret={setRevealedSecret}
+            />
           ))}
         </div>
       )}
@@ -132,21 +139,39 @@ export function WebhooksManager({ hooks, projects }: { hooks: WebhookDTO[]; proj
         </div>
       </details>
 
-      <WebhookDialog open={editing !== null} hook={editing === "new" ? null : editing} projects={projects} onClose={() => setEditing(null)} />
+      <WebhookDialog
+        open={editing !== null}
+        hook={editing === "new" ? null : editing}
+        projects={projects}
+        onClose={() => setEditing(null)}
+        onSecret={setRevealedSecret}
+      />
+      <SecretRevealDialog key={revealedSecret ?? "none"} secret={revealedSecret} onClose={() => setRevealedSecret(null)} />
       <DeleteDialog open={deleting !== null} hook={deleting} onClose={() => setDeleting(null)} />
       <DeliveriesSheet hook={logFor} onClose={() => setLogFor(null)} />
     </>
   );
 }
 
-function WebhookCard({ hook, onEdit, onDelete, onLog }: { hook: WebhookDTO; onEdit: () => void; onDelete: () => void; onLog: () => void }) {
+function WebhookCard({
+  hook,
+  onEdit,
+  onDelete,
+  onLog,
+  onSecret,
+}: {
+  hook: WebhookDTO;
+  onEdit: () => void;
+  onDelete: () => void;
+  onLog: () => void;
+  onSecret: (secret: string) => void;
+}) {
   const t = useTranslations("webhooks");
   const tc = useTranslations("common");
   const router = useRouter();
   const apiError = useApiError();
   const eventLabel = useEventLabel();
   const [busy, setBusy] = useState<string | null>(null);
-  const [showSecret, setShowSecret] = useState(false);
   const allEvents = hook.events.includes(ALL_EVENTS);
 
   async function run(kind: string, fn: () => Promise<void>) {
@@ -175,9 +200,12 @@ function WebhookCard({ hook, onEdit, onDelete, onLog }: { hook: WebhookDTO; onEd
   const rotate = () => {
     if (!window.confirm(t("rotateConfirm"))) return;
     run("rotate", async () => {
-      await api(`/webhooks/${hook.id}`, { method: "PATCH", body: { rotateSecret: true } });
-      setShowSecret(true);
+      const updated = await api<WebhookDTO & { secret?: string }>(`/webhooks/${hook.id}`, {
+        method: "PATCH",
+        body: { rotateSecret: true },
+      });
       toast.success(t("rotated"));
+      if (updated?.secret) onSecret(updated.secret);
     });
   };
 
@@ -234,11 +262,7 @@ function WebhookCard({ hook, onEdit, onDelete, onLog }: { hook: WebhookDTO; onEd
 
       <div className="mt-3 flex items-center gap-2 sm:pl-12">
         <span className="shrink-0 text-xs text-muted-foreground">{t("secret")}</span>
-        <code className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{showSecret ? hook.secret : "whsec_" + "•".repeat(16)}</code>
-        <Button variant="ghost" size="icon-sm" onClick={() => setShowSecret((s) => !s)} aria-label={showSecret ? t("hide") : t("reveal")}>
-          {showSecret ? <EyeOff /> : <Eye />}
-        </Button>
-        <CopyButton value={hook.secret} />
+        <code className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{hook.secretMasked}</code>
       </div>
 
       <div className="mt-3 flex flex-col gap-3 border-t pt-3 sm:flex-row sm:items-center sm:pl-12">
@@ -273,7 +297,62 @@ function WebhookCard({ hook, onEdit, onDelete, onLog }: { hook: WebhookDTO; onEd
   );
 }
 
-function WebhookDialog({ open, hook, projects, onClose }: { open: boolean; hook: WebhookDTO | null; projects: ProjectOption[]; onClose: () => void }) {
+function SecretRevealDialog({ secret, onClose }: { secret: string | null; onClose: () => void }) {
+  const t = useTranslations("webhooks");
+  const tc = useTranslations("common");
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
+
+  if (!secret) return null;
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg" onInteractOutside={(e) => e.preventDefault()}>
+        <DialogHeader>
+          <DialogTitle>{t("secretCreated.title")}</DialogTitle>
+        </DialogHeader>
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+          <p>{t("secretCreated.warning")}</p>
+        </div>
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/50 p-2 pl-3">
+          <code className="min-w-0 flex-1 font-mono text-sm break-all select-all">{secret}</code>
+          <CopyButton
+            value={secret}
+            label={tc("copy")}
+            showToast={false}
+            onCopy={(ok) => setCopyStatus(ok ? "copied" : "failed")}
+            variant="outline"
+          />
+        </div>
+        <div className="flex justify-end">
+          <span
+            role="status"
+            className={cn("text-xs font-medium", copyStatus === "failed" ? "text-destructive" : "text-success")}
+          >
+            {copyStatus === "copied" ? tc("copied") : copyStatus === "failed" ? tc("copyFailed") : ""}
+          </span>
+        </div>
+        <DialogFooter>
+          <Button onClick={onClose}>{t("secretCreated.done")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function WebhookDialog({
+  open,
+  hook,
+  projects,
+  onClose,
+  onSecret,
+}: {
+  open: boolean;
+  hook: WebhookDTO | null;
+  projects: ProjectOption[];
+  onClose: () => void;
+  onSecret: (secret: string) => void;
+}) {
   const t = useTranslations("webhooks");
   const tc = useTranslations("common");
   const router = useRouter();
@@ -327,10 +406,16 @@ function WebhookDialog({ open, hook, projects, onClose }: { open: boolean; hook:
     setPending(true);
     const body = { name: name.trim(), url: url.trim(), projectId, events: [...events], isActive };
     try {
-      if (displayedHook) await api(`/webhooks/${displayedHook.id}`, { method: "PATCH", body });
-      else await api("/webhooks", { body });
-      toast.success(displayedHook ? t("form.updated") : t("form.created"));
-      onClose();
+      if (displayedHook) {
+        await api(`/webhooks/${displayedHook.id}`, { method: "PATCH", body });
+        toast.success(t("form.updated"));
+        onClose();
+      } else {
+        const created = await api<WebhookDTO & { secret?: string }>("/webhooks", { body });
+        toast.success(t("form.created"));
+        onClose();
+        if (created?.secret) onSecret(created.secret);
+      }
       router.refresh();
     } catch (err) {
       apiError.show(err);

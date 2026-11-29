@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { isAdmin, type Actor } from "../auth";
+import type { Actor } from "../auth";
 import { notFound } from "../errors";
 import { logChange } from "./common";
 import { getDoc } from "./docs";
@@ -14,7 +14,7 @@ const D = schema.docs;
 
 export async function listTaskDocs(actor: Actor, taskRef: string | number) {
   const { id } = await taskIdFor(actor, taskRef);
-  const ids = isAdmin(actor) ? null : await visibleProjectIds(actor);
+  const ids = await visibleProjectIds(actor);
   const rows = await db
     .select({ id: D.id, title: D.title, scope: D.scope, projectId: D.projectId, updatedAt: D.updatedAt, linkedAt: TD.createdAt })
     .from(TD)

@@ -6,18 +6,24 @@ import { isAdmin, type Actor } from "../auth";
 import { forbidden, notFound } from "../errors";
 import { logChange, userSummaryColumns } from "./common";
 import { notifyTaskComment } from "./notifications";
+import { memberRole } from "./projects";
 import { taskIdFor } from "./tasks";
 
 const C = schema.comments;
 
 export async function listComments(actor: Actor, taskRef: string | number) {
-  const { id } = await taskIdFor(actor, taskRef);
-  const rows = await db
-    .select({ comment: C, author: userSummaryColumns })
-    .from(C)
-    .leftJoin(schema.users, eq(schema.users.id, C.authorId))
-    .where(and(eq(C.taskId, id), isNull(C.deletedAt)))
-    .orderBy(asc(C.createdAt));
+  const { id, projectId } = await taskIdFor(actor, taskRef);
+  const [[project], role, rows] = await Promise.all([
+    db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId)),
+    isAdmin(actor) ? Promise.resolve("admin" as const) : memberRole(projectId, actor.user.id),
+    db
+      .select({ comment: C, author: userSummaryColumns })
+      .from(C)
+      .leftJoin(schema.users, eq(schema.users.id, C.authorId))
+      .where(and(eq(C.taskId, id), isNull(C.deletedAt)))
+      .orderBy(asc(C.createdAt)),
+  ]);
+  const writable = project?.status === "active" && role !== null && role !== "viewer";
   return rows.map((r) => ({
     id: r.comment.id,
     taskId: r.comment.taskId,
@@ -26,8 +32,8 @@ export async function listComments(actor: Actor, taskRef: string | number) {
     editedAt: r.comment.editedAt,
     createdAt: r.comment.createdAt,
     author: r.author,
-    canEdit: r.comment.authorId === actor.user.id,
-    canDelete: r.comment.authorId === actor.user.id || isAdmin(actor),
+    canEdit: writable && r.comment.authorId === actor.user.id,
+    canDelete: writable && (r.comment.authorId === actor.user.id || isAdmin(actor)),
   }));
 }
 
@@ -53,7 +59,7 @@ export async function createComment(actor: Actor, taskRef: string | number, inpu
 async function ownComment(actor: Actor, commentId: number) {
   const [row] = await db.select().from(C).where(and(eq(C.id, commentId), isNull(C.deletedAt)));
   if (!row) throw notFound("Comment");
-  await taskIdFor(actor, row.taskId);
+  await taskIdFor(actor, row.taskId, { edit: true });
   return row;
 }
 

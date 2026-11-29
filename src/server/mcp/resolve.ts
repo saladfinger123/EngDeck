@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Actor } from "../auth";
 import { ApiError } from "../errors";
-import { getTaskMeta } from "../services/meta";
+import { getTaskMeta, getTaskMetaForProject, getVisibleTaskMeta } from "../services/meta";
 import { getProject } from "../services/projects";
 import type { TaskDTO } from "../services/tasks";
 
@@ -28,11 +28,23 @@ export async function userId(actor: Actor, ref: string | number | null | undefin
 
 type MetaKind = "statuses" | "types" | "priorities";
 
-/** Resolves a status/type/priority by id, key or display name. */
-export async function metaId(kind: MetaKind, ref: string | number | null | undefined) {
+/** Resolves a status/type/priority by id, key or display name (optionally project-scoped). */
+export async function metaId(
+  kind: MetaKind,
+  ref: string | number | null | undefined,
+  opts?: { projectId?: number; visibleProjectIds?: number[] | null },
+) {
   if (ref === undefined) return undefined;
   if (ref === null || ref === "none" || ref === "") return null;
-  const items = (await getTaskMeta())[kind];
+  const meta =
+    kind === "priorities"
+      ? await getTaskMeta()
+      : opts?.projectId !== undefined
+        ? await getTaskMetaForProject(opts.projectId)
+        : opts?.visibleProjectIds !== undefined
+          ? await getVisibleTaskMeta(opts.visibleProjectIds)
+          : await getTaskMeta();
+  const items = meta[kind];
   const needle = String(ref).trim().toLowerCase();
   const hit = items.find((i) => String(i.id) === needle || i.key.toLowerCase() === needle || i.name.toLowerCase() === needle);
   if (!hit) {

@@ -40,8 +40,6 @@ export type TaskFollowUpDTO = Awaited<ReturnType<typeof listTaskFollowUps>>[numb
 
 export async function addTaskFollowUp(actor: Actor, taskRef: string | number, input: z.infer<typeof followUpInput>) {
   const { id, projectId } = await taskIdFor(actor, taskRef, { edit: true });
-  const [project] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId));
-  if (project?.status === "archived") throw new ApiError("conflict", "Archived projects are read-only");
   const row = await db.transaction(async (tx) => {
     // Serialize records for this task so the cached list summary always names the newest record.
     const locked = await tx.execute(sql`select id from tasks where id = ${id} and deleted_at is null for update`);

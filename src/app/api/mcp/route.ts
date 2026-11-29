@@ -32,7 +32,13 @@ function rpcError(status: number, code: number, message: string, headers?: Recor
 
 /** Stateless Streamable HTTP endpoint: one server + transport per request, authenticated by API key. */
 export async function POST(req: Request) {
-  const actor = await getActor().catch(() => null);
+  let actor: Awaited<ReturnType<typeof getActor>>;
+  try {
+    actor = await getActor();
+  } catch (err) {
+    console.error("[mcp] auth failed", err);
+    return rpcError(500, -32603, "Internal server error");
+  }
   if (!actor?.viaApiKey) {
     return rpcError(401, -32001, "Missing or invalid API key. Send Authorization: Bearer <key> (create one under API Keys).", {
       "WWW-Authenticate": 'Bearer realm="engdeck"',

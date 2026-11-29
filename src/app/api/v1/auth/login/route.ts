@@ -3,24 +3,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSession } from "@/server/auth";
 import { ok, parseBody, route } from "@/server/http";
-import { checkLoginRateLimit, clearLoginFailures, recordLoginFailure } from "@/server/login-rate-limit";
+import { checkLoginRateLimit, clearLoginFailures, extractClientIp, recordLoginFailure } from "@/server/login-rate-limit";
 import { authenticate, getUser } from "@/server/services/users";
 import { LOCALE_COOKIE } from "@/i18n/config";
 
 const input = z.object({ username: z.string().min(1), password: z.string().min(1) });
 
-function clientIp(req: Request): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  return req.headers.get("x-real-ip")?.trim() || "unknown";
-}
-
 export const POST = route(async (req) => {
   const { username, password } = await parseBody(req, input);
-  const ip = clientIp(req);
+  const ip = extractClientIp(req.headers);
   const limit = checkLoginRateLimit(ip, username);
   if (!limit.allowed) {
     return NextResponse.json(

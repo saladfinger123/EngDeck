@@ -9,6 +9,7 @@ function isPrivateIpv4Bytes(a: number, b: number): boolean {
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local)
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
   if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 (benchmarking)
   if (a >= 224) return true; // 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved)
   return false;
 }
@@ -79,9 +80,11 @@ export function isPrivateIp(ip: string): boolean {
   const g = parseIpv6Groups(clean);
   if (!g) return false;
 
-  // :: (unspecified) and ::1 (loopback)
-  const isZeroPrefix = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && g[6] === 0;
-  if (isZeroPrefix && (g[7] === 0 || g[7] === 1)) return true;
+  // ::/96 (unspecified ::, loopback ::1, and IPv4-compatible IPv6 ::a.b.c.d / ::xxxx:xxxx)
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+    if (g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true;
+    return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff);
+  }
 
   // fc00::/7 (unique local)
   if ((g[0] & 0xfe00) === 0xfc00) return true;
@@ -93,6 +96,26 @@ export function isPrivateIp(ip: string): boolean {
   // IPv4-mapped IPv6 ::ffff:0:0/96 (both ::ffff:a.b.c.d and ::ffff:xxxx:xxxx)
   if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
     return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff);
+  }
+
+  // NAT64 well-known prefix 64:ff9b::/96
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+    return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff);
+  }
+
+  // NAT64 local-use prefix 64:ff9b:1::/48
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) {
+    return true;
+  }
+
+  // 6to4 2002::/16 (embedded IPv4 in g[1..2])
+  if (g[0] === 0x2002) {
+    return isPrivateIpv4Bytes(g[1] >> 8, g[1] & 0xff);
+  }
+
+  // Teredo 2001::/32 (client IPv4 in g[6..7] bitwise inverted)
+  if (g[0] === 0x2001 && g[1] === 0) {
+    return isPrivateIpv4Bytes((g[6] >> 8) ^ 0xff, (g[6] & 0xff) ^ 0xff);
   }
 
   return false;

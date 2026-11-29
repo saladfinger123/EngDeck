@@ -1,8 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import { taskActivity } from "../../services/activity";
-import { getTaskMeta } from "../../services/meta";
+import { getTaskMeta, getTaskMetaForProject } from "../../services/meta";
 import { moveTask } from "../../services/project-views";
+import { visibleProjectIds } from "../../services/projects";
 import { ApiError } from "../../errors";
 import { listTaskClosures } from "../../services/closures";
 import { createTask, createTaskInput, deleteTask, getTask, listTasks, listTasksQuery, updateTask, updateTaskInput, closureInput } from "../../services/tasks";
@@ -16,11 +17,12 @@ export const taskTools = [
     name: "list_task_options",
     title: "List task statuses, types and priorities",
     description:
-      "Returns the configured task statuses (with category todo/in_progress/review/done/cancelled), types and priorities. Tools accept their `key` (e.g. status \"in_progress\") wherever a status, type or priority is expected.",
-    input: {},
+      "Returns the configured task statuses (with category todo/in_progress/review/done/cancelled), types and priorities. Pass `project` to include project-specific statuses and types. Tools accept their `key` (e.g. status \"in_progress\") wherever a status, type or priority is expected.",
+    input: { project: ref.optional().describe("Optional project key or id to include project-specific statuses and types") },
     readOnly: true,
-    run: async () => {
-      const meta = await getTaskMeta();
+    run: async (actor, a) => {
+      const pid = a.project === undefined ? undefined : await projectId(actor, a.project);
+      const meta = pid !== undefined ? await getTaskMetaForProject(pid) : await getTaskMeta();
       return {
         statuses: meta.statuses.map(({ id, key, name, category }) => ({ id, key, name, category })),
         types: meta.types.map(({ id, key, name }) => ({ id, key, name })),
@@ -55,8 +57,11 @@ export const taskTools = [
     },
     readOnly: true,
     run: async (actor, a) => {
+      const resolvedPid = a.project === undefined ? undefined : await projectId(actor, a.project);
+      const visIds = resolvedPid === undefined ? await visibleProjectIds(actor) : undefined;
+      const metaOpts = { projectId: resolvedPid, visibleProjectIds: visIds };
       const ids = async (kind: "statuses" | "types" | "priorities", refs?: (string | number)[]) =>
-        refs?.length ? (await Promise.all(refs.map((r) => metaId(kind, r)))).join(",") : undefined;
+        refs?.length ? (await Promise.all(refs.map((r) => metaId(kind, r, metaOpts)))).join(",") : undefined;
       const assignee = a.assignee === undefined ? undefined : await userId(actor, a.assignee);
       const query = listTasksQuery.parse({
         scope: a.scope,
@@ -121,12 +126,13 @@ export const taskTools = [
       estimateHours: z.number().min(0).max(100_000).optional(),
     },
     run: async (actor, a) => {
+      const pid = await projectId(actor, a.project);
       const input = createTaskInput.parse({
-        projectId: await projectId(actor, a.project),
+        projectId: pid,
         title: a.title,
         description: a.description,
-        statusId: (await metaId("statuses", a.status)) ?? undefined,
-        typeId: await metaId("types", a.type),
+        statusId: (await metaId("statuses", a.status, { projectId: pid })) ?? undefined,
+        typeId: await metaId("types", a.type, { projectId: pid }),
         priorityId: await metaId("priorities", a.priority),
         assigneeId: await userId(actor, a.assignee),
         reviewerId: await userId(actor, a.reviewer),
@@ -171,11 +177,13 @@ export const taskTools = [
       estimateHours: z.number().min(0).max(100_000).nullable().optional(),
     },
     run: async (actor, a) => {
+      const needsProjectMeta = a.status !== undefined || (a.type !== undefined && a.type !== null && a.type !== "none" && a.type !== "");
+      const existingProjectId = needsProjectMeta ? (await getTask(actor, a.task)).project.id : undefined;
       const input = updateTaskInput.parse({
         title: a.title,
         description: a.description,
-        statusId: a.status === undefined ? undefined : await metaId("statuses", a.status),
-        typeId: await metaId("types", a.type),
+        statusId: a.status === undefined ? undefined : await metaId("statuses", a.status, { projectId: existingProjectId }),
+        typeId: await metaId("types", a.type, { projectId: existingProjectId }),
         priorityId: await metaId("priorities", a.priority),
         assigneeId: await userId(actor, a.assignee),
         reviewerId: await userId(actor, a.reviewer),
@@ -211,39 +219,15 @@ export const taskTools = [
       closure: closureInput.optional().describe("Required result when moving the task into a closed status; evidence is optional"),
     },
     run: async (actor, a) => {
-      const statusId = await metaId("statuses", a.status);
-      if (!statusId) throw new ApiError("bad_request", "Unknown status");
       const moving = await getTask(actor, a.task);
-      let orderedIds = a.orderedIds;
-      if (!orderedIds) {
-        const siblings = (
-          await listTasks(
-            actor,
-            listTasksQuery.parse({
-              project: String(moving.project.key),
-              status: String(statusId),
-              state: "all",
-              pageSize: 100,
-              sort: "key",
-              order: "asc",
-            }),
-          )
-        ).items
-          .map((t) => t.id)
-          .filter((id) => id !== moving.id);
-        if (a.before !== undefined) {
-          const beforeId = (await getTask(actor, a.before)).id;
-          const idx = siblings.indexOf(beforeId);
-          if (idx >= 0) siblings.splice(idx, 0, moving.id);
-          else siblings.push(moving.id);
-        } else {
-          siblings.push(moving.id);
-        }
-        orderedIds = siblings;
-      } else if (!orderedIds.includes(moving.id)) {
-        orderedIds = [...orderedIds, moving.id];
+      const statusId = await metaId("statuses", a.status, { projectId: moving.project.id });
+      if (!statusId) throw new ApiError("bad_request", "Unknown status");
+      if (a.orderedIds !== undefined) {
+        const orderedIds = a.orderedIds.includes(moving.id) ? a.orderedIds : [...a.orderedIds, moving.id];
+        return fullTask(await moveTask(actor, moving.id, { statusId, orderedIds, closure: a.closure }));
       }
-      return fullTask(await moveTask(actor, a.task, { statusId, orderedIds, closure: a.closure }));
+      const beforeId = a.before !== undefined ? (await getTask(actor, a.before)).id : undefined;
+      return fullTask(await moveTask(actor, moving.id, { statusId, beforeId, closure: a.closure }));
     },
   }),
 

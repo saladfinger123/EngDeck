@@ -36,6 +36,7 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
   const router = useRouter();
   const apiError = useApiError();
   const archived = project.status === "archived";
+  const canManageOwnership = me.role === "super_admin" || project.owner?.id === me.id;
   const [form, setForm] = useState({
     name: project.name,
     description: project.description ?? "",
@@ -81,7 +82,7 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
                   description: form.description.trim() || null,
                   color: form.color,
                   icon: form.icon,
-                  ownerId: form.ownerId ?? undefined,
+                  ownerId: canManageOwnership ? (form.ownerId ?? undefined) : undefined,
                   startDate: form.startDate || null,
                   endDate: form.endDate || null,
                 },
@@ -117,7 +118,7 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
                 value={form.ownerId}
                 onChange={(v) => set("ownerId", v)}
                 allowNone={false}
-                disabled={archived || (me.role !== "super_admin" && project.owner?.id !== me.id)}
+                disabled={archived || !canManageOwnership}
               />
             </div>
             <div className="grid gap-2">
@@ -180,6 +181,7 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
               </AlertDialog>
             )}
           </div>
+          {canManageOwnership && (
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-medium">{t("danger.delete")}</p>
@@ -219,6 +221,7 @@ export function ProjectSettings({ project }: { project: ProjectDTO }) {
               </AlertDialogContent>
             </AlertDialog>
           </div>
+          )}
         </div>
       </section>
     </div>
