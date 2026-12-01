@@ -70,22 +70,30 @@ export async function upsertMyWeeklyReport(actor: Actor, projectId: number, inpu
   await assertCanEditContent(actor, projectId);
   const week = weekStartOf(input.weekStart);
   const empty = !htmlText(input.content).trim();
-  const [existing] = await db
-    .select({ id: W.id })
-    .from(W)
-    .where(and(eq(W.projectId, projectId), eq(W.userId, actor.user.id), eq(W.weekStart, week)));
-  if (empty) {
-    if (!existing) throw new ApiError("validation_failed", "Content is required", [{ path: "content" }]);
-    await db.delete(W).where(eq(W.id, existing.id));
-    return listWeeklyReports(actor, projectId, week);
-  }
   await db.transaction(async (tx) => {
-    if (existing) {
-      await tx.update(W).set({ content: input.content }).where(eq(W.id, existing.id));
+    if (empty) {
+      const deleted = await tx
+        .delete(W)
+        .where(and(eq(W.projectId, projectId), eq(W.userId, actor.user.id), eq(W.weekStart, week)))
+        .returning({ id: W.id });
+      if (!deleted.length) throw new ApiError("validation_failed", "Content is required", [{ path: "content" }]);
       return;
     }
-    const [row] = await tx.insert(W).values({ projectId, userId: actor.user.id, weekStart: week, content: input.content }).returning({ id: W.id });
-    await logChange(tx, actor, { entityType: "project", entityId: projectId, projectId, action: "weekly_report", meta: { reportId: row.id, weekStart: week } });
+    const [existing] = await tx
+      .select({ id: W.id })
+      .from(W)
+      .where(and(eq(W.projectId, projectId), eq(W.userId, actor.user.id), eq(W.weekStart, week)));
+    const [row] = await tx
+      .insert(W)
+      .values({ projectId, userId: actor.user.id, weekStart: week, content: input.content })
+      .onConflictDoUpdate({
+        target: [W.projectId, W.userId, W.weekStart],
+        set: { content: input.content, updatedAt: new Date() },
+      })
+      .returning({ id: W.id });
+    if (!existing) {
+      await logChange(tx, actor, { entityType: "project", entityId: projectId, projectId, action: "weekly_report", meta: { reportId: row.id, weekStart: week } });
+    }
   });
   return listWeeklyReports(actor, projectId, week);
 }

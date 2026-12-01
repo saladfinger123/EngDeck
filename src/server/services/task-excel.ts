@@ -18,8 +18,11 @@ const EXPORT_LIMIT = 5000;
 
 export async function exportTasksWorkbook(actor: Actor, query: ListTasksQuery, locale = "en"): Promise<Buffer> {
   const zh = locale.startsWith("zh");
-  const { items } = await listTasks(actor, { ...query, page: 1, pageSize: EXPORT_LIMIT }, { unpaginated: true });
-  const tasks = items.slice(0, EXPORT_LIMIT);
+  const { items: tasks } = await listTasks(
+    actor,
+    { ...query, page: 1, pageSize: EXPORT_LIMIT },
+    { maxLimit: EXPORT_LIMIT, includeSubtaskStats: false },
+  );
 
   const closureByTask = new Map<number, string>();
   if (tasks.length) {

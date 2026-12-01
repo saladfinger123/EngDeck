@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { Actor } from "../auth";
 import { ApiError, conflict, notFound } from "../errors";
-import { isoDate, logChange } from "./common";
+import { isoDate, logChange, type DbOrTx } from "./common";
 import { visibleProjectIds } from "./projects";
 import { baseQuery, subtaskStatsMap, taskIdFor, toDTO, type SubtaskStats } from "./tasks";
 
@@ -50,8 +50,8 @@ export async function listDependencies(actor: Actor, taskRef: string | number) {
 export type DependenciesDTO = Awaited<ReturnType<typeof listDependencies>>;
 
 /** True if `from` already (transitively) waits on `to` through "blocks" edges. */
-async function reaches(from: number, to: number) {
-  const rows = await db.execute<{ id: number }>(sql`
+async function reaches(from: number, to: number, executor: DbOrTx = db) {
+  const rows = await executor.execute<{ id: number }>(sql`
     with recursive chain(id) as (
       select depends_on_id from task_dependencies where task_id = ${from} and type = 'blocks'
       union select d.depends_on_id from task_dependencies d join chain c on d.task_id = c.id where d.type = 'blocks'
@@ -59,32 +59,31 @@ async function reaches(from: number, to: number) {
   return rows.length > 0;
 }
 
-async function assertProjectNotArchived(projectId: number) {
-  const [p] = await db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, projectId));
-  if (!p) throw notFound("Project");
-  if (p.status === "archived") throw conflict("Archived projects are read-only");
-}
-
 export async function addDependency(actor: Actor, taskRef: string | number, input: z.infer<typeof dependencyInput>) {
   const me = await taskIdFor(actor, taskRef, { edit: true });
-  const other = await taskIdFor(actor, input.task);
-  if (other.projectId !== me.projectId) await assertProjectNotArchived(other.projectId);
+  const other = await taskIdFor(actor, input.task, { edit: true });
   if (me.id === other.id) throw new ApiError("bad_request", "A task cannot depend on itself");
-  const [existing] = await db
-    .select()
-    .from(D)
-    .where(or(and(eq(D.taskId, me.id), eq(D.dependsOnId, other.id)), and(eq(D.taskId, other.id), eq(D.dependsOnId, me.id))));
-  if (existing) throw conflict("These tasks are already linked");
   const [waiter, blocker] = input.relation === "blocks" ? [other.id, me.id] : [me.id, other.id];
-  if (input.relation !== "relates" && (await reaches(blocker, waiter))) {
-    throw new ApiError("bad_request", "That dependency would create a cycle");
-  }
-  const [o] = await db
-    .select({ number: T.number, key: schema.projects.key })
-    .from(T)
-    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
-    .where(eq(T.id, other.id));
+  const [lo, hi] = me.id < other.id ? [me.id, other.id] : [other.id, me.id];
+
   await db.transaction(async (tx) => {
+    const locked = await tx.execute<{ id: number }>(
+      sql`select id from tasks where id in (${lo}, ${hi}) and deleted_at is null order by id for update`,
+    );
+    if (locked.length !== 2) throw notFound("Task");
+    const [existing] = await tx
+      .select()
+      .from(D)
+      .where(or(and(eq(D.taskId, me.id), eq(D.dependsOnId, other.id)), and(eq(D.taskId, other.id), eq(D.dependsOnId, me.id))));
+    if (existing) throw conflict("These tasks are already linked");
+    if (input.relation !== "relates" && (await reaches(blocker, waiter, tx))) {
+      throw new ApiError("bad_request", "That dependency would create a cycle");
+    }
+    const [o] = await tx
+      .select({ number: T.number, key: schema.projects.key })
+      .from(T)
+      .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+      .where(eq(T.id, other.id));
     await tx.insert(D).values({ taskId: waiter, dependsOnId: blocker, type: input.relation === "relates" ? "relates" : "blocks" });
     await logChange(tx, actor, {
       entityType: "task",
@@ -99,8 +98,7 @@ export async function addDependency(actor: Actor, taskRef: string | number, inpu
 
 export async function removeDependency(actor: Actor, taskRef: string | number, otherRef: string | number) {
   const me = await taskIdFor(actor, taskRef, { edit: true });
-  const other = await taskIdFor(actor, otherRef);
-  if (other.projectId !== me.projectId) await assertProjectNotArchived(other.projectId);
+  const other = await taskIdFor(actor, otherRef, { edit: true });
   const removed = await db
     .delete(D)
     .where(or(and(eq(D.taskId, me.id), eq(D.dependsOnId, other.id)), and(eq(D.taskId, other.id), eq(D.dependsOnId, me.id))))

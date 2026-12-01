@@ -35,7 +35,7 @@ export const commentTools = [
     name: "add_comment",
     title: "Comment on task",
     description: "Posts a comment on a task as you; it is shown with an agent badge.",
-    input: { task: ref.describe("Task key like PJ-12, or id"), body: z.string().min(1).max(20_000).describe("Plain text or Markdown") },
+    input: { task: ref.describe("Task key like PJ-12, or id"), body: z.string().trim().min(1).max(20_000).describe("Plain text or Markdown") },
     run: async (actor, a) => {
       const c = await createComment(actor, a.task, { body: a.body.trim() });
       return { id: c.id, task: String(a.task), createdAt: c.createdAt };

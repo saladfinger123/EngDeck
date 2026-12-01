@@ -251,6 +251,7 @@ export const updateMeInput = z.object({
 });
 
 export async function updateMe(actor: Actor, input: z.infer<typeof updateMeInput>) {
+  if (actor.viaApiKey) throw forbidden("Account profile cannot be modified with an API key");
   await db
     .update(schema.users)
     .set({ ...input, ...(input.email !== undefined && { email: input.email || null }) })
@@ -262,6 +263,7 @@ export async function updateMe(actor: Actor, input: z.infer<typeof updateMeInput
 export const changePasswordInput = z.object({ currentPassword: z.string().min(1), newPassword: password });
 
 export async function changePassword(actor: Actor, input: z.infer<typeof changePasswordInput>) {
+  if (actor.viaApiKey) throw forbidden("Password cannot be changed with an API key");
   if (!(await verifyPassword(input.currentPassword, actor.user.passwordHash))) {
     throw new ApiError("bad_request", "Current password is incorrect", { field: "currentPassword" });
   }

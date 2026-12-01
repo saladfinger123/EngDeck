@@ -133,6 +133,7 @@ export type ImportErrorCode =
   | "display_name_required"
   | "password_missing"
   | "password_short"
+  | "password_too_long"
   | "email_invalid"
   | "department_unknown"
   | "department_ambiguous"
@@ -190,7 +191,7 @@ async function readRows(data: ArrayBuffer) {
 }
 
 const USERNAME = /^[a-zA-Z0-9_.-]{2,64}$/;
-const EMAIL = z.string().email();
+const EMAIL = z.string().email().max(255);
 
 export async function importUsers(actor: Actor, data: ArrayBuffer, opts: z.infer<typeof importOptions>) {
   if (!isAdmin(actor)) throw forbidden();
@@ -216,6 +217,7 @@ export async function importUsers(actor: Actor, data: ArrayBuffer, opts: z.infer
     const password = v.password || defaultPassword;
     if (!password) errors.push("password_missing");
     else if (password.length < 6) errors.push("password_short");
+    else if (password.length > 128) errors.push("password_too_long");
     if (v.email && !EMAIL.safeParse(v.email).success) errors.push("email_invalid");
     let departmentId: number | null = null;
     if (v.department) {
@@ -229,7 +231,8 @@ export async function importUsers(actor: Actor, data: ArrayBuffer, opts: z.infer
         else errors.push("department_unknown");
       }
     }
-    const role = v.role ? ROLE_VALUES[v.role.toLowerCase()] : "employee";
+    const roleKey = v.role.toLowerCase();
+    const role = v.role ? (Object.hasOwn(ROLE_VALUES, roleKey) ? ROLE_VALUES[roleKey] : undefined) : "employee";
     if (!role) errors.push("role_unknown");
     return {
       row,

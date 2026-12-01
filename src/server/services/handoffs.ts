@@ -62,12 +62,14 @@ export async function createHandoff(actor: Actor, taskRef: string | number, inpu
   if (!htmlText(input.content).trim()) throw new ApiError("validation_failed", "Content is required", [{ path: "content" }]);
   const role = await memberRole(projectId, input.toUserId);
   if (!role || role === "viewer") throw new ApiError("bad_request", "The recipient must be a project member who can edit tasks");
-  const [pending] = await db.select({ id: H.id }).from(H).where(and(eq(H.taskId, id), eq(H.status, "pending")));
-  if (pending) throw new ApiError("conflict", "This task already has a pending handover");
   const info = await taskInfo(id);
   const [recipient] = await db.select({ name: schema.users.displayName }).from(schema.users).where(eq(schema.users.id, input.toUserId));
 
   await db.transaction(async (tx) => {
+    const lockedTask = await tx.execute(sql`select id from tasks where id = ${id} and deleted_at is null for update`);
+    if (!lockedTask.length) throw notFound("Task");
+    const [pending] = await tx.select({ id: H.id }).from(H).where(and(eq(H.taskId, id), eq(H.status, "pending")));
+    if (pending) throw new ApiError("conflict", "This task already has a pending handover");
     const [{ next }] = await tx
       .select({ next: sql<number>`coalesce(max(${H.round}), 0) + 1` })
       .from(H)
@@ -108,10 +110,12 @@ async function loadHandoff(actor: Actor, handoffId: number) {
 export async function respondHandoff(actor: Actor, handoffId: number, input: z.infer<typeof respondHandoffInput>) {
   const { h, task } = await loadHandoff(actor, handoffId);
   await assertCanEditContent(actor, task.projectId);
-  if (h.status !== "pending") throw new ApiError("conflict", "This handover has already been answered");
   if (h.toUserId !== actor.user.id && !isAdmin(actor)) throw forbidden("Only the recipient can respond to this handover");
   const info = await taskInfo(h.taskId);
   await db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(H).where(eq(H.id, h.id)).for("update");
+    if (!locked) throw notFound("Handover");
+    if (locked.status !== "pending") throw new ApiError("conflict", "This handover has already been answered");
     await tx.update(H).set({ status: input.status, respondedAt: new Date() }).where(eq(H.id, h.id));
     if (input.status === "accepted" && h.toUserId && info.assigneeId !== h.toUserId) {
       const people = await tx
@@ -151,9 +155,11 @@ export async function respondHandoff(actor: Actor, handoffId: number, input: z.i
 export async function withdrawHandoff(actor: Actor, handoffId: number) {
   const { h, task } = await loadHandoff(actor, handoffId);
   await assertCanEditContent(actor, task.projectId);
-  if (h.status !== "pending") throw new ApiError("conflict", "Only pending handovers can be withdrawn");
   if (h.fromUserId !== actor.user.id && !isAdmin(actor)) throw forbidden("Only the sender can withdraw this handover");
   await db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(H).where(eq(H.id, h.id)).for("update");
+    if (!locked) throw notFound("Handover");
+    if (locked.status !== "pending") throw new ApiError("conflict", "Only pending handovers can be withdrawn");
     await tx.delete(H).where(eq(H.id, h.id));
     await logChange(tx, actor, {
       entityType: "task",

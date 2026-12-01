@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { Actor } from "../auth";
-import { notFound } from "../errors";
+import { ApiError, notFound } from "../errors";
 import { logChange } from "./common";
 import { getDoc } from "./docs";
 import { visibleProjectIds } from "./projects";
@@ -31,6 +31,9 @@ export const linkDocInput = z.object({ docId: z.number().int().positive() });
 export async function linkTaskDoc(actor: Actor, taskRef: string | number, docId: number) {
   const { id, projectId } = await taskIdFor(actor, taskRef, { edit: true });
   const doc = await getDoc(actor, docId);
+  if (doc.scope === "project" && doc.projectId !== projectId) {
+    throw new ApiError("bad_request", "Cannot link a document from another project");
+  }
   const inserted = await db.insert(TD).values({ taskId: id, docId }).onConflictDoNothing().returning();
   if (inserted.length) {
     await logChange(db, actor, { entityType: "task", entityId: id, projectId, action: "doc_linked", meta: { docId, title: doc.title } });
@@ -45,8 +48,17 @@ export async function unlinkTaskDoc(actor: Actor, taskRef: string | number, docI
     .where(and(eq(TD.taskId, id), eq(TD.docId, docId)))
     .returning();
   if (!removed.length) throw notFound("Link");
-  const [doc] = await db.select({ title: D.title }).from(D).where(eq(D.id, docId));
-  await logChange(db, actor, { entityType: "task", entityId: id, projectId, action: "doc_unlinked", meta: { docId, title: doc?.title } });
+  const [doc] = await db.select({ title: D.title, scope: D.scope, projectId: D.projectId }).from(D).where(eq(D.id, docId));
+  const ids = await visibleProjectIds(actor);
+  const canSeeDocTitle =
+    doc && (doc.scope !== "project" || doc.projectId === projectId || !ids || (doc.projectId != null && ids.includes(doc.projectId)));
+  await logChange(db, actor, {
+    entityType: "task",
+    entityId: id,
+    projectId,
+    action: "doc_unlinked",
+    meta: canSeeDocTitle ? { docId, title: doc.title } : { docId },
+  });
 }
 
 export async function listDocTasks(actor: Actor, docId: number) {

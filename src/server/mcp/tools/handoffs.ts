@@ -1,6 +1,5 @@
 import "server-only";
 import { z } from "zod";
-import { ApiError } from "../../errors";
 import {
   createHandoff,
   createHandoffInput,
@@ -10,7 +9,7 @@ import {
   withdrawHandoff,
 } from "../../services/handoffs";
 import { defineTool, ref } from "../define";
-import { userId } from "../resolve";
+import { requireUserId } from "../resolve";
 
 const person = (u: { username: string; displayName: string } | null | undefined) =>
   u ? `${u.displayName} (@${u.username})` : null;
@@ -49,8 +48,7 @@ export const handoffTools = [
       content: z.string().min(1).max(100_000).describe("Handover notes (HTML or plain text)"),
     },
     run: async (actor, a) => {
-      const toUserId = await userId(actor, a.to);
-      if (toUserId == null) throw new ApiError("bad_request", "Recipient is required");
+      const toUserId = await requireUserId(actor, a.to);
       const content = a.content.trim().startsWith("<")
         ? a.content
         : `<p>${a.content.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`;

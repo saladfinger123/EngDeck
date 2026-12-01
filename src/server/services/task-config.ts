@@ -129,18 +129,28 @@ export async function createConfig(actor: Actor, kind: ConfigKind, raw: unknown)
   return listConfig(kind);
 }
 
+function globalScopeFilter(kind: ConfigKind) {
+  if (kind === "statuses") return isNull(schema.taskStatuses.projectId);
+  if (kind === "types") return isNull(schema.taskTypes.projectId);
+  return undefined;
+}
+
 export async function updateConfig(actor: Actor, kind: ConfigKind, id: number, raw: unknown) {
   assertAdmin(actor);
   const input = configUpdate[kind].parse(raw);
   const table = tableFor(kind);
-  const [before] = await db.select({ id: table.id, isSystem: table.isSystem }).from(table).where(eq(table.id, id));
+  const scopeWhere = globalScopeFilter(kind);
+  const [before] = await db
+    .select({ id: table.id, isSystem: table.isSystem })
+    .from(table)
+    .where(scopeWhere ? and(eq(table.id, id), scopeWhere) : eq(table.id, id));
   if (!before) throw notFound("Item");
   if (kind === "statuses") {
     const v = input as z.infer<typeof configUpdate.statuses>;
     if (v.category && v.category !== "todo") await assertKeepsTodo(id);
-    await db.update(schema.taskStatuses).set(v).where(eq(schema.taskStatuses.id, id));
+    await db.update(schema.taskStatuses).set(v).where(and(eq(schema.taskStatuses.id, id), isNull(schema.taskStatuses.projectId)));
   } else if (kind === "types") {
-    await db.update(schema.taskTypes).set(input).where(eq(schema.taskTypes.id, id));
+    await db.update(schema.taskTypes).set(input).where(and(eq(schema.taskTypes.id, id), isNull(schema.taskTypes.projectId)));
   } else {
     await db.update(schema.taskPriorities).set(input).where(eq(schema.taskPriorities.id, id));
   }
@@ -161,8 +171,8 @@ export async function reorderConfig(actor: Actor, kind: ConfigKind, ids: number[
   assertAdmin(actor);
   await db.transaction(async (tx) => {
     for (const [i, id] of ids.entries()) {
-      if (kind === "statuses") await tx.update(schema.taskStatuses).set({ sortOrder: i + 1 }).where(eq(schema.taskStatuses.id, id));
-      else if (kind === "types") await tx.update(schema.taskTypes).set({ sortOrder: i + 1 }).where(eq(schema.taskTypes.id, id));
+      if (kind === "statuses") await tx.update(schema.taskStatuses).set({ sortOrder: i + 1 }).where(and(eq(schema.taskStatuses.id, id), isNull(schema.taskStatuses.projectId)));
+      else if (kind === "types") await tx.update(schema.taskTypes).set({ sortOrder: i + 1 }).where(and(eq(schema.taskTypes.id, id), isNull(schema.taskTypes.projectId)));
       else await tx.update(schema.taskPriorities).set({ level: ids.length - i }).where(eq(schema.taskPriorities.id, id));
     }
   });
@@ -174,12 +184,19 @@ export async function reorderConfig(actor: Actor, kind: ConfigKind, ids: number[
 export async function deleteConfig(actor: Actor, kind: ConfigKind, id: number, replaceWith?: number) {
   assertAdmin(actor);
   const table = tableFor(kind);
-  const [item] = await db.select({ id: table.id, isSystem: table.isSystem }).from(table).where(eq(table.id, id));
+  const scopeWhere = globalScopeFilter(kind);
+  const [item] = await db
+    .select({ id: table.id, isSystem: table.isSystem })
+    .from(table)
+    .where(scopeWhere ? and(eq(table.id, id), scopeWhere) : eq(table.id, id));
   if (!item) throw notFound("Item");
   if (item.isSystem) throw new ApiError("bad_request", "Built-in items cannot be deleted");
   if (replaceWith === id) throw new ApiError("bad_request", "Choose a different replacement");
   if (replaceWith) {
-    const [r] = await db.select({ id: table.id }).from(table).where(eq(table.id, replaceWith));
+    const [r] = await db
+      .select({ id: table.id })
+      .from(table)
+      .where(scopeWhere ? and(eq(table.id, replaceWith), scopeWhere) : eq(table.id, replaceWith));
     if (!r) throw new ApiError("bad_request", "Unknown replacement");
   }
   const col = taskColumn(kind);

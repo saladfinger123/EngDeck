@@ -203,7 +203,7 @@ function toDeliveryDTO(d: typeof D.$inferSelect) {
 
 export type DeliveryDTO = ReturnType<typeof toDeliveryDTO>;
 
-async function deliverNow(actor: Actor, webhookId: number, event: string, payload: unknown) {
+async function deliverNow(webhookId: number, event: string, payload: unknown) {
   const [row] = await db.insert(D).values({ webhookId, event, payload, nextAttemptAt: null }).returning({ id: D.id });
   await deliver(row.id);
   const [d] = await db.select().from(D).where(eq(D.id, row.id));
@@ -224,13 +224,20 @@ export async function testWebhook(actor: Actor, id: number) {
     changes: [],
     meta: { message: "EngDeck webhook test" },
   };
-  return deliverNow(actor, id, "ping", payload);
+  return deliverNow(id, "ping", payload);
 }
 
 /** Re-sends a past delivery as a new delivery entry. */
 export async function redeliver(actor: Actor, deliveryId: number) {
   requireAdminActor(actor);
-  const [d] = await db.select().from(D).where(eq(D.id, deliveryId));
-  if (!d) throw notFound("Delivery");
-  return deliverNow(actor, d.webhookId, d.event, d.payload);
+  const [row] = await db
+    .select({ delivery: D, isActive: W.isActive })
+    .from(D)
+    .innerJoin(W, eq(W.id, D.webhookId))
+    .where(eq(D.id, deliveryId));
+  if (!row) throw notFound("Delivery");
+  if (!row.isActive && row.delivery.event !== "ping") {
+    throw new ApiError("conflict", "Cannot redeliver while webhook is disabled");
+  }
+  return deliverNow(row.delivery.webhookId, row.delivery.event, row.delivery.payload);
 }

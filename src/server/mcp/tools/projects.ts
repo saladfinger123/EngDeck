@@ -16,7 +16,7 @@ import {
   type ProjectDTO,
 } from "../../services/projects";
 import { date, defineTool, ref } from "../define";
-import { projectId, userId } from "../resolve";
+import { projectId, requireUserId } from "../resolve";
 
 const summary = (p: ProjectDTO) => ({
   id: p.id,
@@ -74,7 +74,7 @@ export const projectTools = [
       members: z.array(ref).optional().describe("Usernames or ids added as members"),
     },
     run: async (actor, a) => {
-      const memberIds = await Promise.all((a.members ?? []).map(async (m) => (await userId(actor, m))!));
+      const memberIds = await Promise.all((a.members ?? []).map((m) => requireUserId(actor, m)));
       const p = await createProject(actor, createProjectInput.parse({ ...a, memberIds }));
       return { ...summary(p), members: await members(actor, p.id) };
     },
@@ -96,7 +96,7 @@ export const projectTools = [
     },
     run: async (actor, a) => {
       const id = await projectId(actor, a.project);
-      const ownerId = a.owner === undefined ? undefined : ((await userId(actor, a.owner)) ?? undefined);
+      const ownerId = a.owner === undefined ? undefined : await requireUserId(actor, a.owner);
       const { project: _p, owner: _o, ...rest } = a;
       void _p;
       void _o;
@@ -121,7 +121,7 @@ export const projectTools = [
     destructive: true,
     run: async (actor, a) => {
       const id = await projectId(actor, a.project);
-      await addMember(actor, id, memberInput.parse({ userId: await userId(actor, a.user), role: a.role }));
+      await addMember(actor, id, memberInput.parse({ userId: await requireUserId(actor, a.user), role: a.role }));
       return members(actor, id);
     },
   }),
@@ -134,7 +134,7 @@ export const projectTools = [
     destructive: true,
     run: async (actor, a) => {
       const id = await projectId(actor, a.project);
-      await removeMember(actor, id, (await userId(actor, a.user))!);
+      await removeMember(actor, id, await requireUserId(actor, a.user));
       return members(actor, id);
     },
   }),

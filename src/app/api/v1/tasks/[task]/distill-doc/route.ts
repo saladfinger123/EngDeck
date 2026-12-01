@@ -4,5 +4,5 @@ import { distillTaskDocInput, distillTaskToDoc } from "@/server/services/docs";
 
 export const POST = route<{ task: string }>(async (req, { task }) => {
   const actor = await requireActor();
-  return ok(await distillTaskToDoc(actor, decodeURIComponent(task), await parseBody(req, distillTaskDocInput)));
+  return ok(await distillTaskToDoc(actor, task, await parseBody(req, distillTaskDocInput)));
 });

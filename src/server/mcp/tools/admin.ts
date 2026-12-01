@@ -9,10 +9,9 @@ import {
   updateDepartment,
 } from "../../services/departments";
 import { listDisciplines } from "../../services/disciplines";
-import { ApiError } from "../../errors";
 import { createUser, createUserInput, deleteUser, listUsers, updateUser, updateUserInput, type UserDTO } from "../../services/users";
 import { defineTool, ref } from "../define";
-import { userId } from "../resolve";
+import { requireUserId, userId } from "../resolve";
 
 const user = (u: UserDTO) => ({
   id: u.id,
@@ -93,7 +92,7 @@ export const userTools = [
     adminOnly: true,
     run: async (actor, a) => {
       const { user: ref, ...rest } = a;
-      return user(await updateUser(actor, (await userId(actor, ref))!, updateUserInput.parse(rest)));
+      return user(await updateUser(actor, await requireUserId(actor, ref), updateUserInput.parse(rest)));
     },
   }),
 
@@ -108,10 +107,7 @@ export const userTools = [
     adminOnly: true,
     destructive: true,
     run: async (actor, a) => {
-      const id = await userId(actor, a.user);
-      if (typeof id !== "number" || id <= 0) {
-        throw new ApiError("bad_request", "Valid user id or username is required");
-      }
+      const id = await requireUserId(actor, a.user);
       const deleted = await deleteUser(actor, id);
       return { deleted: true, ...deleted };
     },

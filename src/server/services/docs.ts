@@ -24,7 +24,7 @@ import {
 import { isProjectAllowedByScope, isProjectScopedKey } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, forbidden, notFound } from "../errors";
-import { escapeLike, logChange } from "./common";
+import { escapeLike, logChange, type DbOrTx } from "./common";
 import { orgDeleteOrMoveAllowed, projectScopedBlocksNonProject } from "./doc-acl";
 import { shouldSnapshotDoc } from "./doc-snapshot";
 import { assertValidDisciplineCode } from "./disciplines";
@@ -336,9 +336,9 @@ export async function listDocs(actor: Actor, query: z.infer<typeof listDocsQuery
   return rows.map((r) => toItem(r, { at: r.at }));
 }
 
-async function ancestors(doc: DocRow): Promise<{ id: number; title: string }[]> {
+async function ancestors(doc: Pick<DocRow, "parentId">, executor: DbOrTx = db): Promise<{ id: number; title: string }[]> {
   if (!doc.parentId) return [];
-  const rows = await db.execute<{ id: number; title: string }>(sql`
+  const rows = await executor.execute<{ id: number; title: string }>(sql`
     with recursive tree(id, title, parent_id, depth, visited) as (
       select d.id, d.title, d.parent_id, 1, array[d.id]
       from ${D} d
@@ -367,6 +367,8 @@ async function loadDoc(actor: Actor, id: number) {
       department: itemSelection.department,
       supersededBy: {
         id: supersededTarget.id,
+        scope: supersededTarget.scope,
+        projectId: supersededTarget.projectId,
         title: supersededTarget.title,
         docNo: supersededTarget.docNo,
         revision: supersededTarget.revision,
@@ -381,7 +383,7 @@ async function loadDoc(actor: Actor, id: number) {
     .leftJoin(supersededTarget, eq(supersededTarget.id, D.supersededByDocId))
     .where(eq(D.id, id));
   const me = actor.user.id;
-  const [children, backlinks, [fav], [follow], [followers], [revCount], path, canEdit, canDelete] = await Promise.all([
+  const [children, backlinks, [fav], [follow], [followers], [revCount], path, canEdit, canDelete, visibleIds] = await Promise.all([
     db
       .select({
         id: D.id,
@@ -419,11 +421,17 @@ async function loadDoc(actor: Actor, id: number) {
     ancestors(r.doc),
     canEditDoc(actor, r.doc),
     canDeleteOrMoveDoc(actor, r.doc),
+    visibleProjectIds(actor),
   ]);
-  const supersededBy =
-    r.supersededBy?.id && !r.supersededBy.deletedAt
-      ? { id: r.supersededBy.id, title: r.supersededBy.title, docNo: r.supersededBy.docNo, revision: r.supersededBy.revision }
-      : null;
+  const supersededVisible =
+    r.supersededBy?.id &&
+    !r.supersededBy.deletedAt &&
+    (r.supersededBy.scope !== "project" ||
+      visibleIds === null ||
+      (r.supersededBy.projectId != null && visibleIds.includes(r.supersededBy.projectId)));
+  const supersededBy = supersededVisible
+    ? { id: r.supersededBy!.id, title: r.supersededBy!.title, docNo: r.supersededBy!.docNo, revision: r.supersededBy!.revision }
+    : null;
   return {
     id: r.doc.id,
     title: r.doc.title,
@@ -670,27 +678,51 @@ export async function updateDoc(actor: Actor, id: number, input: z.infer<typeof 
     patch.parentId = input.parentId;
   }
 
-  const changes: FieldChange[] = [];
-  if (patch.title !== undefined && patch.title !== before.title) changes.push({ field: "title", from: before.title, to: patch.title });
-  if (patch.content !== undefined) changes.push({ field: "content", from: null, to: null });
-  if (patch.docNo !== undefined && patch.docNo !== before.docNo) changes.push({ field: "docNo", from: before.docNo, to: patch.docNo });
-  if (patch.docType !== undefined && patch.docType !== before.docType) changes.push({ field: "docType", from: before.docType, to: patch.docType });
-  if (patch.discipline !== undefined && patch.discipline !== before.discipline) changes.push({ field: "discipline", from: before.discipline, to: patch.discipline });
-  if (patch.revision !== undefined && patch.revision !== before.revision) changes.push({ field: "revision", from: before.revision, to: patch.revision });
-  if (patch.docStatus !== undefined && patch.docStatus !== before.docStatus) changes.push({ field: "docStatus", from: before.docStatus, to: patch.docStatus });
-  if (patch.pinnedForAi !== undefined && patch.pinnedForAi !== before.pinnedForAi) changes.push({ field: "pinnedForAi", from: before.pinnedForAi, to: patch.pinnedForAi });
-  if (patch.aiPolicy !== undefined && patch.aiPolicy !== before.aiPolicy) changes.push({ field: "aiPolicy", from: before.aiPolicy, to: patch.aiPolicy });
-
   await db.transaction(async (tx) => {
+    if (input.parentId) {
+      const [lo, hi] = id < input.parentId ? [id, input.parentId] : [input.parentId, id];
+      await tx.execute(sql`select id from docs where id in (${lo}, ${hi}) and deleted_at is null order by id for update`);
+    }
     const [locked] = await tx
       .select()
       .from(D)
       .where(and(eq(D.id, id), isNull(D.deletedAt)))
       .for("update");
     if (!locked) throw notFound("Document");
+    if (!(await canEditDoc(actor, locked))) throw forbidden("You cannot edit this document");
+    assertAiPolicy(actor, locked, "update");
     if (input.expectedUpdatedAt && !timestampsMatch(locked.updatedAt, input.expectedUpdatedAt)) {
       throw new ApiError("conflict", "This document has changed. Reload it and try again.");
     }
+    if (input.parentId !== undefined && input.parentId !== locked.parentId) {
+      if (!(await canDeleteOrMoveDoc(actor, locked))) {
+        throw forbidden("Only the document author or an administrator can move organization documents");
+      }
+      if (input.parentId) {
+        const [parent] = await tx
+          .select()
+          .from(D)
+          .where(and(eq(D.id, input.parentId), await visibleWhere(actor)));
+        if (!parent) throw notFound("Document");
+        if (parent.scope !== locked.scope || parent.projectId !== locked.projectId || parent.departmentId !== locked.departmentId) {
+          throw new ApiError("bad_request", "A page can only move within its own space");
+        }
+        const chain = [parent.id, ...(await ancestors(parent, tx)).map((a) => a.id)];
+        if (chain.includes(id)) throw new ApiError("bad_request", "A page cannot be moved under itself");
+      }
+      patch.parentId = input.parentId;
+    }
+
+    const changes: FieldChange[] = [];
+    if (patch.title !== undefined && patch.title !== locked.title) changes.push({ field: "title", from: locked.title, to: patch.title });
+    if (patch.content !== undefined) changes.push({ field: "content", from: null, to: null });
+    if (patch.docNo !== undefined && patch.docNo !== locked.docNo) changes.push({ field: "docNo", from: locked.docNo, to: patch.docNo });
+    if (patch.docType !== undefined && patch.docType !== locked.docType) changes.push({ field: "docType", from: locked.docType, to: patch.docType });
+    if (patch.discipline !== undefined && patch.discipline !== locked.discipline) changes.push({ field: "discipline", from: locked.discipline, to: patch.discipline });
+    if (patch.revision !== undefined && patch.revision !== locked.revision) changes.push({ field: "revision", from: locked.revision, to: patch.revision });
+    if (patch.docStatus !== undefined && patch.docStatus !== locked.docStatus) changes.push({ field: "docStatus", from: locked.docStatus, to: patch.docStatus });
+    if (patch.pinnedForAi !== undefined && patch.pinnedForAi !== locked.pinnedForAi) changes.push({ field: "pinnedForAi", from: locked.pinnedForAi, to: patch.pinnedForAi });
+    if (patch.aiPolicy !== undefined && patch.aiPolicy !== locked.aiPolicy) changes.push({ field: "aiPolicy", from: locked.aiPolicy, to: patch.aiPolicy });
     const shouldSnapshot = shouldSnapshotDoc(patch, locked);
     const updated = await tx
       .update(D)
@@ -882,6 +914,11 @@ export async function restoreDocRevision(actor: Actor, docId: number, revisionId
       .where(and(eq(D.id, docId), isNull(D.deletedAt)))
       .for("update");
     if (!locked) throw notFound("Document");
+    if (locked.scope === "project" && locked.projectId != null) {
+      await assertCanEditContent(actor, locked.projectId);
+    }
+    if (!(await canEditDoc(actor, locked))) throw forbidden("You cannot edit this document");
+    assertAiPolicy(actor, locked, "restore");
     await saveRevisionSnapshot(tx, actor, locked, `Auto-backup before restoring v${target.versionNo}`);
     await tx
       .update(D)
@@ -912,212 +949,215 @@ export async function initProjectDocSkeleton(actor: Actor, projectRef: string | 
     throw forbidden("You cannot create documents in this project");
   }
 
-  const existing = await db
-    .select({ id: D.id, parentId: D.parentId, title: D.title, docType: D.docType, pinnedForAi: D.pinnedForAi })
-    .from(D)
-    .where(and(eq(D.projectId, project.id), eq(D.scope, "project"), isNull(D.deletedAt)));
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select id from projects where id = ${project.id} for update`);
+    const existing = await tx
+      .select({ id: D.id, parentId: D.parentId, title: D.title, docType: D.docType, pinnedForAi: D.pinnedForAi })
+      .from(D)
+      .where(and(eq(D.projectId, project.id), eq(D.scope, "project"), isNull(D.deletedAt)));
 
-  const rootByTitle = new Map(existing.filter((d) => !d.parentId).map((d) => [d.title.trim(), d]));
-  let created = 0;
-  let skipped = 0;
-  const folderIds: Record<string, number> = {};
+    const rootByTitle = new Map(existing.filter((d) => !d.parentId).map((d) => [d.title.trim(), d]));
+    let created = 0;
+    let skipped = 0;
+    const folderIds: Record<string, number> = {};
 
-  for (const folder of PROJECT_DOC_SKELETON) {
-    const found = rootByTitle.get(folder.title);
-    if (found) {
-      folderIds[folder.title] = found.id;
-      skipped++;
-      continue;
-    }
-    const content = markdownToTiptap(folder.summaryMarkdown);
-    const [row] = await db
-      .insert(D)
-      .values({
-        title: folder.title,
-        scope: "project",
-        projectId: project.id,
-        docType: folder.docType,
-        docStatus: folder.docStatus,
-        aiPolicy: folder.aiPolicy,
-        content,
-        contentText: tiptapText(content),
-        authorId: actor.user.id,
-        updatedById: actor.user.id,
-        sortOrder: folder.sortOrder,
-      })
-      .returning({ id: D.id });
-    await db.insert(schema.docFollows).values({ userId: actor.user.id, docId: row.id }).onConflictDoNothing();
-    await logChange(db, actor, { entityType: "doc", entityId: row.id, projectId: project.id, action: "created", meta: { title: folder.title } });
-    folderIds[folder.title] = row.id;
-    created++;
-  }
-
-  const briefFolderId = folderIds["00-项目背景与接口"];
-  let briefDocId: number | null = null;
-  if (briefFolderId) {
-    const existingBrief = existing.find(
-      (d) =>
-        (d.parentId === briefFolderId && d.title.trim() === "项目背景卡") ||
-        (d.docType === "brief" && d.pinnedForAi),
-    );
-    if (existingBrief) {
-      briefDocId = existingBrief.id;
-      skipped++;
-    } else {
-      const md = buildProjectBriefMarkdown(project);
-      const content = markdownToTiptap(md);
-      const [briefRow] = await db
+    for (const folder of PROJECT_DOC_SKELETON) {
+      const found = rootByTitle.get(folder.title);
+      if (found) {
+        folderIds[folder.title] = found.id;
+        skipped++;
+        continue;
+      }
+      const content = markdownToTiptap(folder.summaryMarkdown);
+      const [row] = await tx
         .insert(D)
         .values({
-          title: "项目背景卡",
+          title: folder.title,
           scope: "project",
           projectId: project.id,
-          parentId: briefFolderId,
-          docNo: `${project.key}-BRIEF-001`,
-          docType: "brief",
-          discipline: "general",
-          revision: "Rev 0",
-          docStatus: "effective",
-          pinnedForAi: true,
-          aiPolicy: "append_only",
+          docType: folder.docType,
+          docStatus: folder.docStatus,
+          aiPolicy: folder.aiPolicy,
           content,
           contentText: tiptapText(content),
           authorId: actor.user.id,
           updatedById: actor.user.id,
-          sortOrder: 1,
+          sortOrder: folder.sortOrder,
         })
         .returning({ id: D.id });
-      await syncDocLinks(db, briefRow.id, content, tiptapText(content));
-      await db.insert(schema.docFollows).values({ userId: actor.user.id, docId: briefRow.id }).onConflictDoNothing();
-      await logChange(db, actor, { entityType: "doc", entityId: briefRow.id, projectId: project.id, action: "created", meta: { title: "项目背景卡" } });
-      briefDocId = briefRow.id;
+      await tx.insert(schema.docFollows).values({ userId: actor.user.id, docId: row.id }).onConflictDoNothing();
+      await logChange(tx, actor, { entityType: "doc", entityId: row.id, projectId: project.id, action: "created", meta: { title: folder.title } });
+      folderIds[folder.title] = row.id;
       created++;
     }
-  }
 
-  let schemaDocId: number | null = null;
-  if (briefFolderId) {
-    const existingSchema = existing.find(
-      (d) =>
-        (d.parentId === briefFolderId && d.title.trim() === "知识库巡检规则") ||
-        d.title.trim() === `${project.key} · ${project.name} 知识库巡检规则`,
-    );
-    if (existingSchema) {
-      schemaDocId = existingSchema.id;
-      skipped++;
-    } else {
-      const md = buildWikiSchemaMarkdown(project);
-      const content = markdownToTiptap(md);
-      const text = tiptapText(content);
-      const [schemaRow] = await db
-        .insert(D)
-        .values({
-          title: "知识库巡检规则",
-          scope: "project",
-          projectId: project.id,
-          parentId: briefFolderId,
-          docNo: `${project.key}-SCHEMA-001`,
-          docType: "baseline",
-          discipline: "general",
-          revision: "Rev 0",
-          docStatus: "effective",
-          pinnedForAi: false,
-          aiPolicy: "read_only",
-          content,
-          contentText: text,
-          authorId: actor.user.id,
-          updatedById: actor.user.id,
-          sortOrder: 3,
-        })
-        .returning({ id: D.id });
-      await syncDocLinks(db, schemaRow.id, content, text);
-      await db.insert(schema.docFollows).values({ userId: actor.user.id, docId: schemaRow.id }).onConflictDoNothing();
-      await logChange(db, actor, { entityType: "doc", entityId: schemaRow.id, projectId: project.id, action: "created", meta: { title: "知识库巡检规则" } });
-      schemaDocId = schemaRow.id;
-      created++;
+    const briefFolderId = folderIds["00-项目背景与接口"];
+    let briefDocId: number | null = null;
+    if (briefFolderId) {
+      const existingBrief = existing.find(
+        (d) =>
+          (d.parentId === briefFolderId && d.title.trim() === "项目背景卡") ||
+          (d.docType === "brief" && d.pinnedForAi),
+      );
+      if (existingBrief) {
+        briefDocId = existingBrief.id;
+        skipped++;
+      } else {
+        const md = buildProjectBriefMarkdown(project);
+        const content = markdownToTiptap(md);
+        const [briefRow] = await tx
+          .insert(D)
+          .values({
+            title: "项目背景卡",
+            scope: "project",
+            projectId: project.id,
+            parentId: briefFolderId,
+            docNo: `${project.key}-BRIEF-001`,
+            docType: "brief",
+            discipline: "general",
+            revision: "Rev 0",
+            docStatus: "effective",
+            pinnedForAi: true,
+            aiPolicy: "append_only",
+            content,
+            contentText: tiptapText(content),
+            authorId: actor.user.id,
+            updatedById: actor.user.id,
+            sortOrder: 1,
+          })
+          .returning({ id: D.id });
+        await syncDocLinks(tx, briefRow.id, content, tiptapText(content));
+        await tx.insert(schema.docFollows).values({ userId: actor.user.id, docId: briefRow.id }).onConflictDoNothing();
+        await logChange(tx, actor, { entityType: "doc", entityId: briefRow.id, projectId: project.id, action: "created", meta: { title: "项目背景卡" } });
+        briefDocId = briefRow.id;
+        created++;
+      }
     }
-  }
 
-  const archiveFolderId = folderIds["04-会议纪要（MOM）与历史归档"];
-  let logDocId: number | null = null;
-  if (archiveFolderId) {
-    const existingLog = existing.find((d) => d.title.trim() === "知识库维护与巡检日志");
-    if (existingLog) {
-      logDocId = existingLog.id;
-      skipped++;
-    } else {
-      const md = buildWikiLogMarkdown(project);
-      const content = markdownToTiptap(md);
-      const text = tiptapText(content);
-      const [logRow] = await db
-        .insert(D)
-        .values({
-          title: "知识库维护与巡检日志",
-          scope: "project",
-          projectId: project.id,
-          parentId: archiveFolderId,
-          docNo: `${project.key}-LOG-001`,
-          docType: "archive",
-          discipline: "general",
-          revision: "Rev 0",
-          docStatus: "effective",
-          pinnedForAi: false,
-          aiPolicy: "append_only",
-          content,
-          contentText: text,
-          authorId: actor.user.id,
-          updatedById: actor.user.id,
-          sortOrder: 1,
-        })
-        .returning({ id: D.id });
-      await syncDocLinks(db, logRow.id, content, text);
-      await db.insert(schema.docFollows).values({ userId: actor.user.id, docId: logRow.id }).onConflictDoNothing();
-      await logChange(db, actor, { entityType: "doc", entityId: logRow.id, projectId: project.id, action: "created", meta: { title: "知识库维护与巡检日志" } });
-      logDocId = logRow.id;
-      created++;
+    let schemaDocId: number | null = null;
+    if (briefFolderId) {
+      const existingSchema = existing.find(
+        (d) =>
+          (d.parentId === briefFolderId && d.title.trim() === "知识库巡检规则") ||
+          d.title.trim() === `${project.key} · ${project.name} 知识库巡检规则`,
+      );
+      if (existingSchema) {
+        schemaDocId = existingSchema.id;
+        skipped++;
+      } else {
+        const md = buildWikiSchemaMarkdown(project);
+        const content = markdownToTiptap(md);
+        const text = tiptapText(content);
+        const [schemaRow] = await tx
+          .insert(D)
+          .values({
+            title: "知识库巡检规则",
+            scope: "project",
+            projectId: project.id,
+            parentId: briefFolderId,
+            docNo: `${project.key}-SCHEMA-001`,
+            docType: "baseline",
+            discipline: "general",
+            revision: "Rev 0",
+            docStatus: "effective",
+            pinnedForAi: false,
+            aiPolicy: "read_only",
+            content,
+            contentText: text,
+            authorId: actor.user.id,
+            updatedById: actor.user.id,
+            sortOrder: 3,
+          })
+          .returning({ id: D.id });
+        await syncDocLinks(tx, schemaRow.id, content, text);
+        await tx.insert(schema.docFollows).values({ userId: actor.user.id, docId: schemaRow.id }).onConflictDoNothing();
+        await logChange(tx, actor, { entityType: "doc", entityId: schemaRow.id, projectId: project.id, action: "created", meta: { title: "知识库巡检规则" } });
+        schemaDocId = schemaRow.id;
+        created++;
+      }
     }
-  }
 
-  let indexDocId: number | null = null;
-  if (briefFolderId) {
-    const existingIndex = existing.find((d) => d.parentId === briefFolderId && d.title.trim() === "知识库总索引");
-    if (existingIndex) {
-      indexDocId = existingIndex.id;
-      skipped++;
-    } else {
-      const md = buildWikiIndexMarkdown(project, { briefDocId, schemaDocId, logDocId });
-      const content = markdownToTiptap(md);
-      const text = tiptapText(content);
-      const [indexRow] = await db
-        .insert(D)
-        .values({
-          title: "知识库总索引",
-          scope: "project",
-          projectId: project.id,
-          parentId: briefFolderId,
-          docNo: `${project.key}-INDEX-001`,
-          docType: "brief",
-          discipline: "general",
-          revision: "Rev 0",
-          docStatus: "effective",
-          pinnedForAi: true,
-          aiPolicy: "editable",
-          content,
-          contentText: text,
-          authorId: actor.user.id,
-          updatedById: actor.user.id,
-          sortOrder: 2,
-        })
-        .returning({ id: D.id });
-      await syncDocLinks(db, indexRow.id, content, text);
-      await db.insert(schema.docFollows).values({ userId: actor.user.id, docId: indexRow.id }).onConflictDoNothing();
-      await logChange(db, actor, { entityType: "doc", entityId: indexRow.id, projectId: project.id, action: "created", meta: { title: "知识库总索引" } });
-      indexDocId = indexRow.id;
-      created++;
+    const archiveFolderId = folderIds["04-会议纪要（MOM）与历史归档"];
+    let logDocId: number | null = null;
+    if (archiveFolderId) {
+      const existingLog = existing.find((d) => d.title.trim() === "知识库维护与巡检日志");
+      if (existingLog) {
+        logDocId = existingLog.id;
+        skipped++;
+      } else {
+        const md = buildWikiLogMarkdown(project);
+        const content = markdownToTiptap(md);
+        const text = tiptapText(content);
+        const [logRow] = await tx
+          .insert(D)
+          .values({
+            title: "知识库维护与巡检日志",
+            scope: "project",
+            projectId: project.id,
+            parentId: archiveFolderId,
+            docNo: `${project.key}-LOG-001`,
+            docType: "archive",
+            discipline: "general",
+            revision: "Rev 0",
+            docStatus: "effective",
+            pinnedForAi: false,
+            aiPolicy: "append_only",
+            content,
+            contentText: text,
+            authorId: actor.user.id,
+            updatedById: actor.user.id,
+            sortOrder: 1,
+          })
+          .returning({ id: D.id });
+        await syncDocLinks(tx, logRow.id, content, text);
+        await tx.insert(schema.docFollows).values({ userId: actor.user.id, docId: logRow.id }).onConflictDoNothing();
+        await logChange(tx, actor, { entityType: "doc", entityId: logRow.id, projectId: project.id, action: "created", meta: { title: "知识库维护与巡检日志" } });
+        logDocId = logRow.id;
+        created++;
+      }
     }
-  }
 
-  return { projectId: project.id, projectKey: project.key, created, skipped, folderIds, briefDocId, indexDocId, schemaDocId, logDocId };
+    let indexDocId: number | null = null;
+    if (briefFolderId) {
+      const existingIndex = existing.find((d) => d.parentId === briefFolderId && d.title.trim() === "知识库总索引");
+      if (existingIndex) {
+        indexDocId = existingIndex.id;
+        skipped++;
+      } else {
+        const md = buildWikiIndexMarkdown(project, { briefDocId, schemaDocId, logDocId });
+        const content = markdownToTiptap(md);
+        const text = tiptapText(content);
+        const [indexRow] = await tx
+          .insert(D)
+          .values({
+            title: "知识库总索引",
+            scope: "project",
+            projectId: project.id,
+            parentId: briefFolderId,
+            docNo: `${project.key}-INDEX-001`,
+            docType: "brief",
+            discipline: "general",
+            revision: "Rev 0",
+            docStatus: "effective",
+            pinnedForAi: true,
+            aiPolicy: "editable",
+            content,
+            contentText: text,
+            authorId: actor.user.id,
+            updatedById: actor.user.id,
+            sortOrder: 2,
+          })
+          .returning({ id: D.id });
+        await syncDocLinks(tx, indexRow.id, content, text);
+        await tx.insert(schema.docFollows).values({ userId: actor.user.id, docId: indexRow.id }).onConflictDoNothing();
+        await logChange(tx, actor, { entityType: "doc", entityId: indexRow.id, projectId: project.id, action: "created", meta: { title: "知识库总索引" } });
+        indexDocId = indexRow.id;
+        created++;
+      }
+    }
+
+    return { projectId: project.id, projectKey: project.key, created, skipped, folderIds, briefDocId, indexDocId, schemaDocId, logDocId };
+  });
 }
 
 export async function getProjectContext(actor: Actor, projectRef: string | number, opts?: { includeDocBody?: boolean }) {

@@ -42,11 +42,12 @@ export type CommentDTO = Awaited<ReturnType<typeof listComments>>[number];
 export const commentInput = z.object({ body: z.string().trim().min(1).max(20_000) });
 
 export async function createComment(actor: Actor, taskRef: string | number, input: z.infer<typeof commentInput>) {
+  const parsed = commentInput.parse(input);
   const { id, projectId } = await taskIdFor(actor, taskRef, { edit: true });
   const [row] = await db.transaction(async (tx) => {
     const inserted = await tx
       .insert(C)
-      .values({ taskId: id, authorId: actor.user.id, body: input.body, viaAgent: actor.viaApiKey })
+      .values({ taskId: id, authorId: actor.user.id, body: parsed.body, viaAgent: actor.viaApiKey })
       .returning();
     await tx.update(schema.tasks).set({ updatedAt: new Date() }).where(eq(schema.tasks.id, id));
     await logChange(tx, actor, { entityType: "task", entityId: id, projectId, action: "commented", meta: { commentId: inserted[0].id } });

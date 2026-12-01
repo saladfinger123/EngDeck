@@ -12,7 +12,7 @@ import {
   workLogInput,
 } from "../../services/work-logs";
 import { date, defineTool, ref } from "../define";
-import { projectId, userId } from "../resolve";
+import { projectId, requireUserId } from "../resolve";
 
 const row = (w: Awaited<ReturnType<typeof listTaskWorkLogs>>["items"][number]) => ({
   id: w.id,
@@ -50,11 +50,11 @@ export const workLogTools = [
     readOnly: true,
     run: async (actor, a) => {
       const pid = await projectId(actor, a.project);
-      const uid = a.user === undefined ? undefined : await userId(actor, a.user);
+      const uid = a.user === undefined ? undefined : await requireUserId(actor, a.user);
       const data = await projectWorkLogs(
         actor,
         pid,
-        projectWorkLogsQuery.parse({ from: a.from, to: a.to, user: uid ?? undefined }),
+        projectWorkLogsQuery.parse({ from: a.from, to: a.to, user: uid }),
       );
       return {
         items: data.items.map(row),
@@ -76,11 +76,11 @@ export const workLogTools = [
     },
     run: async (actor, a) => {
       const task = await getTask(actor, a.task);
-      const uid = a.user === undefined ? undefined : await userId(actor, a.user);
+      const uid = a.user === undefined ? undefined : await requireUserId(actor, a.user);
       const entry = await createTaskWorkLog(
         actor,
         task.id,
-        workLogInput.parse({ hours: a.hours, workDate: a.workDate, note: a.note, taskId: task.id, userId: uid ?? undefined }),
+        workLogInput.parse({ hours: a.hours, workDate: a.workDate, note: a.note, taskId: task.id, userId: uid }),
       );
       return row(entry);
     },

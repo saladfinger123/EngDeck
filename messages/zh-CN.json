@@ -1742,6 +1742,7 @@
       "display_name_required": "缺少姓名",
       "password_missing": "未填写密码且没有默认密码",
       "password_short": "密码少于 6 位",
+      "password_too_long": "密码不能超过 128 位",
       "email_invalid": "邮箱格式不正确",
       "department_unknown": "部门不存在",
       "role_unknown": "角色无法识别",

@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { Actor } from "../auth";
+import { validateImportDate } from "../task-excel-utils";
 
 export type ToolDef<S extends z.ZodRawShape = z.ZodRawShape> = {
   /** snake_case, unique across all modules. */
@@ -21,5 +22,8 @@ export function defineTool<S extends z.ZodRawShape>(def: ToolDef<S>): ToolDef {
 }
 
 /** Project key (`PJ`), task key (`PJ-12`), username, or numeric id. */
-export const ref = z.union([z.string().min(1), z.number().int().positive()]);
-export const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD");
+export const ref = z.union([z.string().min(1), z.number().int().positive().max(2_147_483_647)]);
+export const date = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD")
+  .refine(validateImportDate, "Invalid calendar date");

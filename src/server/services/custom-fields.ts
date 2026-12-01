@@ -106,7 +106,11 @@ export async function createCustomField(actor: Actor, input: z.infer<typeof cust
   const [dupe] = await db
     .select({ id: F.id })
     .from(F)
-    .where(and(eq(F.key, key), or(isNull(F.projectId), input.projectId ? eq(F.projectId, input.projectId) : undefined)));
+    .where(
+      input.projectId
+        ? and(eq(F.key, key), or(isNull(F.projectId), eq(F.projectId, input.projectId)))
+        : eq(F.key, key),
+    );
   if (dupe) throw conflict(`A field with key "${key}" already exists`);
   const [{ max }] = await db.select({ max: sql<number>`coalesce(max(${F.sortOrder}), 0)` }).from(F);
   await db.insert(F).values({
@@ -125,7 +129,9 @@ export async function updateCustomField(actor: Actor, id: number, input: z.infer
   if (!before) throw notFound("Custom field");
   await assertCustomFieldProjectWritable(before.projectId);
   const isChoice = before.type === "select" || before.type === "multi_select";
-  if (isChoice && input.options && input.options.length === 0) throw new ApiError("validation_failed", "Add at least one option");
+  if (isChoice && input.options !== undefined && (input.options === null || input.options.length === 0)) {
+    throw new ApiError("validation_failed", "Add at least one option");
+  }
   await db
     .update(F)
     .set({ ...input, options: isChoice ? input.options : undefined })
@@ -212,35 +218,47 @@ export async function setTaskCustomFields(actor: Actor, taskRef: string | number
   const { id, projectId } = await taskIdFor(actor, taskRef, { edit: true });
   const defs = await customFieldsForProject(actor, projectId);
   const byKey = new Map(defs.map((d) => [d.key, d]));
-  const [task] = await db.select({ customFields: schema.tasks.customFields }).from(schema.tasks).where(eq(schema.tasks.id, id));
-  const next = { ...(task.customFields ?? {}) };
-  const changes: FieldChange[] = [];
-  for (const [key, raw] of Object.entries(values)) {
-    const def = byKey.get(key);
-    if (!def) throw new ApiError("bad_request", `Unknown custom field "${key}"`);
-    const value = validate(def, raw);
-    if (def.required && isEmptyCustomValue(value)) {
-      throw new ApiError("validation_failed", `${def.name} is required`, [{ path: def.key, message: "Required" }]);
+  return db.transaction(async (tx) => {
+    const [task] = await tx
+      .select({ customFields: schema.tasks.customFields })
+      .from(schema.tasks)
+      .where(and(eq(schema.tasks.id, id), isNull(schema.tasks.deletedAt)))
+      .for("update");
+    if (!task) throw notFound("Task");
+    const next = { ...(task.customFields ?? {}) };
+    const changes: FieldChange[] = [];
+    for (const [key, raw] of Object.entries(values)) {
+      const def = byKey.get(key);
+      if (!def) throw new ApiError("bad_request", `Unknown custom field "${key}"`);
+      const value = validate(def, raw);
+      if (def.required && isEmptyCustomValue(value)) {
+        throw new ApiError("validation_failed", `${def.name} is required`, [{ path: def.key, message: "Required" }]);
+      }
+      if (def.type === "user" && value != null) {
+        const [m] = await tx
+          .select({ id: schema.projectMembers.userId })
+          .from(schema.projectMembers)
+          .where(and(eq(schema.projectMembers.projectId, projectId), inArray(schema.projectMembers.userId, [value as number])));
+        if (!m) throw new ApiError("bad_request", "User must be a project member");
+      }
+      const prev = next[key] ?? null;
+      if (JSON.stringify(prev) === JSON.stringify(value)) continue;
+      if (value == null) delete next[key];
+      else next[key] = value;
+      changes.push({ field: def.name, from: await display(def, prev), to: await display(def, value) });
     }
-    if (def.type === "user" && value != null) {
-      const [m] = await db
-        .select({ id: schema.projectMembers.userId })
-        .from(schema.projectMembers)
-        .where(and(eq(schema.projectMembers.projectId, projectId), inArray(schema.projectMembers.userId, [value as number])));
-      if (!m) throw new ApiError("bad_request", "User must be a project member");
+    const missing = defs.filter((d) => d.required && isEmptyCustomValue(next[d.key]));
+    if (missing.length) {
+      throw new ApiError(
+        "validation_failed",
+        `Required custom fields missing: ${missing.map((d) => d.name).join(", ")}`,
+        missing.map((d) => ({ path: d.key, message: "Required" })),
+      );
     }
-    const prev = next[key] ?? null;
-    if (JSON.stringify(prev) === JSON.stringify(value)) continue;
-    if (value == null) delete next[key];
-    else next[key] = value;
-    changes.push({ field: def.name, from: await display(def, prev), to: await display(def, value) });
-  }
-  await assertRequiredCustomFields(actor, projectId, next);
-  if (changes.length) {
-    await db.transaction(async (tx) => {
+    if (changes.length) {
       await tx.update(schema.tasks).set({ customFields: next }).where(eq(schema.tasks.id, id));
       await logChange(tx, actor, { entityType: "task", entityId: id, projectId, action: "updated", changes });
-    });
-  }
-  return next;
+    }
+    return next;
+  });
 }

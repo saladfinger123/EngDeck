@@ -3,7 +3,7 @@ import { cache } from "react";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { intersectAllowedProjects, isProjectAllowedByScope } from "../api-key-scope";
+import { intersectAllowedProjects, isProjectAllowedByScope, isProjectScopedKey } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
 import { isProjectIconKey } from "@/lib/project-appearance";
@@ -260,8 +260,25 @@ export const createProjectInput = z.object({
   memberIds: z.array(z.number().int()).default([]),
 });
 
+async function assertActiveUsers(userIds: number[]) {
+  const uniqueIds = [...new Set(userIds)];
+  if (!uniqueIds.length) return;
+  const rows = await db
+    .select({ id: schema.users.id, isActive: schema.users.isActive })
+    .from(schema.users)
+    .where(inArray(schema.users.id, uniqueIds));
+  if (rows.length !== uniqueIds.length) throw notFound("User");
+  if (rows.some((r) => !r.isActive)) {
+    throw new ApiError("bad_request", "Cannot add a deactivated user to a project");
+  }
+}
+
 export async function createProject(actor: Actor, input: z.infer<typeof createProjectInput>) {
+  if (isProjectScopedKey(actor.apiKeyScope)) {
+    throw forbidden("Project-scoped API keys cannot create projects");
+  }
   const ownerId = isAdmin(actor) ? (input.ownerId ?? actor.user.id) : actor.user.id;
+  await assertActiveUsers([ownerId, ...input.memberIds]);
   const [dupe] = await db.select({ id: schema.projects.id }).from(schema.projects).where(eq(schema.projects.key, input.key));
   if (dupe) throw conflict(`Project key ${input.key} is already in use`);
   const id = await db.transaction(async (tx) => {
@@ -380,6 +397,7 @@ export async function addMember(actor: Actor, projectId: number, input: z.infer<
     .where(eq(schema.projects.id, projectId));
   if (!project) throw notFound("Project");
   if (project.status === "archived") throw conflict("Archived projects are read-only");
+  await assertActiveUsers([input.userId]);
   const existingRole = await memberRole(projectId, input.userId);
   if (existingRole === "owner" || project.ownerId === input.userId) {
     throw new ApiError("bad_request", "Cannot change the project owner's role; transfer ownership instead");

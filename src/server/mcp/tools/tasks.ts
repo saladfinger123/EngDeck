@@ -60,8 +60,17 @@ export const taskTools = [
       const resolvedPid = a.project === undefined ? undefined : await projectId(actor, a.project);
       const visIds = resolvedPid === undefined ? await visibleProjectIds(actor) : undefined;
       const metaOpts = { projectId: resolvedPid, visibleProjectIds: visIds };
-      const ids = async (kind: "statuses" | "types" | "priorities", refs?: (string | number)[]) =>
-        refs?.length ? (await Promise.all(refs.map((r) => metaId(kind, r, metaOpts)))).join(",") : undefined;
+      const ids = async (kind: "statuses" | "types" | "priorities", refs?: (string | number)[]) => {
+        if (!refs?.length) return undefined;
+        const resolved = await Promise.all(
+          refs.map(async (r) => {
+            const id = await metaId(kind, r, metaOpts);
+            if (id == null) throw new ApiError("bad_request", `Invalid ${kind} filter "${r}"`);
+            return id;
+          }),
+        );
+        return resolved.join(",");
+      };
       const assignee = a.assignee === undefined ? undefined : await userId(actor, a.assignee);
       const query = listTasksQuery.parse({
         scope: a.scope,
@@ -131,7 +140,13 @@ export const taskTools = [
         projectId: pid,
         title: a.title,
         description: a.description,
-        statusId: (await metaId("statuses", a.status, { projectId: pid })) ?? undefined,
+        statusId:
+          a.status === undefined
+            ? undefined
+            : ((await metaId("statuses", a.status, { projectId: pid })) ??
+              (() => {
+                throw new ApiError("bad_request", `Invalid status "${a.status}"`);
+              })()),
         typeId: await metaId("types", a.type, { projectId: pid }),
         priorityId: await metaId("priorities", a.priority),
         assigneeId: await userId(actor, a.assignee),

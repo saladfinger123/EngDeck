@@ -7,7 +7,7 @@ import { db, schema, type Tx } from "@/db";
 import type { FieldChange } from "@/db/schema";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, notFound } from "../errors";
-import { escapeLike, isoDate, logChange, pageParams } from "./common";
+import { escapeLike, isoDate, logChange, pageParams, type DbOrTx } from "./common";
 import { getDoc } from "./docs";
 import { notifyTaskPeople } from "./notifications";
 import { assertCanEditContent, assertCanView, memberRole, visibleProjectIds } from "./projects";
@@ -239,18 +239,24 @@ function buildListTasksOrderBy(query: ListTasksQuery) {
             : [by(T.updatedAt)];
 }
 
-export async function listTasks(actor: Actor, query: ListTasksQuery, options?: { unpaginated?: boolean }) {
+export async function listTasks(
+  actor: Actor,
+  query: ListTasksQuery,
+  options?: { unpaginated?: boolean; maxLimit?: number; includeSubtaskStats?: boolean },
+) {
   const { limit, offset, page, pageSize } = pageParams(query.page, query.pageSize);
   const where = await buildListTasksWhere(actor, query);
   if (!where) return { items: [], total: 0, page, pageSize };
   const orderBy = buildListTasksOrderBy(query);
+  const effectiveLimit = options?.maxLimit ?? (options?.unpaginated ? 2147483647 : limit);
+  const effectiveOffset = options?.maxLimit !== undefined || options?.unpaginated ? 0 : offset;
 
   const [rows, [{ total }]] = await Promise.all([
     baseQuery()
       .where(and(...where))
       .orderBy(...orderBy)
-      .limit(options?.unpaginated ? 2147483647 : limit)
-      .offset(options?.unpaginated ? 0 : offset),
+      .limit(effectiveLimit)
+      .offset(effectiveOffset),
     db
       .select({ total: count() })
       .from(T)
@@ -259,7 +265,8 @@ export async function listTasks(actor: Actor, query: ListTasksQuery, options?: {
       .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
       .where(and(...where)),
   ]);
-  const stats = await subtaskStatsMap(rows.map((r) => r.task.id));
+  const stats =
+    options?.includeSubtaskStats === false ? new Map<number, SubtaskStats>() : await subtaskStatsMap(rows.map((r) => r.task.id));
   return { items: rows.map((r) => toDTO(r, stats.get(r.task.id) ?? null)), total, page, pageSize };
 }
 
@@ -456,12 +463,17 @@ const taskFields = {
   estimateHours: z.number().min(0).max(100_000).nullish(),
 };
 
-export const createTaskInput = z
-  .object({ ...taskFields, projectId: z.number().int().positive(), statusId: taskFields.statusId.optional(), closure: closureInput.optional() })
-  .refine((v) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, {
-    message: "Start date must be on or before due date",
-    path: ["dueDate"],
-  });
+const createTaskBase = z.object({
+  ...taskFields,
+  projectId: z.number().int().positive(),
+  statusId: taskFields.statusId.optional(),
+  closure: closureInput.optional(),
+});
+export const createSubtaskInput = createTaskBase.omit({ projectId: true, parentId: true });
+export const createTaskInput = createTaskBase.refine((v) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, {
+  message: "Start date must be on or before due date",
+  path: ["dueDate"],
+});
 
 export const updateTaskInput = z.object({ ...taskFields, closure: closureInput }).partial();
 
@@ -480,15 +492,16 @@ async function assertTaskRefs(
   projectId: number,
   taskId: number | null,
   input: { parentId?: number | null; milestoneId?: number | null; statusId?: number | null; typeId?: number | null },
+  executor: DbOrTx = db,
 ) {
   if (input.statusId != null) {
-    const [st] = await db.select({ projectId: S.projectId }).from(S).where(eq(S.id, input.statusId));
+    const [st] = await executor.select({ projectId: S.projectId }).from(S).where(eq(S.id, input.statusId));
     if (!st || (st.projectId !== null && st.projectId !== projectId)) {
       throw new ApiError("bad_request", "Status must be global or belong to the task's project");
     }
   }
   if (input.typeId != null) {
-    const [ty] = await db
+    const [ty] = await executor
       .select({ projectId: schema.taskTypes.projectId })
       .from(schema.taskTypes)
       .where(eq(schema.taskTypes.id, input.typeId));
@@ -497,14 +510,14 @@ async function assertTaskRefs(
     }
   }
   if (input.milestoneId) {
-    const [m] = await db.select({ projectId: schema.milestones.projectId }).from(schema.milestones).where(eq(schema.milestones.id, input.milestoneId));
+    const [m] = await executor.select({ projectId: schema.milestones.projectId }).from(schema.milestones).where(eq(schema.milestones.id, input.milestoneId));
     if (m?.projectId !== projectId) throw new ApiError("bad_request", "Milestone must belong to the task's project");
   }
   if (input.parentId) {
     if (input.parentId === taskId) throw new ApiError("bad_request", "A task cannot be its own parent");
-    const [p] = await db.select({ projectId: T.projectId }).from(T).where(and(eq(T.id, input.parentId), isNull(T.deletedAt)));
+    const [p] = await executor.select({ projectId: T.projectId }).from(T).where(and(eq(T.id, input.parentId), isNull(T.deletedAt)));
     if (p?.projectId !== projectId) throw new ApiError("bad_request", "Parent task must be in the same project");
-    const upRows = await db.execute<{ id: number }>(sql`
+    const upRows = await executor.execute<{ id: number }>(sql`
       with recursive up(id, parent_id, lvl) as (
         select id, parent_id, 1 from tasks where id = ${input.parentId} and deleted_at is null
         union all select t.id, t.parent_id, up.lvl + 1 from tasks t join up on t.id = up.parent_id
@@ -515,7 +528,7 @@ async function assertTaskRefs(
     }
     let childHeight = 0;
     if (taskId) {
-      const [hRow] = await db.execute<{ height: number }>(sql`
+      const [hRow] = await executor.execute<{ height: number }>(sql`
         with recursive down(id, lvl) as (
           select id, 0 from tasks where id = ${taskId} and deleted_at is null
           union all select t.id, down.lvl + 1 from tasks t join down on t.parent_id = down.id
@@ -555,6 +568,10 @@ export async function createTask(actor: Actor, input: z.infer<typeof createTaskI
   delete fields.closure;
 
   const id = await db.transaction(async (tx) => {
+    if (input.parentId) {
+      await tx.execute(sql`select id from tasks where id = ${input.parentId} and deleted_at is null for update`);
+      await assertTaskRefs(input.projectId, null, { parentId: input.parentId }, tx);
+    }
     const [{ seq }] = await tx
       .update(schema.projects)
       .set({ taskSeq: sql`${schema.projects.taskSeq} + 1` })
@@ -625,11 +642,15 @@ export async function applyTaskUpdateInTx(
   id: number,
   input: z.infer<typeof updateTaskInput>,
 ): Promise<{ projectId: number }> {
+  if (input.parentId) {
+    const [lo, hi] = id < input.parentId ? [id, input.parentId] : [input.parentId, id];
+    await tx.execute(sql`select id from tasks where id in (${lo}, ${hi}) and deleted_at is null order by id for update`);
+  }
   const [before] = await tx.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt))).for("update");
   if (!before) throw notFound("Task");
   await assertCanEditContent(actor, before.projectId);
   await assertMembers(before.projectId, [input.assigneeId, input.reviewerId]);
-  await assertTaskRefs(before.projectId, id, input);
+  await assertTaskRefs(before.projectId, id, input, tx);
   const start = input.startDate !== undefined ? input.startDate : before.startDate;
   const due = input.dueDate !== undefined ? input.dueDate : before.dueDate;
   if (start && due && start > due) {
@@ -799,6 +820,13 @@ export async function bulkUpdateTasks(actor: Actor, input: z.infer<typeof bulkUp
 
   const updatedIds: number[] = [];
   await db.transaction(async (tx) => {
+    const lockIds = [...new Set([...ids, ...(parsed.parentId ? [parsed.parentId] : [])])].sort((a, b) => a - b);
+    await tx.execute(sql`select id from tasks where id in (${sql.join(lockIds.map((x) => sql`${x}`), sql`, `)}) and deleted_at is null order by id for update`);
+    if (parsed.parentId != null) {
+      for (const { task } of rows) {
+        await assertTaskRefs(task.projectId, task.id, { parentId: parsed.parentId }, tx);
+      }
+    }
     for (const { task: before } of rows) {
       const patch: Partial<typeof T.$inferInsert> = {};
       const changes: FieldChange[] = [];
@@ -851,12 +879,14 @@ export async function deleteTask(actor: Actor, ref: string | number, opts: { sub
     if (role !== "owner" && role !== "admin") throw new ApiError("forbidden", "Only the creator or project admins can delete a task");
   }
   const strategy: DeleteSubtaskStrategy = opts.subtaskStrategy ?? "block";
-  const children = await db.select({ id: T.id }).from(T).where(and(eq(T.parentId, id), isNull(T.deletedAt)));
-  if (children.length && strategy === "block") {
-    throw new ApiError("conflict", "Task has active subtasks", { code: "has_subtasks", subtaskCount: children.length });
-  }
-  const parentLabel = children.length && strategy === "promote" ? (await refLabels("parentId", [id])).get(id) ?? null : null;
   await db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt))).for("update");
+    if (!locked) throw notFound("Task");
+    const children = await tx.select({ id: T.id }).from(T).where(and(eq(T.parentId, id), isNull(T.deletedAt)));
+    if (children.length && strategy === "block") {
+      throw new ApiError("conflict", "Task has active subtasks", { code: "has_subtasks", subtaskCount: children.length });
+    }
+    const parentLabel = children.length && strategy === "promote" ? (await refLabels("parentId", [id])).get(id) ?? null : null;
     const now = new Date();
     if (children.length && strategy === "promote") {
       await tx.update(T).set({ parentId: null }).where(and(eq(T.parentId, id), isNull(T.deletedAt)));
@@ -864,13 +894,13 @@ export async function deleteTask(actor: Actor, ref: string | number, opts: { sub
         await logChange(tx, actor, {
           entityType: "task",
           entityId: child.id,
-          projectId: before.projectId,
+          projectId: locked.projectId,
           action: "updated",
           changes: [{ field: "parent", from: parentLabel, to: null }],
         });
       }
       await tx.update(T).set({ deletedAt: now }).where(eq(T.id, id));
-      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title, promotedSubtasks: children.length } });
+      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: locked.projectId, action: "deleted", meta: { title: locked.title, promotedSubtasks: children.length } });
     } else if (children.length && strategy === "cascade") {
       const descRows = await tx.execute<{ id: number }>(sql`
         with recursive down(id) as (
@@ -879,10 +909,10 @@ export async function deleteTask(actor: Actor, ref: string | number, opts: { sub
         ) select id from down`);
       const descIds = descRows.map((r) => Number(r.id)).filter((v) => v > 0);
       await tx.update(T).set({ deletedAt: now }).where(inArray(T.id, [id, ...descIds]));
-      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title, cascadedSubtasks: descIds.length } });
+      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: locked.projectId, action: "deleted", meta: { title: locked.title, cascadedSubtasks: descIds.length } });
     } else {
       await tx.update(T).set({ deletedAt: now }).where(eq(T.id, id));
-      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: before.projectId, action: "deleted", meta: { title: before.title } });
+      await logChange(tx, actor, { entityType: "task", entityId: id, projectId: locked.projectId, action: "deleted", meta: { title: locked.title } });
     }
   });
 }

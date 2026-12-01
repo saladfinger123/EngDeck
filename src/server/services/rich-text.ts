@@ -1,5 +1,8 @@
 import "server-only";
 import { markdownToTiptap, sanitizeLinkHref, tiptapText, tiptapToMarkdown } from "@/lib/markdown";
+import { ApiError } from "../errors";
+
+const MAX_TIPTAP_DEPTH = 64;
 
 export { markdownToTiptap, sanitizeLinkHref, tiptapText, tiptapToMarkdown };
 
@@ -34,7 +37,10 @@ export function excerpt(text: string | null | undefined, max = 160) {
   return v.length > max ? `${v.slice(0, max)}…` : v;
 }
 
-function sanitizeTiptapNode(node: Node): Node | null {
+function sanitizeTiptapNode(node: Node, depth = 0): Node | null {
+  if (depth > MAX_TIPTAP_DEPTH) {
+    throw new ApiError("validation_failed", "Document structure exceeds maximum nesting depth");
+  }
   if (node.type === "image") {
     const src = typeof node.attrs?.src === "string" ? sanitizeLinkHref(node.attrs.src) : null;
     if (!src) return null;
@@ -60,15 +66,19 @@ function sanitizeTiptapNode(node: Node): Node | null {
   const content = Array.isArray(node.content)
     ? node.content.flatMap((child) => {
         if (!child || typeof child !== "object") return [];
-        const sanitized = sanitizeTiptapNode(child);
+        const sanitized = sanitizeTiptapNode(child, depth + 1);
         return sanitized ? [sanitized] : [];
       })
     : undefined;
 
   const out: Node = { ...node };
+  if (out.attrs !== undefined && (typeof out.attrs !== "object" || out.attrs === null || Array.isArray(out.attrs))) {
+    delete out.attrs;
+  }
   if (marks !== undefined) out.marks = marks;
   else delete out.marks;
   if (content !== undefined) out.content = content;
+  else delete out.content;
   return out;
 }
 

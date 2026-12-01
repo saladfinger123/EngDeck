@@ -1742,6 +1742,7 @@
       "display_name_required": "Name is required",
       "password_missing": "No password and no default password",
       "password_short": "Password is shorter than 6 characters",
+      "password_too_long": "Password must be at most 128 characters",
       "email_invalid": "Invalid email",
       "department_unknown": "Unknown department",
       "role_unknown": "Unknown role",

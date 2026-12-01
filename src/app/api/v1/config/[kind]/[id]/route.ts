@@ -1,7 +1,7 @@
 import { requireActor } from "@/server/auth";
 import { intParam, ok, parseBody, route } from "@/server/http";
 import { deleteCustomField, updateCustomField, updateCustomFieldInput } from "@/server/services/custom-fields";
-import { deleteConfig, parseKind, updateConfig } from "@/server/services/task-config";
+import { configUpdate, deleteConfig, parseKind, updateConfig } from "@/server/services/task-config";
 
 type P = { kind: string; id: string };
 
@@ -9,7 +9,7 @@ export const PATCH = route<P>(async (req, { kind, id }) => {
   const actor = await requireActor();
   if (kind === "custom-fields") return ok(await updateCustomField(actor, intParam(id), await parseBody(req, updateCustomFieldInput)));
   const k = parseKind(kind);
-  return ok(await updateConfig(actor, k, intParam(id), await req.json().catch(() => null)));
+  return ok(await updateConfig(actor, k, intParam(id), await parseBody(req, configUpdate[k])));
 });
 
 /** `?replaceWith=<id>` moves tasks using the deleted item. */

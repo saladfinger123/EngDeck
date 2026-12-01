@@ -13,17 +13,33 @@ export async function projectId(actor: Actor, ref: string | number) {
 }
 
 /** Resolves `me`, a username or a numeric id; `null`/`"none"` clears the field. */
+const MAX_PG_INT = 2_147_483_647;
+
 export async function userId(actor: Actor, ref: string | number | null | undefined) {
   if (ref === undefined) return undefined;
   if (ref === null || ref === "none" || ref === "") return null;
   if (ref === "me") return actor.user.id;
-  if (typeof ref === "number" || /^\d+$/.test(ref)) return Number(ref);
+  if (typeof ref === "number" || /^\d+$/.test(ref)) {
+    const id = Number(ref);
+    if (!Number.isSafeInteger(id) || id < 1 || id > MAX_PG_INT) {
+      throw new ApiError("bad_request", `Invalid user id "${ref}"`);
+    }
+    return id;
+  }
   const [u] = await db
     .select({ id: schema.users.id })
     .from(schema.users)
     .where(sql`lower(${schema.users.username}) = lower(${ref.replace(/^@/, "")})`);
   if (!u) throw new ApiError("bad_request", `Unknown user "${ref}". Use list_users to find usernames.`);
   return u.id;
+}
+
+export async function requireUserId(actor: Actor, ref: string | number): Promise<number> {
+  const id = await userId(actor, ref);
+  if (typeof id !== "number" || id <= 0) {
+    throw new ApiError("bad_request", "A valid user id or username is required");
+  }
+  return id;
 }
 
 type MetaKind = "statuses" | "types" | "priorities";
@@ -48,7 +64,8 @@ export async function metaId(
   const needle = String(ref).trim().toLowerCase();
   const hit = items.find((i) => String(i.id) === needle || i.key.toLowerCase() === needle || i.name.toLowerCase() === needle);
   if (!hit) {
-    throw new ApiError("bad_request", `Unknown ${kind.slice(0, -1)} "${ref}". Valid keys: ${items.map((i) => i.key).join(", ")}`);
+    const label = { statuses: "status", types: "type", priorities: "priority" }[kind];
+    throw new ApiError("bad_request", `Unknown ${label} "${ref}". Valid keys: ${items.map((i) => i.key).join(", ")}`);
   }
   return hit.id;
 }
