@@ -4,6 +4,21 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-01
+
+### Security
+- **API key scope tightening**: Prevented project-scoped `full` keys from inheriting `isAdmin` or invoking `adminOnly` MCP tools, blocked project creation and `/api/v1/webhooks` / `/api/v1/config/custom-fields` endpoints across scoped and non-full keys, blocked project `archive`/`restore` on `standard` keys, and denied `/api/v1/me` profile/password mutations with API keys.
+- **Auth & SSRF hardening**: Isolated `"unknown"` IP login-rate-limit failures to per-username buckets, expanded `url-guard` private IPv6 coverage (`::ffff:0:0:0/96`, `fec0::/10`, `100::/64`), and removed `verbatim: true` DNS pinning constraints while passing multi-address resolution lists.
+- **MCP transport & stdio bridge**: Added streaming body-size enforcement (`MCP_MAX_BODY_BYTES`) and error-safe `server.close()` handling on `/api/mcp`, plus `text/event-stream` (`data:`) extraction in `mcp-bridge/engdeck-mcp.mjs`.
+
+### Fixed
+- **Database constraints (`drizzle/0009_ocr_audit_fixes.sql`)**: Added cascade foreign key `attachments_doc_id_docs_id_fk` on `attachments.doc_id` and uniqueness indexes `handoffs_task_round_uq` and `handoffs_task_pending_uq`; removed duplicate stub docs insert in `seedDemo`.
+- **Transactions & locking**: Wrapped task dependency cycle checks, handoff respond/withdraw transitions, weekly report upserts, custom field value updates, doc move/restore/init-skeleton, task parent-hierarchy checks, and `deleteTask` soft-deletes in row-locked `db.transaction` blocks; added `pg_try_advisory_xact_lock` coordination on hourly digest ticks.
+- **Cross-project isolation & input validation**: Filtered cross-project doc references (`task-docs`, `doc-lint`, `docs.loadDoc`), scoped `task-config` global mutations, added Zod v4-safe `createSubtaskInput` (avoiding `.omit()` runtime errors on refined `createTaskInput`), enforced 32-bit signed integer ceilings (`intParam`, MCP `ref`), calendar date validation, TipTap nesting depth bounds (`MAX_TIPTAP_DEPTH = 64`), and email/password validation on user import (`messages/en.json`, `messages/zh-CN.json`).
+
+### Added
+- **Regression tests (`tests/ocr-audit-fixes.test.ts`)**: Added unit coverage for project-scoped `full` / `standard` key boundaries, `"unknown"` IP rate-limit isolation, extended IPv6 SSRF ranges, `intParam` bounds, TipTap sanitization, MCP Zod schemas, and stdio bridge SSE framing.
+
 ## [0.4.2] - 2026-11-29
 
 ### Added
