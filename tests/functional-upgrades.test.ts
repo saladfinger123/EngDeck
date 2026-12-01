@@ -86,11 +86,19 @@ describe("checkRestApiKeyAccess", () => {
 
   it("restricts standard from DELETE and admin paths", () => {
     const scope: ApiKeyScope = { mode: "standard", allowedProjectIds: null };
+    const readOnly: ApiKeyScope = { mode: "read_only", allowedProjectIds: null };
     assert.equal(checkRestApiKeyAccess("GET", "/api/v1/tasks", scope), null);
     assert.equal(checkRestApiKeyAccess("POST", "/api/v1/tasks", scope), null);
     assert.equal(checkRestApiKeyAccess("PATCH", "/api/v1/tasks/PJ-1", scope), null);
     assert.notEqual(checkRestApiKeyAccess("DELETE", "/api/v1/tasks/PJ-1", scope), null);
-    for (const path of ["/api/v1/users", "/api/v1/users/2", "/api/v1/departments", "/api/v1/disciplines", "/api/v1/config", "/api/v1/webhooks/1"]) {
+    assert.notEqual(checkRestApiKeyAccess("POST", "/api/v1/projects/PJ/archive", scope), null);
+    assert.notEqual(checkRestApiKeyAccess("POST", "/api/v1/projects/PJ/restore", scope), null);
+    for (const path of ["/api/v1/users", "/api/v1/users/2", "/api/v1/departments", "/api/v1/disciplines", "/api/v1/config"]) {
+      assert.equal(checkRestApiKeyAccess("GET", path, scope), null);
+      assert.notEqual(checkRestApiKeyAccess("POST", path, scope), null);
+    }
+    for (const path of ["/api/v1/webhooks/1", "/api/v1/config/custom-fields"]) {
+      assert.notEqual(checkRestApiKeyAccess("GET", path, readOnly), null);
       assert.notEqual(checkRestApiKeyAccess("GET", path, scope), null);
       assert.notEqual(checkRestApiKeyAccess("POST", path, scope), null);
     }

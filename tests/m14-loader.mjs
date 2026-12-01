@@ -8,7 +8,7 @@ const stub = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
 const EMPTY = stub("export default {};");
 const REACT = stub("export const cache = (fn) => fn; export default {};");
 const NEXT_SERVER = stub(
-  "export class NextResponse { static json(body, init) { return new Response(JSON.stringify(body), { status: init && init.status || 200, headers: { 'content-type': 'application/json', ...(init && init.headers || {}) } }); } }",
+  "export function cookies() {} export function headers() {} export class NextResponse { static json(body, init) { return new Response(JSON.stringify(body), { status: init && init.status || 200, headers: { 'content-type': 'application/json', ...(init && init.headers || {}) } }); } }",
 );
 const DRIZZLE = stub(`
 export const eq = (a, b) => ({ eq: [a, b] });
@@ -71,7 +71,7 @@ export const db = {
 };
 `);
 const AUTH = stub(`
-export const isAdmin = (actor) => actor.user.role === "super_admin" && (!actor.apiKeyScope || actor.apiKeyScope.mode === "full");
+export const isAdmin = (actor) => actor.user.role === "super_admin" && (!actor.apiKeyScope || (actor.apiKeyScope.mode === "full" && !(actor.apiKeyScope.allowedProjectIds && actor.apiKeyScope.allowedProjectIds.length)));
 export async function getActor() {
   if (globalThis.__m14GetActor) return globalThis.__m14GetActor();
   throw new Error("db down");
@@ -121,6 +121,18 @@ function serviceHooks(parent, specifier) {
     }],
     ["/src/server/services/doc-acl.ts", {
       "../api-key-scope": real("src/server/api-key-scope.ts"),
+    }],
+    ["/src/server/services/rich-text.ts", {
+      "../errors": real("src/server/errors.ts"),
+    }],
+    ["/src/server/auth.ts", {
+      "./api-key-scope": real("src/server/api-key-scope.ts"),
+      "./csrf": real("src/server/csrf.ts"),
+      "./errors": real("src/server/errors.ts"),
+      "./login-rate-limit": real("src/server/login-rate-limit.ts"),
+    }],
+    ["/src/server/mcp/define.ts", {
+      "../task-excel-utils": real("src/server/task-excel-utils.ts"),
     }],
     ["/src/app/api/mcp/route.ts", {
       "@/server/auth": AUTH,
