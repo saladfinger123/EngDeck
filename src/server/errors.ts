@@ -48,6 +48,9 @@ export function mapDbError(err: unknown): ApiError | null {
     if (code === "23503") {
       return new ApiError("bad_request", "Referenced record does not exist or is in use");
     }
+    if (code === "22003" || code === "22008") {
+      return new ApiError("bad_request", "Invalid numeric or date value");
+    }
     cur = (cur as { cause?: unknown }).cause;
   }
   return null;

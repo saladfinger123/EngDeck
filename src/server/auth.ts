@@ -5,7 +5,7 @@ import { cookies, headers } from "next/headers";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { User } from "@/db/schema";
-import { normalizeAccessMode, type ApiKeyScope } from "./api-key-scope";
+import { isProjectScopedKey, normalizeAccessMode, type ApiKeyScope } from "./api-key-scope";
 import { isCookieSecure } from "./csrf";
 import { ApiError } from "./errors";
 import { extractClientIp } from "./login-rate-limit";
@@ -23,7 +23,8 @@ export type Actor = {
 };
 
 export const isAdmin = (actor: Actor) =>
-  actor.user.role === "super_admin" && (!actor.apiKeyScope || actor.apiKeyScope.mode === "full");
+  actor.user.role === "super_admin" &&
+  (!actor.apiKeyScope || (actor.apiKeyScope.mode === "full" && !isProjectScopedKey(actor.apiKeyScope)));
 
 const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
 
@@ -85,7 +86,12 @@ async function userFromApiKey(key: string) {
     )
     .limit(1);
   if (!row || !row.user.isActive) return null;
-  void db.update(schema.apiKeys).set({ lastUsedAt: new Date() }).where(eq(schema.apiKeys.id, row.keyId)).execute();
+  void db
+    .update(schema.apiKeys)
+    .set({ lastUsedAt: new Date() })
+    .where(eq(schema.apiKeys.id, row.keyId))
+    .execute()
+    .catch((err) => console.error("[auth] failed to update lastUsedAt", err));
   return {
     user: row.user,
     scope: {

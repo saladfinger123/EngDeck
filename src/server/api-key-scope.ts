@@ -35,7 +35,7 @@ export function isMcpToolAllowed(
   isUserAdmin: boolean,
   scope?: ApiKeyScope,
 ): boolean {
-  const effectiveAdmin = isUserAdmin && (!scope || scope.mode === "full");
+  const effectiveAdmin = isUserAdmin && (!scope || (scope.mode === "full" && !isProjectScopedKey(scope)));
   if (tool.adminOnly && !effectiveAdmin) return false;
   if (!scope || scope.mode === "full") return true;
   if (scope.mode === "read_only") return tool.readOnly === true;
@@ -43,6 +43,7 @@ export function isMcpToolAllowed(
 }
 
 const STANDARD_BLOCKED_REST_PREFIX = /^\/api\/v1\/(users|departments|disciplines|config|webhooks)(\/|$)/;
+const ADMIN_ALL_METHODS_REST_PREFIX = /^\/api\/v1\/(webhooks(\/|$)|config\/custom-fields(\/|$))/;
 const PROJECT_SCOPED_BLOCKED_REST_PREFIX = /^\/api\/v1\/messages(\/|$)/;
 
 /**
@@ -51,13 +52,28 @@ const PROJECT_SCOPED_BLOCKED_REST_PREFIX = /^\/api\/v1\/messages(\/|$)/;
  */
 export function checkRestApiKeyAccess(method: string, pathname: string, scope?: ApiKeyScope): string | null {
   if (!scope) return null;
-  if (isProjectScopedKey(scope) && PROJECT_SCOPED_BLOCKED_REST_PREFIX.test(pathname)) {
-    return "Project-scoped API keys cannot access direct messages";
+  const upperMethod = method.toUpperCase();
+  const isRead = upperMethod === "GET" || upperMethod === "HEAD";
+  if (isProjectScopedKey(scope)) {
+    if (PROJECT_SCOPED_BLOCKED_REST_PREFIX.test(pathname)) {
+      return "Project-scoped API keys cannot access direct messages";
+    }
+    if (upperMethod === "POST" && /^\/api\/v1\/projects\/?$/.test(pathname)) {
+      return "Project-scoped API keys cannot create projects";
+    }
+    if (ADMIN_ALL_METHODS_REST_PREFIX.test(pathname)) {
+      return "Project-scoped API keys cannot access administrative endpoints";
+    }
+    if (!isRead && STANDARD_BLOCKED_REST_PREFIX.test(pathname)) {
+      return "Project-scoped API keys cannot access administrative endpoints";
+    }
   }
   if (scope.mode === "full") return null;
-  const upperMethod = method.toUpperCase();
+  if (ADMIN_ALL_METHODS_REST_PREFIX.test(pathname)) {
+    return "API key scope does not permit administrative webhooks or custom-fields endpoints";
+  }
   if (scope.mode === "read_only") {
-    if (upperMethod !== "GET" && upperMethod !== "HEAD") {
+    if (!isRead) {
       return "Read-only API keys only allow GET and HEAD requests";
     }
     return null;
@@ -65,7 +81,10 @@ export function checkRestApiKeyAccess(method: string, pathname: string, scope?: 
   if (upperMethod === "DELETE") {
     return "Standard API keys cannot perform DELETE requests";
   }
-  if (STANDARD_BLOCKED_REST_PREFIX.test(pathname)) {
+  if (/^\/api\/v1\/projects\/[^/]+\/(archive|restore)\/?$/.test(pathname)) {
+    return "Standard API keys cannot archive or restore projects";
+  }
+  if (!isRead && STANDARD_BLOCKED_REST_PREFIX.test(pathname)) {
     return "Standard API keys cannot access administrative endpoints";
   }
   return null;

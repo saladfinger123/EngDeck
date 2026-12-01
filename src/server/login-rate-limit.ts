@@ -170,8 +170,9 @@ export function createLoginRateLimiter() {
   }
 
   function check(ip: string, username: string, now = Date.now()): RateLimitResult {
-    const uEntry = getActive(userKey(ip, username), now);
-    const iEntry = getActive(ipKey(ip), now);
+    const knownIp = ip !== "unknown";
+    const uEntry = knownIp ? getActive(userKey(ip, username), now) : null;
+    const iEntry = knownIp ? getActive(ipKey(ip), now) : null;
     const trimmedUser = username.trim();
     const aEntry = trimmedUser ? getActive(accountKey(trimmedUser), now) : null;
 
@@ -202,8 +203,10 @@ export function createLoginRateLimiter() {
   }
 
   function recordFailure(ip: string, username: string, now = Date.now()): RateLimitResult {
-    increment(userKey(ip, username), now);
-    increment(ipKey(ip), now);
+    if (ip !== "unknown") {
+      increment(userKey(ip, username), now);
+      increment(ipKey(ip), now);
+    }
     const trimmedUser = username.trim();
     if (trimmedUser) {
       increment(accountKey(trimmedUser), now);
@@ -212,7 +215,9 @@ export function createLoginRateLimiter() {
   }
 
   function clearFailures(ip: string, username: string): void {
-    buckets.delete(userKey(ip, username));
+    if (ip !== "unknown") {
+      buckets.delete(userKey(ip, username));
+    }
     const trimmedUser = username.trim();
     if (trimmedUser) {
       buckets.delete(accountKey(trimmedUser));

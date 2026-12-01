@@ -98,6 +98,17 @@ export function isPrivateIp(ip: string): boolean {
     return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff);
   }
 
+  // IPv4-translated IPv6 ::ffff:0:0:0/96
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0) {
+    return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff);
+  }
+
+  // Deprecated site-local fec0::/10
+  if ((g[0] & 0xffc0) === 0xfec0) return true;
+
+  // Discard-only prefix 100::/64
+  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+
   // NAT64 well-known prefix 64:ff9b::/96
   if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
     return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff);
@@ -164,6 +175,7 @@ export type SafeWebhookAddress = {
   url: URL;
   address: string;
   family: 4 | 6;
+  addresses: { address: string; family: 4 | 6 }[];
 };
 
 /** Resolves a webhook URL via DNS and rejects if any returned address is private/disallowed. */
@@ -173,17 +185,21 @@ export async function resolveSafeWebhookAddress(raw: string): Promise<SafeWebhoo
   }
   const url = new URL(raw);
   const host = normalizeHost(url.hostname);
-  const records = await dnsPromises.lookup(host, { all: true, verbatim: true });
+  const records = await dnsPromises.lookup(host, { all: true });
   if (!records.length) {
     throw new Error("Webhook host did not resolve to any address");
   }
   if (!isPrivateHostAllowed(host) && records.some((r) => isPrivateIp(r.address))) {
     throw new Error("Webhook URL resolves to a disallowed private address");
   }
-  const first = records[0];
+  const addresses = records.map((r) => ({
+    address: r.address,
+    family: (r.family === 6 ? 6 : 4) as 4 | 6,
+  }));
   return {
     url,
-    address: first.address,
-    family: first.family === 6 ? 6 : 4,
+    address: addresses[0].address,
+    family: addresses[0].family,
+    addresses,
   };
 }

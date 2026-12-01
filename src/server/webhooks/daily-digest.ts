@@ -151,66 +151,73 @@ export async function runDailyDigestTick() {
   running = true;
   try {
     const { tz, dateStr, hour } = getZonedClock(process.env.TZ || "Asia/Shanghai");
-    const digestHour = Number(process.env.DIGEST_HOUR ?? 9);
+    const rawDigestHour = process.env.DIGEST_HOUR?.trim();
+    const digestHour = rawDigestHour ? Number(rawDigestHour) : 9;
     if (!Number.isFinite(digestHour) || hour < digestHour) return;
 
-    const hooks = await db
-      .select({ id: W.id, projectId: W.projectId })
-      .from(W)
-      .where(and(eq(W.isActive, true), or(arrayContains(W.events, [DIGEST_EVENT]), arrayContains(W.events, ["*"]))));
-    if (!hooks.length) return;
+    const inserted = await db.transaction(async (tx) => {
+      const [lock] = await tx.execute<{ locked: boolean }>(sql`select pg_try_advisory_xact_lock(724918201) as locked`);
+      if (!lock?.locked) return false;
 
-    const cache = new Map<number | null, DigestSnapshot>();
-    let inserted = false;
+      const hooks = await tx
+        .select({ id: W.id, projectId: W.projectId })
+        .from(W)
+        .where(and(eq(W.isActive, true), or(arrayContains(W.events, [DIGEST_EVENT]), arrayContains(W.events, ["*"]))));
+      if (!hooks.length) return false;
 
-    for (const hook of hooks) {
-      const [existing] = await db
-        .select({ id: D.id })
-        .from(D)
-        .where(
-          and(
-            eq(D.webhookId, hook.id),
-            eq(D.event, DIGEST_EVENT),
-            sql`(${D.createdAt} AT TIME ZONE ${tz})::date = ${dateStr}::date`,
-          ),
-        )
-        .limit(1);
-      if (existing) continue;
+      const cache = new Map<number | null, DigestSnapshot>();
+      let didInsert = false;
 
-      const scopeKey = hook.projectId ?? null;
-      let snapshot = cache.get(scopeKey);
-      if (!snapshot) {
-        snapshot = await buildDigestSnapshot(scopeKey, dateStr);
-        cache.set(scopeKey, snapshot);
+      for (const hook of hooks) {
+        const [existing] = await tx
+          .select({ id: D.id })
+          .from(D)
+          .where(
+            and(
+              eq(D.webhookId, hook.id),
+              eq(D.event, DIGEST_EVENT),
+              sql`(${D.createdAt} AT TIME ZONE ${tz})::date = ${dateStr}::date`,
+            ),
+          )
+          .limit(1);
+        if (existing) continue;
+
+        const scopeKey = hook.projectId ?? null;
+        let snapshot = cache.get(scopeKey);
+        if (!snapshot) {
+          snapshot = await buildDigestSnapshot(scopeKey, dateStr);
+          cache.set(scopeKey, snapshot);
+        }
+
+        const payload: WebhookPayload = {
+          id: randomUUID(),
+          event: DIGEST_EVENT,
+          occurredAt: new Date().toISOString(),
+          viaAgent: false,
+          actor: null,
+          project: snapshot.project,
+          entity: { type: "task", id: scopeKey ?? 0, title: `Daily digest (${dateStr})` },
+          changes: [],
+          meta: {
+            date: dateStr,
+            timeZone: tz,
+            counts: snapshot.counts,
+            overdue: snapshot.overdue,
+            followUpDue: snapshot.followUpDue,
+            waiting: snapshot.waiting,
+          },
+        };
+
+        await tx.insert(D).values({
+          webhookId: hook.id,
+          event: DIGEST_EVENT,
+          payload,
+          nextAttemptAt: new Date(),
+        });
+        didInsert = true;
       }
-
-      const payload: WebhookPayload = {
-        id: randomUUID(),
-        event: DIGEST_EVENT,
-        occurredAt: new Date().toISOString(),
-        viaAgent: false,
-        actor: null,
-        project: snapshot.project,
-        entity: { type: "task", id: scopeKey ?? 0, title: `Daily digest (${dateStr})` },
-        changes: [],
-        meta: {
-          date: dateStr,
-          timeZone: tz,
-          counts: snapshot.counts,
-          overdue: snapshot.overdue,
-          followUpDue: snapshot.followUpDue,
-          waiting: snapshot.waiting,
-        },
-      };
-
-      await db.insert(D).values({
-        webhookId: hook.id,
-        event: DIGEST_EVENT,
-        payload,
-        nextAttemptAt: new Date(),
-      });
-      inserted = true;
-    }
+      return didInsert;
+    });
 
     if (inserted) {
       await processDueDeliveries();

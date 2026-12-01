@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getActor } from "@/server/auth";
 import { createMcpServer } from "@/server/mcp/server";
 
+const maxAttachmentBytes = () => (Number(process.env.ATTACHMENT_MAX_MB) || 50) * 1024 * 1024;
+
 export const dynamic = "force-dynamic";
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -30,6 +32,49 @@ function rpcError(status: number, code: number, message: string, headers?: Recor
   );
 }
 
+function maxMcpBodyBytes(): number {
+  const configured = Number(process.env.MCP_MAX_BODY_BYTES);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return Math.ceil(maxAttachmentBytes() * 1.4) + 2 * 1024 * 1024;
+}
+
+async function readBoundedMcpRequest(req: Request): Promise<Request | Response> {
+  const limit = maxMcpBodyBytes();
+  const rawLen = req.headers.get("content-length");
+  if (rawLen !== null) {
+    const trimmed = rawLen.trim();
+    if (!/^\d+$/.test(trimmed)) return rpcError(400, -32600, "Invalid Content-Length header");
+    const len = Number(trimmed);
+    if (!Number.isSafeInteger(len) || len < 0) return rpcError(400, -32600, "Invalid Content-Length header");
+    if (len > limit) return rpcError(413, -32000, "Request body exceeds maximum allowed size");
+  }
+  if (!req.body) return req;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > limit) {
+          await reader.cancel().catch(() => undefined);
+          return rpcError(413, -32000, "Request body exceeds maximum allowed size");
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new Request(req.url, {
+    method: req.method,
+    headers: req.headers,
+    body: new Blob(chunks as BlobPart[]),
+  });
+}
+
 /** Stateless Streamable HTTP endpoint: one server + transport per request, authenticated by API key. */
 export async function POST(req: Request) {
   let actor: Awaited<ReturnType<typeof getActor>>;
@@ -44,13 +89,19 @@ export async function POST(req: Request) {
       "WWW-Authenticate": 'Bearer realm="engdeck"',
     });
   }
+  const boundedOrErr = await readBoundedMcpRequest(req);
+  if (boundedOrErr instanceof Response) return boundedOrErr;
+
   const server = createMcpServer(actor);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  await server.connect(transport);
   try {
-    return withSecurityHeaders(await transport.handleRequest(req));
+    await server.connect(transport);
+    return withSecurityHeaders(await transport.handleRequest(boundedOrErr));
+  } catch (err) {
+    console.error("[mcp] request failed", err);
+    return rpcError(500, -32603, "Internal server error");
   } finally {
-    void server.close();
+    await server.close().catch(() => undefined);
   }
 }
 

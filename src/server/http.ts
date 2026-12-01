@@ -87,9 +87,11 @@ export function parseQuery<T>(req: NextRequest, schema: ZodType<T>): T {
   return schema.parse(Object.fromEntries(req.nextUrl.searchParams));
 }
 
+const MAX_PG_INT = 2_147_483_647;
+
 export function intParam(value: string, name = "id") {
   const n = Number(value);
-  if (!Number.isInteger(n) || n <= 0) throw new ApiError("bad_request", `Invalid ${name}`);
+  if (!Number.isInteger(n) || n <= 0 || n > MAX_PG_INT) throw new ApiError("bad_request", `Invalid ${name}`);
   return n;
 }
 

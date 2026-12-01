@@ -109,6 +109,7 @@ function sendPinnedWebhook(
   headers: Record<string, string>,
 ): Promise<{ status: number; responseBody: string }> {
   const { url, address, family } = resolved;
+  const allAddresses = resolved.addresses?.length ? resolved.addresses : [{ address, family }];
   const isHttps = url.protocol === "https:";
   const transport = isHttps ? https : http;
   const hostWithoutBrackets = url.hostname.replace(/^\[|\]$/g, "");
@@ -119,10 +120,10 @@ function sendPinnedWebhook(
     if (opts?.all) {
       (cb as (err: NodeJS.ErrnoException | null, addresses: { address: string; family: number }[]) => void)(
         null,
-        [{ address, family }],
+        allAddresses,
       );
     } else {
-      (cb as (err: NodeJS.ErrnoException | null, addr: string, fam: number) => void)(null, address, family);
+      (cb as (err: NodeJS.ErrnoException | null, addr: string, fam: number) => void)(null, allAddresses[0].address, allAddresses[0].family);
     }
   };
 

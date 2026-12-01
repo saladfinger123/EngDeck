@@ -120,6 +120,22 @@ async function forward(line) {
     writeJsonRpcErrors(requestIds, -32000, `HTTP ${res.status}: ${text.slice(0, 200)}`);
     return;
   }
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  if (ct.includes("text/event-stream")) {
+    for (const block of text.split(/\r?\n\r?\n/)) {
+      const dataLines = [];
+      for (const rawLine of block.split(/\r?\n/)) {
+        if (rawLine.startsWith("data:")) {
+          dataLines.push(rawLine.slice(5).replace(/^ /, ""));
+        }
+      }
+      const payload = dataLines.join("\n").trim();
+      if (payload) {
+        process.stdout.write(payload + "\n");
+      }
+    }
+    return;
+  }
   // HTTP transport may return a single object or newline-delimited objects.
   for (const chunk of text.split("\n").filter(Boolean)) {
     process.stdout.write(chunk.endsWith("\n") ? chunk : chunk + "\n");
