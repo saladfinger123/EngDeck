@@ -436,7 +436,12 @@ export const handoffs = pgTable(
     respondedAt: timestamp("responded_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("handoffs_task_idx").on(t.taskId), index("handoffs_to_user_idx").on(t.toUserId)],
+  (t) => [
+    index("handoffs_task_idx").on(t.taskId),
+    index("handoffs_to_user_idx").on(t.toUserId),
+    uniqueIndex("handoffs_task_round_uq").on(t.taskId, t.round),
+    uniqueIndex("handoffs_task_pending_uq").on(t.taskId).where(sql`${t.status} = 'pending'`),
+  ],
 );
 
 export const attachments = pgTable(
@@ -444,7 +449,7 @@ export const attachments = pgTable(
   {
     id: serial("id").primaryKey(),
     taskId: integer("task_id").references(() => tasks.id, { onDelete: "cascade" }),
-    docId: integer("doc_id"),
+    docId: integer("doc_id").references((): AnyPgColumn => docs.id, { onDelete: "cascade" }),
     commentId: integer("comment_id").references(() => comments.id, { onDelete: "cascade" }),
     uploaderId: integer("uploader_id").references(() => users.id, { onDelete: "set null" }),
     filename: varchar("filename", { length: 255 }).notNull(),

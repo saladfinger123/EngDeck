@@ -385,11 +385,6 @@ export async function seedDemo(tx: Tx, ctx: SeedContext) {
 
   await seedProjectViewsDemo(tx, { projectIds, find, users: { admin, zhangwei, lina, wangfang, chenjie, liuyang, zhaomin } });
 
-  await tx.insert(s.docs).values([
-    { scope: "org", title: "新人入职指南", contentText: "欢迎加入！这里汇总了常用工具与流程。", authorId: admin, updatedById: admin, sortOrder: 1 },
-    { scope: "department", departmentId: rd.id, title: "研发规范", contentText: "分支命名、代码评审与发布流程。", authorId: zhangwei, updatedById: zhangwei, sortOrder: 1 },
-  ]);
-
   await seedKnowledgeDemo(tx);
 }
 
