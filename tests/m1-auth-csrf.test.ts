@@ -84,16 +84,16 @@ describe("M3 normalizeAccessMode", () => {
 
 describe("M6 isCookieSecure", () => {
   it("derives secure flag from APP_URL HTTPS unless explicitly overridden", () => {
-    assert.equal(isCookieSecure({ APP_URL: "https://engdeck.yulin911.com" }), true);
-    assert.equal(isCookieSecure({ APP_URL: "https://engdeck.yulin911.com", COOKIE_SECURE: "" }), true);
-    assert.equal(isCookieSecure({ APP_URL: "https://engdeck.yulin911.com", COOKIE_SECURE: "false" }), false);
+    assert.equal(isCookieSecure({ APP_URL: "https://engdeck.example.com" }), true);
+    assert.equal(isCookieSecure({ APP_URL: "https://engdeck.example.com", COOKIE_SECURE: "" }), true);
+    assert.equal(isCookieSecure({ APP_URL: "https://engdeck.example.com", COOKIE_SECURE: "false" }), false);
     assert.equal(isCookieSecure({ APP_URL: "http://localhost:4317" }), false);
     assert.equal(isCookieSecure({ APP_URL: "http://localhost:4317", COOKIE_SECURE: "true" }), true);
   });
 });
 
 describe("M2 validateCsrfRequest", () => {
-  const env = { APP_URL: "https://engdeck.yulin911.com" };
+  const env = { APP_URL: "https://engdeck.example.com" };
 
   it("allows safe methods and Bearer API key requests", () => {
     assert.equal(validateCsrfRequest({ method: "GET", headers: new Headers() }, env), null);
@@ -101,7 +101,7 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             authorization: "Bearer pj_test_key",
             origin: "https://evil.example",
@@ -119,11 +119,11 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             cookie: "pj_session=tok",
             "sec-fetch-site": "cross-site",
-            origin: "https://engdeck.yulin911.com",
+            origin: "https://engdeck.example.com",
             "content-type": "application/json",
           }),
         },
@@ -134,11 +134,11 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             cookie: "pj_session=tok",
             "sec-fetch-site": "same-site",
-            origin: "https://sub.engdeck.yulin911.com",
+            origin: "https://sub.engdeck.example.com",
             "content-type": "application/json",
           }),
         },
@@ -149,7 +149,7 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             cookie: "pj_session=tok",
             "content-type": "application/json",
@@ -165,10 +165,10 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             cookie: "pj_session=tok",
-            origin: "https://engdeck.yulin911.com",
+            origin: "https://engdeck.example.com",
             "sec-fetch-site": "same-origin",
             "content-type": "application/json; charset=utf-8",
           }),
@@ -181,10 +181,10 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/auth/logout",
+          url: "https://engdeck.example.com/api/v1/auth/logout",
           headers: new Headers({
             cookie: "pj_session=tok",
-            origin: "https://engdeck.yulin911.com",
+            origin: "https://engdeck.example.com",
             "sec-fetch-site": "same-origin",
           }),
         },
@@ -196,10 +196,10 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks/PJ-1/attachments",
+          url: "https://engdeck.example.com/api/v1/tasks/PJ-1/attachments",
           headers: new Headers({
             cookie: "pj_session=tok",
-            origin: "https://engdeck.yulin911.com",
+            origin: "https://engdeck.example.com",
             "content-type": "multipart/form-data; boundary=----abc",
           }),
         },
@@ -211,10 +211,10 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             cookie: "pj_session=tok",
-            origin: "https://engdeck.yulin911.com",
+            origin: "https://engdeck.example.com",
             "content-type": "application/x-www-form-urlencoded",
           }),
         },
@@ -225,10 +225,10 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             cookie: "pj_session=tok",
-            origin: "https://engdeck.yulin911.com",
+            origin: "https://engdeck.example.com",
             "content-type": "multipart/form-data; boundary=----abc",
           }),
         },
@@ -239,10 +239,10 @@ describe("M2 validateCsrfRequest", () => {
       validateCsrfRequest(
         {
           method: "POST",
-          url: "https://engdeck.yulin911.com/api/v1/tasks",
+          url: "https://engdeck.example.com/api/v1/tasks",
           headers: new Headers({
             cookie: "pj_session=tok",
-            origin: "https://engdeck.yulin911.com",
+            origin: "https://engdeck.example.com",
             "content-length": "25",
           }),
         },
