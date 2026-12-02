@@ -4,6 +4,12 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4] - 2026-12-02
+
+### Fixed
+- **Drizzle migration snapshot continuity (`drizzle/meta/0009_snapshot.json`)**: Added the missing Drizzle v7 snapshot for `0009_ocr_audit_fixes.sql` (`attachments_doc_id_docs_id_fk`, `handoffs_task_round_uq`, `handoffs_task_pending_uq`) so `drizzle-kit generate` stays in sync with `src/db/schema.ts`.
+- **Test fixture sanitization (`tests/m1-auth-csrf.test.ts`)**: Replaced personal domain examples in CSRF/cookie unit tests with `engdeck.example.com`.
+
 ## [0.4.3] - 2026-12-01
 
 ### Security
