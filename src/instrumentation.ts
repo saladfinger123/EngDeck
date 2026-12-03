@@ -7,4 +7,6 @@ export async function register() {
   startWebhookWorker();
   const { startDailyDigestWorker } = await import("./server/webhooks/daily-digest");
   startDailyDigestWorker();
+  const { startRecurringTasksWorker } = await import("./server/webhooks/recurring-tasks");
+  startRecurringTasksWorker();
 }

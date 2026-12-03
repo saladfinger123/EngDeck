@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
+import { isoDate } from "../../services/common";
 import {
   listWeeklyReports,
+  projectWeeklyRollup,
   upsertMyWeeklyReport,
   upsertWeeklyReportInput,
-  weekStartOf,
   weeklyReportDraft,
 } from "../../services/weekly-reports";
 import { date, defineTool, ref } from "../define";
@@ -17,19 +18,19 @@ export const weeklyReportTools = [
   defineTool({
     name: "list_weekly_reports",
     title: "List weekly reports",
-    description: "Lists weekly reports for a project for a given week (Monday YYYY-MM-DD). Defaults to the current week.",
+    description: "Lists weekly reports for a project for a given week (respecting project weekStartDay). Defaults to the current week.",
     input: {
       project: ref,
-      week: date.optional().describe("Any date in the week; normalized to that week's Monday"),
+      week: date.optional().describe("Any date in the week; normalized to that project's week start day"),
     },
     readOnly: true,
     run: async (actor, a) => {
       const pid = await projectId(actor, a.project);
-      const week = weekStartOf(a.week);
-      const data = await listWeeklyReports(actor, pid, week);
+      const data = await listWeeklyReports(actor, pid, a.week);
       return {
         weekStart: data.weekStart,
         weekEnd: data.weekEnd,
+        weekStartDay: data.weekStartDay,
         reports: data.reports.map((r) => ({
           id: r.id,
           user: person(r.user),
@@ -53,9 +54,9 @@ export const weeklyReportTools = [
     },
     readOnly: true,
     run: async (actor, a) => {
-      const week = weekStartOf(a.week);
-      const draft = await weeklyReportDraft(actor, await projectId(actor, a.project), week);
-      return { weekStart: week, done: draft.done, inProgress: draft.inProgress, upcoming: draft.upcoming };
+      const pid = await projectId(actor, a.project);
+      const draft = await weeklyReportDraft(actor, pid, a.week);
+      return { done: draft.done, inProgress: draft.inProgress, upcoming: draft.upcoming };
     },
   }),
 
@@ -70,7 +71,7 @@ export const weeklyReportTools = [
       content: z.string().max(100_000),
     },
     run: async (actor, a) => {
-      const week = weekStartOf(a.week);
+      const pid = await projectId(actor, a.project);
       const content = !a.content.trim()
         ? ""
         : a.content.trim().startsWith("<")
@@ -78,12 +79,13 @@ export const weeklyReportTools = [
           : `<p>${a.content.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`;
       const data = await upsertMyWeeklyReport(
         actor,
-        await projectId(actor, a.project),
-        upsertWeeklyReportInput.parse({ weekStart: week, content }),
+        pid,
+        upsertWeeklyReportInput.parse({ weekStart: a.week ?? isoDate(), content }),
       );
       return {
         weekStart: data.weekStart,
         weekEnd: data.weekEnd,
+        weekStartDay: data.weekStartDay,
         reports: data.reports.map((r) => ({
           id: r.id,
           user: person(r.user),
@@ -93,5 +95,18 @@ export const weeklyReportTools = [
         })),
       };
     },
+  }),
+
+  defineTool({
+    name: "project_weekly_rollup",
+    title: "Project weekly rollup",
+    description:
+      "Aggregates a project-level weekly rollup for a given week (respecting project weekStartDay 0=Sunday/1=Monday): summary counts, total hours, breakdown by discipline and member, risks, and Markdown report.",
+    input: {
+      project: ref.describe("Project key or id"),
+      week: date.optional().describe("Any date in the target week (YYYY-MM-DD); defaults to current week"),
+    },
+    readOnly: true,
+    run: async (actor, a) => projectWeeklyRollup(actor, a.project, a.week),
   }),
 ];

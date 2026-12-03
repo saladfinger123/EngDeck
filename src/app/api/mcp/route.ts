@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NextResponse } from "next/server";
 import { getActor } from "@/server/auth";
+import { parseToolsetsParam } from "@/server/mcp/define";
 import { createMcpServer } from "@/server/mcp/server";
 
 const maxAttachmentBytes = () => (Number(process.env.ATTACHMENT_MAX_MB) || 50) * 1024 * 1024;
@@ -92,7 +93,12 @@ export async function POST(req: Request) {
   const boundedOrErr = await readBoundedMcpRequest(req);
   if (boundedOrErr instanceof Response) return boundedOrErr;
 
-  const server = createMcpServer(actor);
+  const url = new URL(req.url);
+  const queryToolsets = url.searchParams.get("toolsets");
+  const headerToolsets = req.headers.get("x-engdeck-toolsets");
+  const toolsets = parseToolsetsParam(queryToolsets?.trim() ? queryToolsets : headerToolsets);
+
+  const server = createMcpServer(actor, { toolsets });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   try {
     await server.connect(transport);

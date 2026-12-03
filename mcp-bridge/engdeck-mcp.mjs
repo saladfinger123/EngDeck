@@ -13,7 +13,8 @@
  *         "args": ["/path/to/engdeck/mcp-bridge/engdeck-mcp.mjs"],
  *         "env": {
  *           "ENGDECK_URL": "https://your-app.vercel.app",
- *           "ENGDECK_API_KEY": "<API key from EngDeck>"
+ *           "ENGDECK_API_KEY": "<API key from EngDeck>",
+ *           "ENGDECK_MCP_TOOLSETS": "core,tasks,follow_ups"
  *         }
  *       }
  *     }
@@ -42,6 +43,7 @@ const ENGDECK_API_KEY =
   process.env.PROJECTY_API_KEY ||
   process.env.VERTEX_TOKEN ||
   "";
+const ENGDECK_MCP_TOOLSETS = (arg("--toolsets") || process.env.ENGDECK_MCP_TOOLSETS || "").trim();
 
 if (!ENGDECK_API_KEY) {
   console.error("[engdeck-mcp] ENGDECK_API_KEY is required");
@@ -49,7 +51,11 @@ if (!ENGDECK_API_KEY) {
 }
 
 const TIMEOUT_MS = Number(process.env.ENGDECK_MCP_TIMEOUT_MS) || 30_000;
-const endpoint = `${ENGDECK_URL}/api/mcp`;
+const endpointUrl = new URL(`${ENGDECK_URL}/api/mcp`);
+if (ENGDECK_MCP_TOOLSETS) {
+  endpointUrl.searchParams.set("toolsets", ENGDECK_MCP_TOOLSETS);
+}
+const endpoint = endpointUrl.toString();
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 function collectRequestIds(parsed) {
@@ -101,6 +107,7 @@ async function forward(line) {
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
         Authorization: `Bearer ${ENGDECK_API_KEY}`,
+        ...(ENGDECK_MCP_TOOLSETS ? { "X-EngDeck-Toolsets": ENGDECK_MCP_TOOLSETS } : {}),
       },
       body: line,
       signal: AbortSignal.timeout(TIMEOUT_MS),

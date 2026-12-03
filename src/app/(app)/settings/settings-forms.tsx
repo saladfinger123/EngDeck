@@ -9,13 +9,28 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { LOCALE_NAMES, persistLocale } from "@/components/locale-switcher";
 import { UserAvatar } from "@/components/user-avatar";
+import type { NotificationType } from "@/server/services/notifications";
 import type { UserDTO } from "@/server/services/users";
 import type { Locale } from "@/i18n/config";
 import { ApiClientError, api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
+
+const NOTIFICATION_TYPES: readonly NotificationType[] = [
+  "task_assigned",
+  "task_review",
+  "task_commented",
+  "comment_mentioned",
+  "comment_replied",
+  "task_follow_up",
+  "handoff_received",
+  "handoff_accepted",
+  "handoff_rejected",
+  "doc_updated",
+] as const;
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
@@ -93,6 +108,8 @@ export function SettingsForms({ user }: { user: UserDTO }) {
   const [pwSubmitted, setPwSubmitted] = useState(false);
   const [pwServerError, setPwServerError] = useState<string | null>(null);
   const [savingPw, setSavingPw] = useState(false);
+  const [disabledTypes, setDisabledTypes] = useState<Set<string>>(() => new Set(user.notificationPrefs?.disabledTypes ?? []));
+  const [savingNotif, setSavingNotif] = useState(false);
 
   const showNameErr = (profileNameTouched || profileSubmitted) && !profile.displayName.trim();
   const pwErrors = {
@@ -231,6 +248,61 @@ export function SettingsForms({ user }: { user: UserDTO }) {
                 void api("/me", { method: "PATCH", body: { theme: v } }).catch(() => undefined);
               }}
             />
+          </div>
+        </div>
+      </Section>
+
+      <Section title={t("notifications.title")} description={t("notifications.body")}>
+        <div className="space-y-4">
+          <div className="divide-y rounded-lg border">
+            {NOTIFICATION_TYPES.map((type) => {
+              const enabled = !disabledTypes.has(type);
+              const switchId = `notif-${type}`;
+              return (
+                <div key={type} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                  <Label htmlFor={switchId} className="cursor-pointer text-sm font-normal">
+                    {t(`notifications.types.${type}` as never)}
+                  </Label>
+                  <Switch
+                    id={switchId}
+                    checked={enabled}
+                    onCheckedChange={(on) => {
+                      setDisabledTypes((prev) => {
+                        const next = new Set(prev);
+                        if (on) next.delete(type);
+                        else next.add(type);
+                        return next;
+                      });
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">{t("notifications.hint")}</span>
+            <Button
+              type="button"
+              disabled={savingNotif}
+              onClick={async () => {
+                setSavingNotif(true);
+                try {
+                  await api("/me", {
+                    method: "PATCH",
+                    body: { notificationPrefs: { disabledTypes: [...disabledTypes] } },
+                  });
+                  toast.success(tc("saved"));
+                  router.refresh();
+                } catch (err) {
+                  apiError.show(err);
+                } finally {
+                  setSavingNotif(false);
+                }
+              }}
+            >
+              {savingNotif && <Loader2 className="animate-spin" />}
+              {tc("save")}
+            </Button>
           </div>
         </div>
       </Section>

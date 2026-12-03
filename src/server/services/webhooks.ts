@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { WEBHOOK_FORMATS } from "@/db/schema";
 import { isAdmin, type Actor } from "../auth";
 import { forbidden, notFound, ApiError } from "../errors";
 import { deliver, type WebhookPayload } from "../webhooks/dispatch";
@@ -62,7 +63,7 @@ export type WebhookDTO = Awaited<ReturnType<typeof listWebhooks>>[number];
 
 const eventName = z.string().regex(/^(\*|[a-z_]+\.[a-z_]+)$/, "Use entity.action or *");
 
-export const webhookInput = z.object({
+const webhookBaseFields = {
   name: z.string().trim().min(1).max(120),
   url: z
     .string()
@@ -72,6 +73,11 @@ export const webhookInput = z.object({
     .refine(isWebhookUrlSyntaxAllowed, "This webhook URL host is not allowed"),
   events: z.array(eventName).min(1, "Select at least one event"),
   projectId: z.number().int().positive().nullish(),
+};
+
+export const webhookInput = z.object({
+  ...webhookBaseFields,
+  format: z.enum(WEBHOOK_FORMATS).default("generic_json"),
   isActive: z.boolean().default(true),
 });
 
@@ -135,7 +141,14 @@ export async function createWebhook(actor: Actor, input: z.infer<typeof webhookI
   return { ...(await getWebhook(actor, row.id)), secret };
 }
 
-export const updateWebhookInput = webhookInput.partial().extend({ rotateSecret: z.boolean().optional() });
+export const updateWebhookInput = z
+  .object({
+    ...webhookBaseFields,
+    format: z.enum(WEBHOOK_FORMATS),
+    isActive: z.boolean(),
+  })
+  .partial()
+  .extend({ rotateSecret: z.boolean().optional() });
 
 export async function updateWebhook(
   actor: Actor,

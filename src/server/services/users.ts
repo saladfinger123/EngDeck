@@ -3,11 +3,13 @@ import { unstable_cache, revalidateTag } from "next/cache";
 import { and, asc, count, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import type { NotificationPrefs } from "@/db/schema";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import type { UserDeleteImpact } from "@/lib/user-delete";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
 import { escapeLike, logChange } from "./common";
+import { NOTIFICATION_TYPES } from "./notifications";
 
 function invalidateUsersPicker() {
   try {
@@ -32,6 +34,7 @@ export const userColumns = {
   locale: schema.users.locale,
   avatarColor: schema.users.avatarColor,
   isActive: schema.users.isActive,
+  notificationPrefs: schema.users.notificationPrefs,
   lastLoginAt: schema.users.lastLoginAt,
   createdAt: schema.users.createdAt,
 };
@@ -241,6 +244,10 @@ export async function resetPassword(actor: Actor, id: number, newPassword: strin
   });
 }
 
+export const notificationPrefsInput = z.object({
+  disabledTypes: z.array(z.enum(NOTIFICATION_TYPES)).max(NOTIFICATION_TYPES.length).optional(),
+});
+
 export const updateMeInput = z.object({
   displayName: z.string().trim().min(1).max(120).optional(),
   email: z.string().trim().email().max(255).nullish().or(z.literal("")),
@@ -248,13 +255,27 @@ export const updateMeInput = z.object({
   phone: z.string().trim().max(32).nullish(),
   locale: z.enum(["zh-CN", "en"]).optional(),
   theme: z.enum(["light", "dark", "system"]).optional(),
+  notificationPrefs: notificationPrefsInput.optional(),
 });
 
 export async function updateMe(actor: Actor, input: z.infer<typeof updateMeInput>) {
   if (actor.viaApiKey) throw forbidden("Account profile cannot be modified with an API key");
+  const { notificationPrefs, ...rest } = input;
+  const normalizedPrefs: NotificationPrefs | undefined =
+    notificationPrefs === undefined
+      ? undefined
+      : {
+          ...(notificationPrefs.disabledTypes !== undefined
+            ? { disabledTypes: [...new Set(notificationPrefs.disabledTypes)] }
+            : {}),
+        };
   await db
     .update(schema.users)
-    .set({ ...input, ...(input.email !== undefined && { email: input.email || null }) })
+    .set({
+      ...rest,
+      ...(rest.email !== undefined && { email: rest.email || null }),
+      ...(normalizedPrefs !== undefined && { notificationPrefs: normalizedPrefs }),
+    })
     .where(eq(schema.users.id, actor.user.id));
   invalidateUsersPicker();
   return getUser(actor.user.id);

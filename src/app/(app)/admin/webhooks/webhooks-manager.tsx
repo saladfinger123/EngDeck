@@ -46,17 +46,14 @@ import { CodeBlock, CopyButton } from "@/components/code-block";
 import { RelativeTime } from "@/components/date-label";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import type { WebhookFormat } from "@/db/schema";
 import type { DeliveryDTO, WebhookDTO } from "@/server/services/webhooks";
 import { api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
 import { ALL_EVENTS, WEBHOOK_EVENT_GROUPS } from "@/lib/webhook-events";
 
-const EVENT_GROUPS = WEBHOOK_EVENT_GROUPS.map((g) =>
-  g.group === "task" && !g.events.includes("task.daily_digest")
-    ? { ...g, events: [...g.events, "task.daily_digest"] }
-    : g,
-);
+const WEBHOOK_FORMATS: readonly WebhookFormat[] = ["generic_json", "wecom_markdown", "feishu_card"] as const;
 
 type ProjectOption = { id: number; key: string; name: string; color: string | null };
 
@@ -221,6 +218,9 @@ function WebhookCard({
             <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               {hook.project ? `${hook.project.key} · ${hook.project.name}` : t("allProjects")}
             </span>
+            <span className="rounded-md border border-primary/25 bg-primary/5 px-1.5 py-0.5 text-xs font-medium text-primary">
+              {t(`formats.${hook.format ?? "generic_json"}` as never)}
+            </span>
           </div>
           <p className="truncate font-mono text-xs text-muted-foreground">{hook.url}</p>
         </div>
@@ -363,6 +363,7 @@ function WebhookDialog({
   const [name, setName] = useState(hook?.name ?? "");
   const [url, setUrl] = useState(hook?.url ?? "");
   const [projectId, setProjectId] = useState<number | null>(hook?.project?.id ?? null);
+  const [format, setFormat] = useState<WebhookFormat>(hook?.format ?? "generic_json");
   const [events, setEvents] = useState<Set<string>>(() => new Set(hook?.events ?? [ALL_EVENTS]));
   const [isActive, setIsActive] = useState(hook?.isActive ?? true);
   const [errors, setErrors] = useState<Record<string, string | null>>({});
@@ -373,6 +374,7 @@ function WebhookDialog({
     setName(hook?.name ?? "");
     setUrl(hook?.url ?? "");
     setProjectId(hook?.project?.id ?? null);
+    setFormat(hook?.format ?? "generic_json");
     setEvents(new Set(hook?.events ?? [ALL_EVENTS]));
     setIsActive(hook?.isActive ?? true);
     setErrors({});
@@ -404,7 +406,7 @@ function WebhookDialog({
     setErrors(errs);
     if (Object.values(errs).some((v) => v !== null)) return;
     setPending(true);
-    const body = { name: name.trim(), url: url.trim(), projectId, events: [...events], isActive };
+    const body = { name: name.trim(), url: url.trim(), projectId, format, events: [...events], isActive };
     try {
       if (displayedHook) {
         await api(`/webhooks/${displayedHook.id}`, { method: "PATCH", body });
@@ -460,6 +462,22 @@ function WebhookDialog({
             {errors.url && <p className="text-xs text-destructive">{errors.url}</p>}
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">{t("form.projectHint")}</p>
+          <div className="grid gap-2">
+            <Label>{t("form.format")}</Label>
+            <Select value={format} onValueChange={(v) => setFormat(v as WebhookFormat)}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {WEBHOOK_FORMATS.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {t(`formats.${f}` as never)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">{t("form.formatHint")}</p>
+          </div>
           <fieldset className="grid gap-3">
             <legend className="mb-2 text-sm font-medium">{t("form.events")}</legend>
             <label className="flex items-start gap-2.5 rounded-lg border p-3">
@@ -470,7 +488,7 @@ function WebhookDialog({
               </span>
             </label>
             <div className={cn("grid gap-4 sm:grid-cols-2", all && "pointer-events-none opacity-50")}>
-              {EVENT_GROUPS.map((g) => (
+              {WEBHOOK_EVENT_GROUPS.map((g) => (
                 <div key={g.group} className="space-y-1.5">
                   <p className="text-xs font-medium text-muted-foreground uppercase">{t(`groups.${g.group}` as never)}</p>
                   {g.events.map((e) => (

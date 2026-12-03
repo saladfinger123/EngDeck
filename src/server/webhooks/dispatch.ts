@@ -6,6 +6,7 @@ import net, { type LookupFunction } from "node:net";
 import { and, arrayContains, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import type { FieldChange } from "@/db/schema";
+import { formatWebhookDeliveryBody } from "./formatters";
 import { resolveSafeWebhookAddress, type SafeWebhookAddress } from "./url-guard";
 
 const D = schema.webhookDeliveries;
@@ -204,7 +205,8 @@ export async function deliver(deliveryId: number) {
     return null;
   }
 
-  const body = JSON.stringify({ ...(delivery.payload as object), deliveryId });
+  const payloadWithDelivery = { ...(delivery.payload as WebhookPayload), deliveryId };
+  const body = formatWebhookDeliveryBody(hook.format ?? "generic_json", payloadWithDelivery);
   const timestamp = Math.floor(Date.now() / 1000);
   let status: number | null = null;
   let responseBody: string;
