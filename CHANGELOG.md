@@ -4,6 +4,21 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-03
+
+Apply Drizzle migrations `0010` through `0013` before serving this release. `0010` enables the `pg_trgm` extension and must run as a role that can create extensions.
+
+### Added
+- **Search and task metadata (`drizzle/0010_tier1_ai_discipline_search.sql`)**: Added `pg_trgm` search, task `discipline`, `idempotencyKey`, and `sourceRef`, Markdown table conversion, optimistic `expectedUpdatedAt` conflict checks, project-context budgeting, and throttled API key `lastUsedAt` updates.
+- **Workflow inbox (`drizzle/0011_tier2_excel_proposals_views_kb.sql`)**: Added the AI proposal queue (`submit_proposal_batch` with `$tempId` and `dryRun`), saved views, external parties with SLA chase lists, Excel `KEY-N` upsert with `[CF:<key>]` custom-field round-trip, and knowledge-base trash, Markdown export, and org templates.
+- **Comment collaboration (`drizzle/0012_comments_reply_reactions.sql`)**: Added two-level threaded replies, @mentions, task links, emoji reactions, and an inline TipTap composer for comments and messages.
+- **MCP toolsets and workflow gates (`drizzle/0013_tier3_mcp_workflows_notifications.sql`)**: Added `?toolsets=` / `X-EngDeck-Toolsets` filtering, 5 native prompts, 3 read-only resources, weekly rollup, review gates, WBS templates, recurring tasks, dependency-risk warnings, WeCom Markdown / Feishu card / generic JSON webhook adapters, notification preferences, and a mobile quick-action bar.
+- **In-app guide**: Rebuilt `/guide` into 7 scenario chapters and synced `skills/engdeck` to v1.7.0.
+
+### Changed
+- **Top bar and inbox**: Replaced the command-palette search dialog with an inline top-bar field, fixed notification popover overflow, and added server-side inbox filters, unread pagination, and read receipts.
+- **New task dialog**: Stopped long project names from covering the status column, and pinned the dialog header and footer while the form scrolls.
+
 ## [0.4.4] - 2026-12-02
 
 ### Fixed
