@@ -1,7 +1,9 @@
 import "server-only";
-import { and, count, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { dedupeCommentNotificationRecipients, formatCommentExcerpt } from "@/lib/comment-tokens";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import type { NotificationPrefs } from "@/db/schema";
 import { isProjectScopedKey } from "../api-key-scope";
 import type { Actor } from "../auth";
 import { userSummaryColumns, type DbOrTx } from "./common";
@@ -13,15 +15,34 @@ export const NOTIFICATION_TYPES = [
   "task_assigned",
   "task_review",
   "task_commented",
+  "comment_mentioned",
+  "comment_replied",
   "task_follow_up",
   "handoff_received",
   "handoff_accepted",
   "handoff_rejected",
   "doc_updated",
 ] as const;
+
+export const NOTIFICATION_CATEGORIES = {
+  mentions: ["comment_mentioned", "comment_replied"],
+  tasks: ["task_assigned", "task_review", "task_commented", "task_follow_up"],
+  handoffs: ["handoff_received", "handoff_accepted", "handoff_rejected"],
+  docs: ["doc_updated"],
+} as const satisfies Record<string, readonly NotificationType[]>;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
-/** Notifies each user except the actor. Inactive users are skipped. */
+export function filterNotificationRecipients<T extends { id: number; notificationPrefs?: NotificationPrefs | null }>(
+  users: T[],
+  type: NotificationType,
+): T[] {
+  return users.filter((u) => {
+    const disabled = u.notificationPrefs?.disabledTypes;
+    return !Array.isArray(disabled) || !disabled.includes(type);
+  });
+}
+
+/** Notifies each user except the actor. Inactive users and users who disabled this type are skipped. */
 export async function notify(
   tx: DbOrTx,
   actor: Actor,
@@ -36,12 +57,13 @@ export async function notify(
   const ids = [...new Set(entry.userIds.filter((v): v is number => typeof v === "number" && v !== actor.user.id))];
   if (!ids.length) return;
   const active = await tx
-    .select({ id: schema.users.id })
+    .select({ id: schema.users.id, notificationPrefs: schema.users.notificationPrefs })
     .from(schema.users)
     .where(and(inArray(schema.users.id, ids), eq(schema.users.isActive, true)));
-  if (!active.length) return;
+  const recipients = filterNotificationRecipients(active, entry.type);
+  if (!recipients.length) return;
   await tx.insert(N).values(
-    active.map((u) => ({
+    recipients.map((u) => ({
       userId: u.id,
       actorId: actor.user.id,
       type: entry.type,
@@ -70,21 +92,58 @@ export async function notifyTaskPeople(tx: DbOrTx, actor: Actor, taskId: number,
   if (people.reviewerId) await notify(tx, actor, { userIds: [people.reviewerId], type: "task_review", entityType: "task", entityId: taskId, data });
 }
 
-/** Tells the assignee, reviewer and creator about a new comment. */
-export async function notifyTaskComment(tx: DbOrTx, actor: Actor, taskId: number, body: string) {
+/** Tells mentioned users, replied comment author, and task watchers about a new comment (deduplicated). */
+export async function notifyTaskComment(
+  tx: DbOrTx,
+  actor: Actor,
+  taskId: number,
+  body: string,
+  opts?: { commentId?: number; mentionedUserIds?: number[]; replyAuthorId?: number | null },
+) {
   const [t] = await tx
     .select({ a: schema.tasks.assigneeId, r: schema.tasks.reviewerId, c: schema.tasks.creatorId })
     .from(schema.tasks)
     .where(eq(schema.tasks.id, taskId));
   const data = await taskRef(tx, taskId);
   if (!t || !data) return;
-  await notify(tx, actor, {
-    userIds: [t.a, t.r, t.c],
-    type: "task_commented",
-    entityType: "task",
-    entityId: taskId,
-    data: { ...data, excerpt: body.replace(/\s+/g, " ").slice(0, 140) },
+  const payload = {
+    ...data,
+    ...(opts?.commentId ? { commentId: opts.commentId } : {}),
+    excerpt: formatCommentExcerpt(body, 140),
+  };
+  const buckets = dedupeCommentNotificationRecipients({
+    actorId: actor.user.id,
+    mentionedUserIds: opts?.mentionedUserIds ?? [],
+    replyAuthorId: opts?.replyAuthorId,
+    watcherIds: [t.a, t.r, t.c],
   });
+  if (buckets.mentioned.length) {
+    await notify(tx, actor, {
+      userIds: buckets.mentioned,
+      type: "comment_mentioned",
+      entityType: "task",
+      entityId: taskId,
+      data: payload,
+    });
+  }
+  if (buckets.replied.length) {
+    await notify(tx, actor, {
+      userIds: buckets.replied,
+      type: "comment_replied",
+      entityType: "task",
+      entityId: taskId,
+      data: payload,
+    });
+  }
+  if (buckets.commented.length) {
+    await notify(tx, actor, {
+      userIds: buckets.commented,
+      type: "task_commented",
+      entityType: "task",
+      entityId: taskId,
+      data: payload,
+    });
+  }
 }
 
 /** Tells the assignee, reviewer and creator about a new follow-up record. */
@@ -109,6 +168,7 @@ export const listNotificationsQuery = z.object({
     .enum(["true", "false"])
     .optional()
     .transform((v) => v === "true"),
+  category: z.enum(["all", "mentions", "tasks", "handoffs", "docs"]).optional(),
   before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
@@ -141,6 +201,9 @@ export async function listNotifications(actor: Actor, query: z.infer<typeof list
   if (allowedIds && allowedIds.length === 0) return [];
   const where = [eq(N.userId, actor.user.id)];
   if (allowedIds) where.push(scopedNotificationCondition(allowedIds));
+  if (query.category && query.category !== "all") {
+    where.push(inArray(N.type, [...NOTIFICATION_CATEGORIES[query.category]]));
+  }
   if (query.unread) where.push(isNull(N.readAt));
   if (query.before) where.push(lt(N.id, query.before));
   const rows = await db
@@ -187,12 +250,23 @@ export async function listNotifications(actor: Actor, query: z.infer<typeof list
 
 export type NotificationDTO = Awaited<ReturnType<typeof listNotifications>>[number];
 
-export const markReadInput = z.object({ ids: z.array(z.number().int().positive()).max(500).optional(), all: z.boolean().optional() });
+export const markReadInput = z.object({
+  ids: z.array(z.number().int().positive()).max(500).optional(),
+  all: z.boolean().optional(),
+  unread: z.boolean().optional(),
+});
 
 export async function markNotificationsRead(actor: Actor, input: z.infer<typeof markReadInput>) {
   const projectScoped = isProjectScopedKey(actor.apiKeyScope);
   const allowedIds = projectScoped ? ((await visibleProjectIds(actor)) ?? []) : null;
   if (allowedIds && allowedIds.length === 0) return;
+  if (input.unread) {
+    if (!input.ids?.length) return;
+    const where = [eq(N.userId, actor.user.id), isNotNull(N.readAt), inArray(N.id, input.ids)];
+    if (allowedIds) where.push(scopedNotificationCondition(allowedIds));
+    await db.update(N).set({ readAt: null }).where(and(...where));
+    return;
+  }
   const where = [eq(N.userId, actor.user.id), isNull(N.readAt)];
   if (allowedIds) where.push(scopedNotificationCondition(allowedIds));
   if (!input.all) {

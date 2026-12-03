@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,12 +14,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppData, type PickerUser } from "@/components/app-data";
+import { ExternalPartyPicker } from "@/components/external-party-picker";
 import { LabelChip, type LabelLike } from "@/components/label-chip";
 import { ProjectBadge } from "@/components/project-badge";
 import { ParentTaskPicker, type ParentTaskRef } from "@/components/tasks/parent-task-picker";
 import { MetaSelect } from "@/components/meta-select";
 import { UserPicker } from "@/components/user-picker";
 import type { CustomFieldDef } from "@/server/services/custom-fields";
+import { formatDisciplineLabel, selectableDisciplines } from "@/lib/doc-engineering";
 import { api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
@@ -29,6 +31,7 @@ type LabelOpt = LabelLike & { projectId: number | null };
 
 export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean; defaults: NewTaskDefaults; onOpenChange: (o: boolean) => void }) {
   const t = useTranslations("tasks");
+  const locale = useLocale();
   const tc = useTranslations("common");
   const tcf = useTranslations("customFields");
   const te = useTranslations("errors");
@@ -46,6 +49,7 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
     title: "",
     description: "",
     typeId: defaultType as number | null,
+    discipline: null as string | null,
     priorityId: defaultPriority as number | null,
     assigneeId: me.id as number | null,
     reviewerId: null as number | null,
@@ -54,6 +58,7 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
     waitingSince: "",
     nextFollowUpDate: "",
     nextAction: "",
+    externalPartyId: null as number | null,
     waitingOn: "",
     completionCriteria: "",
   });
@@ -111,6 +116,7 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
         setParentTask(null);
         setForm((f) => ({
           ...f,
+          externalPartyId: null,
           assigneeId: list.some((m) => m.id === f.assigneeId) ? f.assigneeId : null,
           reviewerId: list.some((m) => m.id === f.reviewerId) ? f.reviewerId : null,
         }));
@@ -174,10 +180,12 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
           waitingSince: form.waitingSince || null,
           nextFollowUpDate: form.nextFollowUpDate || null,
           nextAction: form.nextAction.trim() || null,
+          externalPartyId: form.externalPartyId,
           waitingOn: form.waitingOn.trim() || null,
           completionCriteria: form.completionCriteria.trim() || null,
           ...(isClosed ? { closure: { result: closureResult.trim(), evidence: closureUrl.trim() ? [{ kind: "url", url: closureUrl.trim(), label: closureUrl.trim() }] : [] } } : {}),
           parentId: parentTask?.id ?? undefined,
+          discipline: form.discipline || undefined,
           statusId: form.statusId || undefined,
         },
       });
@@ -204,18 +212,20 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
   const primaryDefs = fieldDefs.filter((def) => def.key !== "occurrence_stage" && (def.key !== "story_points" || def.required));
   const advancedDefs = fieldDefs.filter((def) => def.key === "story_points" && !def.required);
   const showExtras = labels.length > 0 || primaryDefs.length > 0 || advancedDefs.length > 0;
+  const selectedProject = projects.find((p) => p.id === form.projectId);
   const selectedStatus = meta.statuses.find((status) => status.id === form.statusId);
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader className="shrink-0 border-b px-5 py-4 pr-10">
           <DialogTitle>{t("new.title")}</DialogTitle>
           <DialogDescription>{t("new.description")}</DialogDescription>
         </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4">
         {projects.length === 0 ? (
           <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{t("new.noProjects")}</p>
         ) : (
-          <form id="new-task" onSubmit={submit} noValidate className="grid gap-4">
+          <form id="new-task" onSubmit={submit} noValidate className="grid min-w-0 gap-4">
             <div className="grid gap-2">
               <Label htmlFor="nt-title">{t("fields.title")}</Label>
               <Input
@@ -248,25 +258,29 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
                 placeholder={t("fields.descriptionPlaceholder")}
               />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
+            <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="grid min-w-0 gap-2">
                 <Label htmlFor="nt-project">{t("fields.project")}</Label>
                 <Select value={form.projectId ? String(form.projectId) : undefined} onValueChange={(v) => set("projectId", Number(v))}>
-                  <SelectTrigger id="nt-project" className="w-full">
+                  <SelectTrigger
+                    id="nt-project"
+                    className="w-full"
+                    title={selectedProject ? `${selectedProject.key} ${selectedProject.name}` : undefined}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {projects.map((p) => (
                       <SelectItem key={p.id} value={String(p.id)}>
-                        <ProjectBadge project={p} size="xs" />
-                        <span className="font-mono text-xs text-muted-foreground">{p.key}</span>
-                        {p.name}
+                        <ProjectBadge project={p} size="xs" className="shrink-0" />
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{p.key}</span>
+                        <span className="min-w-0 truncate">{p.name}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-2">
+              <div className="grid min-w-0 gap-2">
                 <Label htmlFor="nt-status">{t("fields.status")}</Label>
                 <MetaSelect id="nt-status" kind="status" value={form.statusId} onChange={(v) => {
                   set("statusId", v);
@@ -275,21 +289,37 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
                   else { setClosureResult(""); setClosureUrl(""); setClosureError(false); }
                 }} />
               </div>
-              <div className="grid gap-2">
+              <div className="grid min-w-0 gap-2">
                 <Label htmlFor="nt-type">{t("fields.type")}</Label>
                 <MetaSelect id="nt-type" kind="type" value={form.typeId} onChange={(v) => set("typeId", v)} />
               </div>
-              <div className="grid gap-2">
+              <div className="grid min-w-0 gap-2">
                 <Label htmlFor="nt-assignee">{t("fields.assignee")}</Label>
                 <UserPicker id="nt-assignee" users={members} value={form.assigneeId} onChange={(v) => set("assigneeId", v)} />
               </div>
-              <div className="grid gap-2">
+              <div className="grid min-w-0 gap-2">
                 <Label htmlFor="nt-reviewer">{t("fields.reviewer")}</Label>
                 <UserPicker id="nt-reviewer" users={members} value={form.reviewerId} onChange={(v) => set("reviewerId", v)} placeholder={tc("none")} />
               </div>
-              <div className="grid gap-2">
+              <div className="grid min-w-0 gap-2">
                 <Label htmlFor="nt-priority">{t("fields.priority")}</Label>
                 <MetaSelect id="nt-priority" kind="priority" value={form.priorityId} onChange={(v) => set("priorityId", v)} allowNone />
+              </div>
+              <div className="grid min-w-0 gap-2">
+                <Label htmlFor="nt-discipline">{t("fields.discipline")}</Label>
+                <Select value={form.discipline ?? "__none__"} onValueChange={(v) => set("discipline", v === "__none__" ? null : v)}>
+                  <SelectTrigger id="nt-discipline" className="w-full">
+                    <SelectValue placeholder={tc("none")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">{tc("none")}</SelectItem>
+                    {selectableDisciplines(meta.disciplines, form.discipline).map((d) => (
+                      <SelectItem key={d.code} value={d.code}>
+                        <span className="min-w-0 truncate">{formatDisciplineLabel(d, locale)}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-2 sm:col-span-2">
                 <Label htmlFor="nt-parent">{t("fields.parent")}</Label>
@@ -330,8 +360,20 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
                 <Input id="nt-next-action" value={form.nextAction} maxLength={500} onChange={(e) => set("nextAction", e.target.value)} />
               </div>
               <div className="grid gap-2 sm:col-span-2">
-                <Label htmlFor="nt-waiting-on">{t("fields.waitingOn")}</Label>
-                <Input id="nt-waiting-on" value={form.waitingOn} maxLength={200} onChange={(e) => set("waitingOn", e.target.value)} />
+                <Label htmlFor="nt-external-party">{t("fields.waitingOn")}</Label>
+                <ExternalPartyPicker
+                  id="nt-external-party"
+                  projectId={form.projectId}
+                  value={form.externalPartyId}
+                  waitingOn={form.waitingOn}
+                  onChange={({ externalPartyId, waitingOn }) => {
+                    setForm((f) => ({
+                      ...f,
+                      externalPartyId,
+                      waitingOn: waitingOn ?? "",
+                    }));
+                  }}
+                />
               </div>
               <div className="grid gap-2 sm:col-span-2">
                 <Label htmlFor="nt-completion-criteria">{t("fields.completionCriteria")}</Label>
@@ -452,7 +494,8 @@ export function NewTaskDialog({ open, defaults, onOpenChange }: { open: boolean;
             )}
           </form>
         )}
-        <DialogFooter>
+        </div>
+        <DialogFooter className="m-0 shrink-0 rounded-b-xl border-t bg-muted/50 px-5 py-3">
           <Button variant="outline" onClick={() => handleOpenChange(false)}>
             {tc("cancel")}
           </Button>

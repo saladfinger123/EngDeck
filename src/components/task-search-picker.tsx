@@ -15,14 +15,24 @@ export function TaskSearchPicker({
   onPick,
   exclude = [],
   project,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   children: React.ReactNode;
   onPick: (task: TaskDTO) => void;
   exclude?: number[];
   project?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (!isControlled) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [q, setQ] = useState("");
   const [items, setItems] = useState<TaskDTO[]>([]);
   const [loading, setLoading] = useState(false);
@@ -50,7 +60,7 @@ export function TaskSearchPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent className="w-80 p-0" align="start">
+      <PopoverContent className="w-[min(24rem,calc(100vw-2rem))] p-0" align="start" collisionPadding={8}>
         <Command shouldFilter={false}>
           <CommandInput value={q} onValueChange={setQ} placeholder={t("relations.searchTask")} />
           <CommandList>
@@ -73,8 +83,8 @@ export function TaskSearchPicker({
                   }}
                 >
                   <StatusIcon status={task.status} />
-                  <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
-                  <span className="truncate">{task.title}</span>
+                  <span className="shrink-0 whitespace-nowrap font-mono text-xs text-muted-foreground">{task.key}</span>
+                  <span className="min-w-0 flex-1 truncate">{task.title}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

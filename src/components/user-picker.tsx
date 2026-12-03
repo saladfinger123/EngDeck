@@ -45,7 +45,7 @@ export function UserPicker({
           disabled={disabled}
           role="combobox"
           aria-expanded={open}
-          className={cn("w-full justify-between gap-2 px-2.5 font-normal", className)}
+          className={cn("w-full min-w-0 justify-between gap-2 overflow-hidden px-2.5 font-normal", className)}
         >
           <span className="flex min-w-0 items-center gap-2">
             {selected ? (
@@ -57,7 +57,7 @@ export function UserPicker({
               <span className="truncate text-muted-foreground">{placeholder ?? t("unassigned")}</span>
             )}
           </span>
-          <ChevronsUpDown className="size-3.5 opacity-50" />
+          <ChevronsUpDown className="size-3.5 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-64 p-0" align="start">

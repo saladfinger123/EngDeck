@@ -4,9 +4,11 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { AlarmClock, ArrowRight, BellRing, CalendarRange, Eye, Hourglass, Inbox, FolderKanban, ListChecks, Activity, CircleDot, PenLine, CheckCheck } from "lucide-react";
 import { getActor } from "@/server/auth";
 import { getDashboard } from "@/server/services/dashboard";
+import type { WaitingTaskDTO } from "@/server/services/follow-up-queues";
 import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
 import { TaskLine } from "@/components/task-row";
+import { MobileQuickActions } from "@/components/mobile-quick-actions";
 import { DashboardActions } from "./dashboard-actions";
 import { Card, CardContent, CardHeader, CardTitle, CardAction } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -45,8 +47,11 @@ export default async function DashboardPage() {
     warning: "text-warning",
   };
 
+  const waitingWarnCount = data.waitingQueue.filter((item) => item.waitingSlaLevel === "warn").length;
+  const waitingEscalateCount = data.waitingQueue.filter((item) => item.waitingSlaLevel === "escalate").length;
+
   return (
-    <div className="mx-auto w-full max-w-[1600px] space-y-8 p-4 sm:p-6 lg:p-8">
+    <div className="mx-auto w-full max-w-[1600px] space-y-8 p-4 pb-20 sm:p-6 sm:pb-20 md:pb-6 lg:p-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5">
           <p className="text-sm text-muted-foreground">{format.dateTime(new Date(), { dateStyle: "full" })}</p>
@@ -174,13 +179,23 @@ export default async function DashboardPage() {
               return (
                 <section key={q.key} id={q.id} className="scroll-mt-16 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h2 className="font-heading flex items-center gap-2 text-base font-medium tracking-tight">
                         <Icon className="size-4 text-muted-foreground" />
                         {q.title}
                       </h2>
                       {q.count !== null && (
                         <span className={cn("specimen-plate tabular", q.badgeTone)}>{q.count}</span>
+                      )}
+                      {q.key === "waiting" && waitingEscalateCount > 0 && (
+                        <span className="specimen-plate text-destructive tabular">
+                          {t("dashboard.slaEscalateCount", { count: waitingEscalateCount })}
+                        </span>
+                      )}
+                      {q.key === "waiting" && waitingWarnCount > 0 && (
+                        <span className="specimen-plate text-warning tabular">
+                          {t("dashboard.slaWarnCount", { count: waitingWarnCount })}
+                        </span>
                       )}
                     </div>
                     {q.viewAllHref && (
@@ -194,9 +209,36 @@ export default async function DashboardPage() {
                   </div>
                   <div className="rounded-xl border border-border/80 bg-card/50">
                     <div className="vx-stagger divide-y divide-border/60">
-                      {q.items.map((task) => (
-                        <TaskLine key={task.id} task={task} dateMode={q.dateMode} />
-                      ))}
+                      {q.items.map((task) => {
+                        if (q.key !== "waiting") {
+                          return <TaskLine key={task.id} task={task} dateMode={q.dateMode} />;
+                        }
+                        const wt = task as WaitingTaskDTO;
+                        return (
+                          <div key={wt.id} className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center sm:pe-3">
+                            <div className="min-w-0 flex-1">
+                              <TaskLine task={wt} dateMode={q.dateMode} />
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2.5 ps-9 sm:px-0 sm:pb-0">
+                              {wt.externalParty && (
+                                <span className="rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
+                                  {wt.externalParty.shortCode || wt.externalParty.name}
+                                </span>
+                              )}
+                              {wt.waitingSlaLevel === "escalate" && (
+                                <span className="specimen-plate text-destructive tabular">
+                                  {t("dashboard.slaEscalateBadge", { days: wt.waitingDays })}
+                                </span>
+                              )}
+                              {wt.waitingSlaLevel === "warn" && (
+                                <span className="specimen-plate text-warning tabular">
+                                  {t("dashboard.slaWarnBadge", { days: wt.waitingDays })}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </section>
@@ -274,6 +316,7 @@ export default async function DashboardPage() {
           </Card>
         </div>
       </div>
+      <MobileQuickActions mode="dashboard" />
     </div>
   );
 }

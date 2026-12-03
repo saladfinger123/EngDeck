@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
-import { Archive, ArrowLeft, BookMarked, ChevronRight, Link2, Loader2, Lock, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { Archive, ArrowLeft, BookMarked, Check, ChevronRight, Copy, ExternalLink, FileSpreadsheet, FileText, Link2, Loader2, Lock, Mail, MoreHorizontal, Plus, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { DistillTaskDocDialog } from "@/components/docs/distill-task-doc-dialog";
 import {
@@ -24,8 +24,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ActivityFeed } from "@/components/activity-feed";
 import { EmptyState } from "@/components/empty-state";
+import { ExternalPartyPicker } from "@/components/external-party-picker";
 import { MetaSelect } from "@/components/meta-select";
 import { UserAvatar } from "@/components/user-avatar";
 import { ParentTaskPicker } from "@/components/tasks/parent-task-picker";
@@ -34,6 +36,8 @@ import type { ActivityDTO } from "@/server/services/activity";
 import type { CommentDTO } from "@/server/services/comments";
 import type { TaskDTO } from "@/server/services/tasks";
 import { api } from "@/lib/api-client";
+import type { SourceRef } from "@/db/schema";
+import { formatDisciplineLabel, selectableDisciplines } from "@/lib/doc-engineering";
 import { daysFromToday } from "@/lib/labels";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
@@ -51,13 +55,14 @@ import { DescriptionEditor } from "./description-editor";
 import { Handoffs } from "./handoffs";
 import { Subtasks } from "./subtasks";
 import { CustomFieldsCard, LabelsField, MilestoneField, ParentLink, TimeSummary, WorkLogList } from "./task-extras";
+import { MOBILE_ATTACHMENT_UPLOADED_EVENT, MOBILE_OPEN_FOLLOW_UP_EVENT, MobileQuickActions } from "@/components/mobile-quick-actions";
 import { TaskAttachments } from "./task-attachments";
 import { useAppData } from "@/components/app-data";
 import { RichTextView } from "@/components/rich-text/viewer";
 import { markdownToTiptap } from "@/lib/markdown";
 
 export type TaskMember = { id: number; username: string; displayName: string; avatarColor: string | null };
-export type TaskFollowUp = { id: number; summary: string; detail: string | null; createdAt: Date | string; author: TaskMember | null };
+export type TaskFollowUp = { id: number; summary: string; detail: string | null; createdAt: Date | string; author: TaskMember | null; sourceRef?: SourceRef | null; viaAgent?: boolean };
 export type TaskClosure = { id: number; category: string; result: string; evidence: ClosureEvidence[]; createdAt: Date | string; actor: TaskMember | null };
 type ClosureEvidence = { kind: "doc" | "attachment" | "url"; id?: number; url?: string; label?: string };
 type Props = {
@@ -78,6 +83,7 @@ type Props = {
 
 export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, linkedDocsSlot }: Props) {
   const t = useTranslations("tasks");
+  const locale = useLocale();
   const tc = useTranslations("common");
   const tl = useTranslations("labels");
   const router = useRouter();
@@ -92,6 +98,18 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
   const [saving, setSaving] = useState<string | null>(null);
   const [closureStatus, setClosureStatus] = useState<number | null>(null);
   const [distillOpen, setDistillOpen] = useState(false);
+  const [attNonce, setAttNonce] = useState(0);
+
+  useEffect(() => {
+    const onUploaded = (e: Event) => {
+      const detail = (e as CustomEvent<{ taskKey?: string }>).detail;
+      if (!detail?.taskKey || detail.taskKey === task.key) {
+        setAttNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener(MOBILE_ATTACHMENT_UPLOADED_EVENT, onUploaded);
+    return () => window.removeEventListener(MOBILE_ATTACHMENT_UPLOADED_EVENT, onUploaded);
+  }, [task.key]);
 
   async function patch(field: string, body: Record<string, unknown>) {
     setSaving(field);
@@ -112,7 +130,7 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
   const closeCategory = closureStatus ? getStatusCategory(closureStatus) : null;
 
   return (
-    <div className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
+    <div className="mx-auto w-full max-w-7xl p-4 pb-20 sm:p-6 sm:pb-20 md:pb-6 lg:p-8">
       {backHref && <Link href={backHref} scroll={false} className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"><ArrowLeft className="size-4" />{t("table.returnToView")}</Link>}
       <nav className="mb-5 flex items-center gap-1.5 text-sm text-muted-foreground">
         <Link href="/tasks" className="hover:text-foreground">
@@ -191,6 +209,21 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
               <Field label={t("fields.type")}>
                 <MetaSelect kind="type" allowNone value={task.type?.id} disabled={!editable} onChange={(v) => patch("type", { typeId: v })} size="sm" className="border-transparent shadow-none hover:bg-muted" />
               </Field>
+              <Field label={t("fields.discipline")}>
+                <Select value={task.discipline ?? "__none__"} disabled={!editable} onValueChange={(v) => void patch("discipline", { discipline: v === "__none__" ? null : v })}>
+                  <SelectTrigger size="sm" className="h-7 w-full border-transparent shadow-none hover:bg-muted">
+                    <SelectValue placeholder={tc("none")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">{tc("none")}</SelectItem>
+                    {selectableDisciplines(meta.disciplines, task.discipline).map((d) => (
+                      <SelectItem key={d.code} value={d.code}>
+                        {formatDisciplineLabel(d, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
               <Field label={t("fields.parent")}>
                 <ParentTaskPicker
                   projectKeyOrId={task.project.key}
@@ -214,6 +247,17 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
               </Field>
               <Field label={t("fields.dueDate")}>
                 <DateField value={task.dueDate} min={task.startDate} disabled={!editable} danger={task.isOverdue} onChange={(v) => patch("dueDate", { dueDate: v })} />
+              </Field>
+              <Field label={t("fields.externalParty")}>
+                <ExternalPartyPicker
+                  projectId={task.project.id}
+                  value={task.externalPartyId}
+                  waitingOn={task.waitingOn}
+                  disabled={!editable}
+                  variant="ghost"
+                  className="h-7 px-1.5"
+                  onChange={({ externalPartyId, waitingOn }) => void patch("externalParty", { externalPartyId, waitingOn })}
+                />
               </Field>
               <Field label={t("fields.waitingSince")}>
                 <DateField value={task.waitingSince} disabled={!editable} onChange={(v) => patch("waitingSince", { waitingSince: v })} />
@@ -241,9 +285,10 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
               {timeSlot}
             </div>
           </details>
+          {task.sourceRef && <SourceRefCard sourceRef={task.sourceRef} />}
           <CustomFieldsCard taskKey={task.key} defs={extras.customFields} values={task.customFields} members={members} editable={editable} />
           {linkedDocsSlot}
-          <TaskAttachments taskKey={task.key} editable={editable} />
+          <TaskAttachments key={attNonce} taskKey={task.key} editable={editable} />
           <MetaFooter task={task} />
         </aside>
       </div>
@@ -270,6 +315,12 @@ export function TaskDetail({ task, members, extras, secondarySlot, timeSlot, lin
           projectId={task.project.id}
         />
       )}
+      <MobileQuickActions
+        mode="task"
+        taskKey={task.key}
+        editable={editable}
+        onAttachmentUploaded={() => setAttNonce((n) => n + 1)}
+      />
     </div>
   );
 }
@@ -302,13 +353,51 @@ export function TaskSecondaryMainClient({
   const th = useTranslations("handoffs");
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const initialTab = requestedTab === "handoffs" || requestedTab === "followUps" || requestedTab === "closures" ? requestedTab : "comments";
+  const initialTab =
+    requestedTab === "handoffs" || requestedTab === "followUps" || requestedTab === "closures"
+      ? requestedTab
+      : "comments";
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
+
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab);
+    setActiveTab(initialTab);
+  }
+
+  useEffect(() => {
+    const syncHash = () => {
+      if (/^#comment-\d+$/.test(window.location.hash)) {
+        setActiveTab("comments");
+      }
+    };
+    const frame = window.requestAnimationFrame(syncHash);
+    const onOpenFollowUp = (e: Event) => {
+      const detail = (e as CustomEvent<{ taskKey?: string }>).detail;
+      if (detail?.taskKey && detail.taskKey !== task.key) return;
+      setActiveTab("followUps");
+      window.requestAnimationFrame(() => {
+        const section = document.getElementById("task-follow-ups-section");
+        section?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const input = document.getElementById("task-follow-up-summary") as HTMLInputElement | null;
+        input?.focus();
+      });
+    };
+    window.addEventListener("hashchange", syncHash);
+    window.addEventListener(MOBILE_OPEN_FOLLOW_UP_EVENT, onOpenFollowUp);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", syncHash);
+      window.removeEventListener(MOBILE_OPEN_FOLLOW_UP_EVENT, onOpenFollowUp);
+    };
+  }, [task.key]);
+
   return (
     <>
       <Subtasks taskId={task.id} taskKey={task.key} projectKey={task.project.key} subtasks={subtasks} members={members} editable={editable} />
       <Dependencies task={task} deps={dependencies} editable={editable} />
 
-      <Tabs defaultValue={initialTab}>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="comments">
             {t("detail.comments")}
@@ -329,12 +418,12 @@ export function TaskSecondaryMainClient({
           <TabsTrigger value="history">{t("detail.history")}</TabsTrigger>
         </TabsList>
         <TabsContent value="comments" className="pt-4">
-          <Comments taskKey={task.key} comments={comments} canComment={editable} />
+          <Comments taskKey={task.key} projectKey={task.project.key} comments={comments} members={members} canComment={editable} />
         </TabsContent>
         <TabsContent value="handoffs" className="pt-4">
           <Handoffs taskKey={task.key} handoffs={handoffs} members={members} canCreate={editable} />
         </TabsContent>
-        <TabsContent value="followUps" className="pt-4">
+        <TabsContent id="task-follow-ups-section" value="followUps" className="scroll-mt-16 pt-4">
           <FollowUps taskKey={task.key} items={followUps} editable={editable} taskFields={{ nextAction: task.nextAction, waitingOn: task.waitingOn, nextFollowUpDate: task.nextFollowUpDate }} />
         </TabsContent>
         <TabsContent value="closures" className="pt-4">
@@ -453,7 +542,7 @@ function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; 
     <div className="space-y-4">
       {editable && <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-card p-4">
         <h2 className="text-sm font-semibold">{t("new")}</h2>
-        <div className="grid gap-1.5"><Label>{t("summary")}</Label><Input value={summary} onChange={(e) => setSummary(e.target.value)} required maxLength={500} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="task-follow-up-summary">{t("summary")}</Label><Input id="task-follow-up-summary" value={summary} onChange={(e) => setSummary(e.target.value)} required maxLength={500} /></div>
         <div className="grid gap-1.5"><Label>{t("detail")}</Label><Textarea value={detail} onChange={(e) => setDetail(e.target.value)} rows={3} required maxLength={20_000} /></div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5"><Label>{t("nextAction")}</Label><Input value={nextAction} maxLength={500} onChange={(e) => { setNextAction(e.target.value); setChanged((fields) => new Set(fields).add("nextAction")); }} /></div>
@@ -465,6 +554,7 @@ function FollowUps({ taskKey, items, editable, taskFields }: { taskKey: string; 
       {items.length ? <ol className="space-y-3">{items.map((item) => <li key={item.id} className="min-w-0 rounded-xl border bg-card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="font-medium">{item.summary}</h3><time className="text-xs text-muted-foreground">{fmt(item.createdAt)}</time></div>
         {item.detail && <RichTextView content={markdownToTiptap(item.detail)} className="mt-2 break-words text-sm text-muted-foreground" />}
+        {item.sourceRef && <SourceRefInline sourceRef={item.sourceRef} />}
         <p className="mt-2 text-xs text-muted-foreground">{item.author?.displayName ?? "—"}</p>
       </li>)}</ol> : <EmptyState compact description={t("empty")} />}
     </div>
@@ -906,5 +996,124 @@ function TaskMenu({ task, editable, onDistill }: { task: TaskDTO & { canEdit: bo
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+
+function safeSourceUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  return /^https?:\/\//i.test(s) || s.startsWith("/") ? s : null;
+}
+
+function SourceRefBadge({ kind }: { kind: SourceRef["kind"] }) {
+  const t = useTranslations("tasks.sourceRef.kinds");
+  const safeKind = kind === "email" || kind === "meeting" || kind === "rfq" || kind === "document" ? kind : "other";
+  const Icon = safeKind === "email" ? Mail : safeKind === "meeting" ? Users : safeKind === "rfq" ? FileSpreadsheet : safeKind === "document" ? FileText : Link2;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded border border-primary/25 bg-primary/8 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+      <Icon className="size-3" />
+      {t(safeKind)}
+    </span>
+  );
+}
+
+function CopySubjectButton({ subject }: { subject: string }) {
+  const t = useTranslations("tasks.sourceRef");
+  const tc = useTranslations("common");
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+      onClick={() => {
+        void navigator.clipboard?.writeText(subject);
+        setCopied(true);
+        toast.success(tc("copied"));
+        setTimeout(() => setCopied(false), 1500);
+      }}
+      aria-label={t("copySubject")}
+      title={t("copySubject")}
+    >
+      {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+      <span>{t("copySubject")}</span>
+    </Button>
+  );
+}
+
+function SourceRefCard({ sourceRef }: { sourceRef: SourceRef }) {
+  const t = useTranslations("tasks.sourceRef");
+  const href = safeSourceUrl(sourceRef.url);
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium">{t("title")}</h2>
+        <SourceRefBadge kind={sourceRef.kind} />
+      </div>
+      <dl className="mt-2.5 space-y-1.5 text-xs">
+        {sourceRef.subject && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted-foreground">{t("subject")}</dt>
+              <CopySubjectButton subject={sourceRef.subject} />
+            </div>
+            <dd className="break-words font-medium text-foreground">{sourceRef.subject}</dd>
+          </div>
+        )}
+        {sourceRef.sender && (
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="shrink-0 text-muted-foreground">{t("sender")}</dt>
+            <dd className="min-w-0 truncate text-right text-foreground/90" title={sourceRef.sender}>{sourceRef.sender}</dd>
+          </div>
+        )}
+        {sourceRef.date && (
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="shrink-0 text-muted-foreground">{t("date")}</dt>
+            <dd className="font-mono text-foreground/90 tabular">{sourceRef.date}</dd>
+          </div>
+        )}
+        {sourceRef.ref && (
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="shrink-0 text-muted-foreground">{t("ref")}</dt>
+            <dd className="min-w-0 truncate font-mono text-foreground/90" title={sourceRef.ref}>{sourceRef.ref}</dd>
+          </div>
+        )}
+        {href && (
+          <div className="pt-1">
+            <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+              <ExternalLink className="size-3" />
+              <span>{t("openLink")}</span>
+            </a>
+          </div>
+        )}
+      </dl>
+    </section>
+  );
+}
+
+function SourceRefInline({ sourceRef }: { sourceRef: SourceRef }) {
+  const t = useTranslations("tasks.sourceRef");
+  const href = safeSourceUrl(sourceRef.url);
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/35 px-2.5 py-1.5 text-xs">
+      <SourceRefBadge kind={sourceRef.kind} />
+      {sourceRef.subject && (
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={sourceRef.subject}>
+          {sourceRef.subject}
+        </span>
+      )}
+      {sourceRef.sender && <span className="truncate text-muted-foreground" title={sourceRef.sender}>{sourceRef.sender}</span>}
+      {sourceRef.date && <span className="font-mono text-muted-foreground tabular">{sourceRef.date}</span>}
+      {sourceRef.ref && <span className="font-mono text-muted-foreground">{sourceRef.ref}</span>}
+      {sourceRef.subject && <CopySubjectButton subject={sourceRef.subject} />}
+      {href && (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+          <ExternalLink className="size-3" />
+          <span className="sr-only">{t("openLink")}</span>
+        </a>
+      )}
+    </div>
   );
 }

@@ -383,7 +383,7 @@ function SidebarContent({ collapsed = false }: { collapsed?: boolean }) {
               href="/inbox"
               icon={Mail}
               label={t("nav.inbox")}
-              badge={counts.messages}
+              badge={counts.total}
               collapsed={collapsed}
             />
           </div>

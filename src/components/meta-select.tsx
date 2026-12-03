@@ -41,7 +41,7 @@ export function MetaSelect({ kind, value, onChange, allowNone, disabled, classNa
             {kind === "status" && <StatusIcon status={item as (typeof meta.statuses)[number]} />}
             {kind === "type" && <TypeIcon type={item} />}
             {kind === "priority" && <PriorityIcon priority={item as (typeof meta.priorities)[number]} />}
-            {metaLabel(t, kind, item)}
+            <span className="min-w-0 truncate">{metaLabel(t, kind, item)}</span>
           </SelectItem>
         ))}
       </SelectContent>
