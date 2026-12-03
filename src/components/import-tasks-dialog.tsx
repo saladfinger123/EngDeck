@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { AlertCircle, CalendarX2, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, X } from "lucide-react";
+import { AlertCircle, ArrowRight, CalendarX2, CheckCircle2, Download, FileSpreadsheet, Loader2, MessageSquarePlus, MinusCircle, Pencil, PlusCircle, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,9 +18,23 @@ import { api, ApiClientError } from "@/lib/api-client";
 import { metaLabel } from "@/lib/labels";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
-import type { TaskImportResult } from "@/server/services/task-excel";
+import type { TaskImportAction, TaskImportResult } from "@/server/services/task-excel";
 
 type FileErrorCode = "invalid_file" | "missing_columns" | "too_many_rows" | "too_large";
+
+const ACTION_STYLE: Record<TaskImportAction, string> = {
+  create: "border-primary/35 bg-primary/10 text-primary",
+  update: "border-agent/35 bg-agent/10 text-agent",
+  unchanged: "border-border bg-muted text-muted-foreground",
+  error: "border-destructive/35 bg-destructive/10 text-destructive",
+};
+
+function formatChangeVal(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (Array.isArray(v)) return v.join(", ") || "—";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
 
 export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string; onClose: () => void }) {
   const t = useTranslations("tasks.import");
@@ -82,7 +96,13 @@ export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string;
     setError(null);
     try {
       const res = await send(false);
-      toast.success(t("done", { count: res?.created ?? 0 }));
+      toast.success(
+        t("doneUpsert", {
+          created: res?.created ?? 0,
+          updated: res?.updated ?? 0,
+          followUps: res?.followUpsAdded ?? 0,
+        }),
+      );
       closeDialog();
       router.refresh();
     } catch (err) {
@@ -99,15 +119,18 @@ export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string;
     setError(null);
   }
 
+  const actionableCount = preview ? preview.created + preview.updated : 0;
+  const templateHref = `/api/v1/tasks/import?locale=${encodeURIComponent(locale)}${projectKey ? `&project=${encodeURIComponent(projectKey)}` : ""}`;
+
   return (
     <Dialog open onOpenChange={(o) => !o && closeDialog()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4 md:grid-cols-[1fr_14rem]">
+        <div className="grid gap-4 md:grid-cols-[1fr_15rem]">
           <button
             ref={dropzoneRef}
             id="imp-tasks-file"
@@ -149,13 +172,16 @@ export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string;
               e.target.value = "";
             }}
           />
-          <div className="grid content-start gap-3">
+          <div className="grid content-start gap-2">
             <Button variant="outline" asChild>
-              <a href={`/api/v1/tasks/import?locale=${locale}`} download>
+              <a href={templateHref} download>
                 <Download className="size-4" />
                 {t("template")}
               </a>
             </Button>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {t("templateScopeHint", { project: projectKey })}
+            </p>
           </div>
         </div>
 
@@ -177,38 +203,90 @@ export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string;
         </div>
 
         {preview && (
-          <div className="space-y-2">
-            <p className="text-sm">
-              {t("summary", { total: preview.total, valid: preview.valid, invalid: preview.invalid })}
-              {preview.invalid > 0 && preview.valid > 0 && <span className="text-muted-foreground"> · {t("invalidRowsSkipped")}</span>}
-            </p>
-            <div className="max-h-72 overflow-auto rounded-lg border">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="specimen-plate text-primary tabular">
+                <PlusCircle className="size-3" />
+                {t("pills.created", { count: preview.created })}
+              </span>
+              <span className="specimen-plate text-agent tabular">
+                <Pencil className="size-3" />
+                {t("pills.updated", { count: preview.updated })}
+              </span>
+              <span className="specimen-plate text-muted-foreground tabular">
+                <MinusCircle className="size-3" />
+                {t("pills.unchanged", { count: preview.unchanged })}
+              </span>
+              <span className="specimen-plate text-course tabular">
+                <MessageSquarePlus className="size-3" />
+                {t("pills.followUps", { count: preview.followUpsAdded })}
+              </span>
+              {preview.errors > 0 && (
+                <span className="specimen-plate text-destructive tabular">
+                  <AlertCircle className="size-3" />
+                  {t("pills.errors", { count: preview.errors })}
+                </span>
+              )}
+              {preview.invalid > 0 && preview.valid > 0 && (
+                <span className="text-muted-foreground">{t("invalidRowsSkipped")}</span>
+              )}
+            </div>
+
+            <div className="max-h-80 overflow-auto rounded-lg border">
               <Table>
-                <TableHeader className="sticky top-0 bg-card">
+                <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-14 ps-3">{t("columns.row")}</TableHead>
+                    <TableHead className="w-12 ps-3">{t("columns.row")}</TableHead>
+                    <TableHead className="w-24">{t("columns.action")}</TableHead>
+                    <TableHead className="w-24">{t("columns.key")}</TableHead>
                     <TableHead>{t("columns.title")}</TableHead>
                     <TableHead className="hidden sm:table-cell">{t("columns.status")}</TableHead>
-                    <TableHead className="hidden sm:table-cell">{t("columns.assignee")}</TableHead>
-                    <TableHead className="hidden md:table-cell">{t("columns.dueDate")}</TableHead>
                     <TableHead className="pe-3">{t("columns.result")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {preview.rows.map((r) => (
                     <TableRow key={r.row}>
-                      <TableCell className="ps-3 font-mono text-xs text-muted-foreground">{r.row}</TableCell>
-                      <TableCell className="max-w-xs truncate font-medium">{r.title || "—"}</TableCell>
-                      <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">{r.status ?? "—"}</TableCell>
-                      <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">{r.assignee ?? "—"}</TableCell>
-                      <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">{r.dueDate ?? "—"}</TableCell>
-                      <TableCell className="pe-3">
+                      <TableCell className="ps-3 align-top font-mono text-xs text-muted-foreground">{r.row}</TableCell>
+                      <TableCell className="align-top">
+                        <span className={cn("inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium", ACTION_STYLE[r.action])}>
+                          {t(`actions.${r.action}`)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="align-top font-mono text-xs text-muted-foreground">
+                        {r.key || "—"}
+                      </TableCell>
+                      <TableCell className="max-w-xs align-top">
+                        <p className="truncate font-medium" title={r.title || undefined}>{r.title || "—"}</p>
+                        {r.changes && r.changes.length > 0 && (
+                          <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                            {r.changes.map((c, idx) => (
+                              <li key={`${c.field}-${idx}`} className="flex flex-wrap items-center gap-1">
+                                <span className="font-mono text-foreground/80">{c.field}:</span>
+                                <span className="line-through">{formatChangeVal(c.from)}</span>
+                                <ArrowRight className="size-2.5 shrink-0" />
+                                <span className="font-medium text-foreground">{formatChangeVal(c.to)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {r.followUpSummary && (
+                          <p className="mt-1 inline-flex items-center gap-1 rounded border border-agent/30 bg-agent/10 px-1.5 py-0.5 text-[11px] text-agent">
+                            <MessageSquarePlus className="size-3 shrink-0" />
+                            <span className="truncate">{r.followUpSummary}</span>
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden align-top text-sm text-muted-foreground sm:table-cell">
+                        {r.status ?? "—"}
+                      </TableCell>
+                      <TableCell className="pe-3 align-top">
                         {r.errors.length ? (
                           <ul className="space-y-0.5 text-xs text-destructive">
                             {r.errors.map((e) => (
                               <li key={e} className="flex items-center gap-1">
                                 <AlertCircle className="size-3 shrink-0" />
-                                {t(`errors.${e}`)}
+                                {t.has(`errors.${e}`) ? t(`errors.${e}`) : e}
                               </li>
                             ))}
                           </ul>
@@ -224,7 +302,7 @@ export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string;
                 </TableBody>
               </Table>
             </div>
-            {preview.valid === 0 && <p className="text-sm text-muted-foreground">{t("nothingValid")}</p>}
+            {actionableCount === 0 && <p className="text-sm text-muted-foreground">{t("nothingValid")}</p>}
           </div>
         )}
 
@@ -232,10 +310,10 @@ export function ImportTasksDialog({ projectKey, onClose }: { projectKey: string;
           <Button variant="outline" onClick={closeDialog}>
             {tc("cancel")}
           </Button>
-          {preview && preview.valid > 0 ? (
+          {preview && actionableCount > 0 ? (
             <Button onClick={runImport} disabled={pending !== null}>
               {pending === "import" ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-              {pending === "import" ? t("importing") : t("importN", { count: preview.valid })}
+              {pending === "import" ? t("importing") : t("importN", { count: actionableCount })}
             </Button>
           ) : (
             <Button onClick={check} disabled={pending !== null}>

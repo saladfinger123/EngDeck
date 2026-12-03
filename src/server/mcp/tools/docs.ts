@@ -7,14 +7,23 @@ import {
   createDoc,
   createDocInput,
   deleteDoc,
+  distillTaskDocInput,
+  distillTaskToDoc,
   docSpaces,
+  exportDocMarkdown,
   getDoc,
+  getDocRevision,
   getProjectContext,
   initProjectDocSkeleton,
   listDocRevisions,
+  listDeletedDocs,
+  listDeletedDocsQuery,
   listDocTree,
   listDocs,
   listDocsQuery,
+  PROJECT_CONTEXT_INCLUDES,
+  restoreDoc,
+  restoreDocRevision,
   searchDocs,
   setDocFlag,
   updateDoc,
@@ -91,13 +100,23 @@ export const docTools = [
     name: "get_project_context",
     title: "Get project engineering context",
     description:
-      "Read-only project briefing for AI agents: returns project metadata, all non-superseded AI-pinned background docs (with full markdown), active effective baseline docs index, and recent non-superseded project docs.",
+      "Read-only project briefing for AI agents: returns project metadata and requested sections via `include` (docs, openTasks, milestones, members, customFields, or 'all'; default ['docs']) within optional `maxChars` budget.",
     input: {
       project: ref.describe("Project key or id"),
       includeDocBody: z.boolean().default(true).describe("Include full markdown body of pinnedForAi docs (default true)"),
+      include: z
+        .union([z.array(z.enum(PROJECT_CONTEXT_INCLUDES)).min(1), z.literal("all")])
+        .optional()
+        .describe("Sections to include: docs, openTasks, milestones, members, customFields, or 'all' (default ['docs'])"),
+      maxChars: z.number().int().min(500).max(200_000).optional().describe("Optional character budget for serialized context"),
     },
     readOnly: true,
-    run: async (actor, a) => getProjectContext(actor, a.project, { includeDocBody: a.includeDocBody }),
+    run: async (actor, a) =>
+      getProjectContext(actor, a.project, {
+        includeDocBody: a.includeDocBody,
+        include: a.include,
+        maxChars: a.maxChars,
+      }),
   }),
 
   defineTool({
@@ -181,10 +200,11 @@ export const docTools = [
     name: "search_docs",
     title: "Search docs",
     description:
-      "Full-text search over document titles, doc numbers, source parties, and body text. Supports project/docType/discipline/docStatus/pinnedForAi filters and excludes superseded docs by default unless includeSuperseded=true.",
+      "Full-text search over document titles, doc numbers, source parties, and body text. Supports project/docNo/docType/discipline/docStatus/pinnedForAi filters and excludes superseded docs by default unless includeSuperseded=true.",
     input: {
       query: z.string().min(1).max(200),
       project: ref.optional().describe("Filter by project key or id"),
+      docNo: z.string().trim().max(80).optional().describe("Filter by document number"),
       docType: z.enum(DOC_TYPES).optional(),
       discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).optional().describe("Discipline code from list_disciplines"),
       docStatus: z.enum(DOC_STATUSES).optional(),
@@ -197,6 +217,7 @@ export const docTools = [
       const projectIdNum = a.project === undefined ? undefined : await projectId(actor, a.project);
       return searchDocs(actor, a.query, a.limit, {
         projectId: projectIdNum,
+        docNo: a.docNo,
         docType: a.docType,
         discipline: a.discipline,
         docStatus: a.docStatus,
@@ -226,10 +247,47 @@ export const docTools = [
   }),
 
   defineTool({
+    name: "get_doc_revision",
+    title: "Get doc revision",
+    description: "Returns a single saved revision snapshot (including TipTap JSON, contentText, markdown, and metadata) for a document.",
+    input: {
+      docId: z.number().int().positive(),
+      revisionId: z.number().int().positive(),
+    },
+    readOnly: true,
+    run: async (actor, a) => getDocRevision(actor, a.docId, a.revisionId),
+  }),
+
+  defineTool({
+    name: "restore_doc_revision",
+    title: "Restore doc revision",
+    description:
+      "Restores a document back to a saved revision snapshot after backing up the current state as a new snapshot. Respects aiPolicy (blocked on read_only and append_only).",
+    input: {
+      docId: z.number().int().positive(),
+      revisionId: z.number().int().positive(),
+    },
+    run: async (actor, a) => {
+      const d = await restoreDocRevision(actor, a.docId, a.revisionId);
+      return {
+        id: d.id,
+        docNo: d.docNo,
+        title: d.title,
+        revision: d.revision,
+        docStatus: d.docStatus,
+        aiPolicy: d.aiPolicy,
+        revisionCount: d.revisionCount,
+        updatedAt: d.updatedAt,
+        markdown: tiptapToMarkdown(d.content),
+      };
+    },
+  }),
+
+  defineTool({
     name: "create_doc",
     title: "Create doc",
     description:
-      "Creates an engineering wiki page with optional document control fields. Prefer `markdown` (supports headings, lists, checklists, tables, links) or `content` (TipTap JSON). scope=project|department|org.",
+      "Creates an engineering wiki page with optional document control fields and idempotencyKey (deduplicated per space). Prefer `markdown` (supports headings, lists, checklists, tables, links) or `content` (TipTap JSON). scope=project|department|org.",
     input: {
       title: z.string().min(1).max(300),
       scope: z.enum(["org", "department", "project"]).default("org"),
@@ -248,6 +306,7 @@ export const docTools = [
       content: tiptapDoc.optional(),
       markdown: z.string().max(100_000).optional().describe("Markdown body converted to TipTap (supports GFM tables)"),
       contentText: z.string().max(100_000).optional().describe("Alias for markdown (legacy)"),
+      idempotencyKey: z.string().trim().min(1).max(128).nullable().optional().describe("Optional client idempotency key (scoped per space) for safe retries"),
     },
     run: async (actor, a) => {
       const projectIdNum = a.project === undefined ? undefined : await projectId(actor, a.project);
@@ -270,6 +329,7 @@ export const docTools = [
           pinnedForAi: a.pinnedForAi,
           aiPolicy: a.aiPolicy,
           content,
+          idempotencyKey: a.idempotencyKey,
         }),
       );
       return {
@@ -284,6 +344,7 @@ export const docTools = [
         aiPolicy: d.aiPolicy,
         updatedAt: d.updatedAt,
         markdown: tiptapToMarkdown(d.content),
+        ...("deduplicated" in d && d.deduplicated ? { deduplicated: true } : {}),
       };
     },
   }),
@@ -381,6 +442,55 @@ export const docTools = [
   }),
 
   defineTool({
+    name: "distill_task_to_doc",
+    title: "Distill task into knowledge base doc",
+    description:
+      "Distills a task's description, follow-ups, closures, and attachments into a new project document (mode='create') or appends to an existing project doc (mode='append'), and automatically links the doc to the task.",
+    input: {
+      task: ref.describe("Task key like PJ-12, or id"),
+      mode: z.enum(["create", "append"]).describe("'create' a new project doc or 'append' to an existing doc in the same project"),
+      docId: z.number().int().positive().optional().describe("Target doc id (required when mode='append')"),
+      heading: z.string().trim().max(200).optional().describe("Optional H2 heading when mode='append'"),
+      title: z.string().trim().min(1).max(300).optional().describe("Doc title when mode='create' (defaults to '[KEY] Title')"),
+      parentId: z.number().int().positive().nullable().optional().describe("Optional parent folder id when mode='create'"),
+      docNo: z.string().trim().max(80).nullable().optional(),
+      docType: z.enum(DOC_TYPES).default("archive").optional(),
+      discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).nullable().optional().describe("Discipline code from list_disciplines"),
+      revision: z.string().trim().max(24).nullable().optional(),
+      docStatus: z.enum(DOC_STATUSES).default("effective").optional(),
+      sourceParty: z.string().trim().max(120).nullable().optional(),
+      pinnedForAi: z.boolean().default(false).optional(),
+      aiPolicy: z.enum(DOC_AI_POLICIES).default("append_only").optional(),
+      markdown: z.string().trim().min(1).max(100_000).optional().describe("Optional custom markdown; omit to auto-generate from task"),
+    },
+    run: async (actor, a) => {
+      const payload =
+        a.mode === "append"
+          ? distillTaskDocInput.parse({
+              mode: "append",
+              docId: a.docId,
+              heading: a.heading,
+              markdown: a.markdown,
+            })
+          : distillTaskDocInput.parse({
+              mode: "create",
+              title: a.title,
+              parentId: a.parentId,
+              docNo: a.docNo,
+              docType: a.docType,
+              discipline: a.discipline,
+              revision: a.revision,
+              docStatus: a.docStatus,
+              sourceParty: a.sourceParty,
+              pinnedForAi: a.pinnedForAi,
+              aiPolicy: a.aiPolicy,
+              markdown: a.markdown,
+            });
+      return distillTaskToDoc(actor, a.task, payload);
+    },
+  }),
+
+  defineTool({
     name: "init_project_doc_skeleton",
     title: "Initialize project engineering doc skeleton",
     description:
@@ -462,6 +572,49 @@ export const docTools = [
         status: t.status.key,
         statusCategory: t.status.category,
       })),
+  }),
+
+  defineTool({
+    name: "list_deleted_docs",
+    title: "List deleted docs in trash",
+    description: "Lists soft-deleted knowledge base documents where you have edit/manage access, including `canRestore` and `projectArchived` flags.",
+    input: {
+      scope: z.enum(["org", "department", "project"]).optional().describe("Optional space scope filter"),
+      project: ref.optional().describe("Optional project key or id"),
+      limit: z.number().int().min(1).max(200).default(50),
+    },
+    readOnly: true,
+    run: async (actor, a) => {
+      const projectIdNum = a.project === undefined ? undefined : await projectId(actor, a.project);
+      return listDeletedDocs(
+        actor,
+        listDeletedDocsQuery.parse({
+          scope: a.scope,
+          projectId: projectIdNum,
+          limit: a.limit,
+        }),
+      );
+    },
+  }),
+
+  defineTool({
+    name: "restore_doc",
+    title: "Restore deleted doc",
+    description: "Restores a soft-deleted document and its deleted descendants in one transaction (respects project archive status and aiPolicy; reparents root if original parent is absent).",
+    input: { docId: z.number().int().positive().describe("Soft-deleted document id") },
+    run: async (actor, a) => restoreDoc(actor, a.docId),
+  }),
+
+  defineTool({
+    name: "export_doc_markdown",
+    title: "Export doc as Markdown",
+    description: "Exports a document (and optionally its descendant subtree in DFS order) as Markdown with YAML frontmatter (title, docNo, docType, discipline, revision, docStatus, sourceParty, effectiveDate).",
+    input: {
+      docId: z.number().int().positive().describe("Document id"),
+      includeChildren: z.boolean().default(false).describe("Include child pages in DFS order"),
+    },
+    readOnly: true,
+    run: async (actor, a) => exportDocMarkdown(actor, a.docId, { includeChildren: a.includeChildren }),
   }),
 
   defineTool({

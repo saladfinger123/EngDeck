@@ -11,6 +11,29 @@ const S = schema.taskStatuses;
 const DIGEST_EVENT = "task.daily_digest";
 const CLOSED = ["done", "cancelled"] as const;
 
+export type WaitingSlaLevel = "normal" | "warn" | "escalate";
+
+export function computeWaitingDays(waitingSince: string | null | undefined, todayStr?: string): number {
+  if (!waitingSince) return 0;
+  const ref = todayStr ?? new Date().toISOString().slice(0, 10);
+  const startMs = Date.parse(`${waitingSince}T00:00:00Z`);
+  const endMs = Date.parse(`${ref}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 0;
+  return Math.max(0, Math.floor((endMs - startMs) / 86_400_000));
+}
+
+export function computeWaitingSlaLevel(
+  waitingDays: number,
+  warnDays = 5,
+  escalateDays = 10,
+): WaitingSlaLevel {
+  const warn = Math.max(1, warnDays);
+  const escalate = Math.max(warn, escalateDays);
+  if (waitingDays >= escalate) return "escalate";
+  if (waitingDays >= warn) return "warn";
+  return "normal";
+}
+
 type DigestItem = {
   id: number;
   key: string;
@@ -22,11 +45,19 @@ type DigestItem = {
   nextFollowUpDate: string | null;
   waitingOn: string | null;
   waitingSince: string | null;
+  waitingDays: number;
+  waitingSlaLevel: WaitingSlaLevel;
 };
 
 type DigestSnapshot = {
   project: { id: number; key: string; name: string } | null;
-  counts: { overdue: number; followUpDue: number; waiting: number };
+  counts: {
+    overdue: number;
+    followUpDue: number;
+    waiting: number;
+    waitingWarn: number;
+    waitingEscalate: number;
+  };
   overdue: DigestItem[];
   followUpDue: DigestItem[];
   waiting: DigestItem[];
@@ -56,7 +87,7 @@ function getZonedClock(timeZone: string) {
   }
 }
 
-async function queryCategory(where: SQL, orderBy: SQL[], limit = 10) {
+async function queryCategory(where: SQL, orderBy: SQL[], dateStr: string, limit = 10) {
   const rows = await db
     .select({
       id: T.id,
@@ -69,6 +100,8 @@ async function queryCategory(where: SQL, orderBy: SQL[], limit = 10) {
       projectId: schema.projects.id,
       projectKey: schema.projects.key,
       projectName: schema.projects.name,
+      waitingWarnDays: schema.projects.waitingWarnDays,
+      waitingEscalateDays: schema.projects.waitingEscalateDays,
       statusName: S.name,
       assigneeName: schema.users.displayName,
     })
@@ -87,20 +120,42 @@ async function queryCategory(where: SQL, orderBy: SQL[], limit = 10) {
     .innerJoin(S, eq(S.id, T.statusId))
     .where(where);
 
-  const items: DigestItem[] = rows.map((r) => ({
-    id: r.id,
-    key: `${r.projectKey}-${r.number}`,
-    title: r.title,
-    project: { id: r.projectId, key: r.projectKey, name: r.projectName },
-    status: r.statusName,
-    assignee: r.assigneeName ?? null,
-    dueDate: r.dueDate,
-    nextFollowUpDate: r.nextFollowUpDate,
-    waitingOn: r.waitingOn,
-    waitingSince: r.waitingSince,
-  }));
+  const items: DigestItem[] = rows.map((r) => {
+    const waitingDays = computeWaitingDays(r.waitingSince, dateStr);
+    const waitingSlaLevel = computeWaitingSlaLevel(waitingDays, r.waitingWarnDays, r.waitingEscalateDays);
+    return {
+      id: r.id,
+      key: `${r.projectKey}-${r.number}`,
+      title: r.title,
+      project: { id: r.projectId, key: r.projectKey, name: r.projectName },
+      status: r.statusName,
+      assignee: r.assigneeName ?? null,
+      dueDate: r.dueDate,
+      nextFollowUpDate: r.nextFollowUpDate,
+      waitingOn: r.waitingOn,
+      waitingSince: r.waitingSince,
+      waitingDays,
+      waitingSlaLevel,
+    };
+  });
 
   return { total: Number(total ?? 0), items };
+}
+
+async function queryWaitingSlaCounts(where: SQL, dateStr: string) {
+  const [row] = await db
+    .select({
+      warn: sql<number>`count(*) filter (where ${T.waitingSince} is not null and (${dateStr}::date - ${T.waitingSince}) >= ${schema.projects.waitingWarnDays} and (${dateStr}::date - ${T.waitingSince}) < ${schema.projects.waitingEscalateDays})::int`,
+      escalate: sql<number>`count(*) filter (where ${T.waitingSince} is not null and (${dateStr}::date - ${T.waitingSince}) >= ${schema.projects.waitingEscalateDays})::int`,
+    })
+    .from(T)
+    .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
+    .innerJoin(S, eq(S.id, T.statusId))
+    .where(where);
+  return {
+    waitingWarn: Number(row?.warn ?? 0),
+    waitingEscalate: Number(row?.escalate ?? 0),
+  };
 }
 
 async function buildDigestSnapshot(projectId: number | null, dateStr: string): Promise<DigestSnapshot> {
@@ -122,13 +177,24 @@ async function buildDigestSnapshot(projectId: number | null, dateStr: string): P
   const followUpWhere = and(baseWhere, isNotNull(T.nextFollowUpDate), lte(T.nextFollowUpDate, dateStr))!;
   const waitingWhere = and(
     baseWhere,
-    or(sql`(${T.waitingOn} is not null and trim(${T.waitingOn}) <> '')`, isNotNull(T.waitingSince)),
+    or(
+      isNotNull(T.externalPartyId),
+      sql`(${T.waitingOn} is not null and trim(${T.waitingOn}) <> '')`,
+      isNotNull(T.waitingSince),
+    ),
   )!;
 
-  const [overdue, followUpDue, waiting] = await Promise.all([
-    queryCategory(overdueWhere, [asc(T.dueDate), desc(T.updatedAt)]),
-    queryCategory(followUpWhere, [asc(T.nextFollowUpDate), desc(T.updatedAt)]),
-    queryCategory(waitingWhere, [sql`${T.waitingSince} asc nulls last`, desc(T.updatedAt)]),
+  const slaOrder = sql`case
+    when ${T.waitingSince} is not null and (${dateStr}::date - ${T.waitingSince}) >= ${schema.projects.waitingEscalateDays} then 0
+    when ${T.waitingSince} is not null and (${dateStr}::date - ${T.waitingSince}) >= ${schema.projects.waitingWarnDays} then 1
+    else 2
+  end asc`;
+
+  const [overdue, followUpDue, waiting, slaCounts] = await Promise.all([
+    queryCategory(overdueWhere, [asc(T.dueDate), desc(T.updatedAt)], dateStr),
+    queryCategory(followUpWhere, [asc(T.nextFollowUpDate), desc(T.updatedAt)], dateStr),
+    queryCategory(waitingWhere, [slaOrder, sql`${T.waitingSince} asc nulls last`, desc(T.updatedAt)], dateStr),
+    queryWaitingSlaCounts(waitingWhere, dateStr),
   ]);
 
   return {
@@ -137,6 +203,8 @@ async function buildDigestSnapshot(projectId: number | null, dateStr: string): P
       overdue: overdue.total,
       followUpDue: followUpDue.total,
       waiting: waiting.total,
+      waitingWarn: slaCounts.waitingWarn,
+      waitingEscalate: slaCounts.waitingEscalate,
     },
     overdue: overdue.items,
     followUpDue: followUpDue.items,

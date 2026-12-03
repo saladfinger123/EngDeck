@@ -23,6 +23,7 @@ import {
   Sparkles,
   Star,
   TableProperties,
+  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ import { ancestorIds, countSpaceDocs, filterVisibleDocProjects, indexTree, type 
 import { computeDocsAutoOpenKeys, filterDocTreeNodes } from "@/lib/nav-state";
 import type { DocTreeNode } from "@/server/services/docs";
 import { cn } from "@/lib/utils";
+import { TrashPanel } from "./trash-panel";
 
 const TREE_DEFAULT_WIDTH = 288;
 const TREE_MIN_WIDTH = 220;
@@ -69,6 +71,8 @@ export function useDocs() {
 export function DocsShell({ data, children }: { data: TreeData; children: React.ReactNode }) {
   const t = useTranslations("docs");
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const showTrash = pathname === "/docs" && searchParams.get("view") === "trash";
   const [create, setCreate] = useState<{ open: boolean; defaults?: CreateDocDefaults; nonce: number }>({
     open: false,
     nonce: 0,
@@ -203,7 +207,7 @@ export function DocsShell({ data, children }: { data: TreeData; children: React.
         {!treeCollapsed && (
           <>
             <aside
-              className="sticky top-14 hidden h-[calc(100svh-3.5rem)] shrink-0 border-e border-border bg-sidebar/40 dark:bg-card/60 md:block"
+              className="vx-print-hide sticky top-14 hidden h-[calc(100svh-3.5rem)] shrink-0 border-e border-border bg-sidebar/40 dark:bg-card/60 md:block"
               style={{ width: treeWidth }}
             >
               <div className="h-full">
@@ -222,7 +226,7 @@ export function DocsShell({ data, children }: { data: TreeData; children: React.
               onPointerDown={startResize}
               onDoubleClick={resetTreeWidth}
               onKeyDown={onResizeKeyDown}
-              className="group/resize sticky top-14 z-20 -ms-1 hidden h-[calc(100svh-3.5rem)] w-2 shrink-0 cursor-col-resize items-stretch justify-center outline-none md:flex"
+              className="vx-print-hide group/resize sticky top-14 z-20 -ms-1 hidden h-[calc(100svh-3.5rem)] w-2 shrink-0 cursor-col-resize items-stretch justify-center outline-none md:flex"
             >
               <span
                 className={cn(
@@ -243,7 +247,9 @@ export function DocsShell({ data, children }: { data: TreeData; children: React.
             </div>
           </SheetContent>
         </Sheet>
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="min-w-0 flex-1">
+          {showTrash ? <TrashPanel headerActions={<OpenTreeButton />} /> : children}
+        </div>
       </div>
       <CreateDocDialog
         key={create.nonce}
@@ -261,7 +267,7 @@ export function OpenTreeButton() {
   const { openTree, treeCollapsed, toggleTreeCollapsed } = useDocs();
   return (
     <>
-      <Button variant="outline" size="sm" className="md:hidden" onClick={openTree}>
+      <Button variant="outline" size="sm" className="vx-print-hide md:hidden" onClick={openTree}>
         <PanelLeft />
         {t("openTree")}
       </Button>
@@ -269,7 +275,7 @@ export function OpenTreeButton() {
         <Button
           variant="outline"
           size="sm"
-          className="hidden md:inline-flex"
+          className="vx-print-hide hidden md:inline-flex"
           onClick={toggleTreeCollapsed}
           aria-label={t("showTree")}
           title={t("showTree")}
@@ -346,6 +352,7 @@ function DocTree({ onCollapse, inSheet = false }: { onCollapse?: () => void; inS
     { view: "favorites", icon: Star, accent: "default" as const },
     { view: "following", icon: Eye, accent: "default" as const },
     { view: "visited", icon: Clock, accent: "default" as const },
+    { view: "trash", icon: Trash2, accent: "default" as const },
   ] as const;
 
   const baseProjects = filterVisibleDocProjects(data.spaces.projects, data.nodes);
@@ -536,7 +543,7 @@ function DocTree({ onCollapse, inSheet = false }: { onCollapse?: () => void; inS
     );
   };
 
-  type QuickView = "recent" | "ai_context" | "baselines" | "drafts" | "favorites" | "following" | "visited";
+  type QuickView = "recent" | "ai_context" | "baselines" | "drafts" | "favorites" | "following" | "visited" | "trash";
   const renderQuickPill = (q: {
     view: QuickView;
     icon: typeof History;

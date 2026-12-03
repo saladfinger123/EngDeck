@@ -5,9 +5,10 @@ import { ok, readLimitedFormData, route } from "@/server/http";
 import { buildTaskImportTemplate, importTasksWorkbook, MAX_IMPORT_BYTES } from "@/server/services/task-excel";
 
 export const GET = route(async (req) => {
-  await requireActor();
+  const actor = await requireActor();
   const locale = req.nextUrl.searchParams.get("locale") ?? (await getLocale());
-  const body = await buildTaskImportTemplate(locale);
+  const project = req.nextUrl.searchParams.get("project")?.trim() || undefined;
+  const body = await buildTaskImportTemplate(locale, project, actor);
   const name = locale.startsWith("zh") ? "任务导入模板.xlsx" : "task-import-template.xlsx";
   return new Response(new Uint8Array(body), {
     headers: {

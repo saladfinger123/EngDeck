@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useAppData } from "@/components/app-data";
-import { ChevronDown, ChevronRight, Loader2, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,9 +29,18 @@ import {
 import { api } from "@/lib/api-client";
 import { useApiError } from "@/lib/use-api-error";
 import { cn } from "@/lib/utils";
+import type { DocDTO } from "@/server/services/docs";
 import { indexTree, parseSpaceKey, spaceKey, type SpaceRef, type TreeData } from "./tree";
 
 export type CreateDocDefaults = SpaceRef & { parentId?: number | null };
+
+type OrgTemplateListItem = {
+  id: number;
+  title: string;
+  docNo: string | null;
+  docType: DocType | null;
+  discipline: DocDiscipline | null;
+};
 
 const NONE = "__none__";
 
@@ -63,6 +72,11 @@ export function CreateDocDialog({
   const [fetched, setFetched] = useState<TreeData | null>(null);
   const tree = data ?? fetched;
   const [template, setTemplate] = useState<DocTemplateKey>("blank");
+  const [orgTemplates, setOrgTemplates] = useState<OrgTemplateListItem[]>([]);
+  const [orgTemplateId, setOrgTemplateId] = useState<number | null>(null);
+  const [orgTemplateDoc, setOrgTemplateDoc] = useState<DocDTO | null>(null);
+  const [loadingOrgTemplate, setLoadingOrgTemplate] = useState(false);
+
   const [space, setSpace] = useState(defaults ? spaceKey(defaults) : "org");
   const [parentId, setParentId] = useState<number | null>(defaults?.parentId ?? null);
   const [title, setTitle] = useState("");
@@ -96,6 +110,15 @@ export function CreateDocDialog({
       .catch(() => undefined);
   }, [open, data, fetched]);
 
+  useEffect(() => {
+    if (!open) return;
+    const ctrl = new AbortController();
+    api<OrgTemplateListItem[]>("/docs?scope=org&limit=50", { signal: ctrl.signal })
+      .then(setOrgTemplates)
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [open]);
+
   const spaces = useMemo(() => {
     if (!tree) return [];
     const activeProjects = tree.spaces.projects.filter((p) => p.status === "active" && p.canCreate);
@@ -123,6 +146,9 @@ export function CreateDocDialog({
 
   function applyTemplate(nextKey: DocTemplateKey) {
     const prevDefault = DOC_TEMPLATES[template].defaultTitle;
+    const prevOrgTitle = orgTemplateDoc?.title;
+    setOrgTemplateId(null);
+    setOrgTemplateDoc(null);
     setTemplate(nextKey);
     if (nextKey !== "blank") setShowMeta(true);
     const def = DOC_TEMPLATES[nextKey];
@@ -131,8 +157,41 @@ export function CreateDocDialog({
     setAiPolicy(def.aiPolicy);
     setPinnedForAi(def.pinnedForAi);
     const cur = title.trim();
-    if (!cur || (prevDefault && cur === prevDefault)) {
+    if (!cur || (prevDefault && cur === prevDefault) || (prevOrgTitle && cur === prevOrgTitle)) {
       setTitle(def.defaultTitle);
+    }
+  }
+
+  async function selectOrgTemplate(rawId: string) {
+    if (rawId === NONE) {
+      setOrgTemplateId(null);
+      setOrgTemplateDoc(null);
+      return;
+    }
+    const id = Number(rawId);
+    if (!Number.isInteger(id) || id <= 0) return;
+    const prevDefault = DOC_TEMPLATES[template].defaultTitle;
+    const prevOrgTitle = orgTemplateDoc?.title;
+    setOrgTemplateId(id);
+    setLoadingOrgTemplate(true);
+    try {
+      const full = await api<DocDTO>(`/docs/${id}`);
+      setOrgTemplateDoc(full);
+      setShowMeta(true);
+      setDocType(full.docType ?? null);
+      if (full.discipline) setDiscipline(full.discipline);
+      setAiPolicy(full.aiPolicy);
+      setPinnedForAi(full.pinnedForAi);
+      const cur = title.trim();
+      if (!cur || (prevDefault && cur === prevDefault) || (prevOrgTitle && cur === prevOrgTitle)) {
+        setTitle(full.title);
+      }
+    } catch (err) {
+      setOrgTemplateId(null);
+      setOrgTemplateDoc(null);
+      apiError.show(err);
+    } finally {
+      setLoadingOrgTemplate(false);
     }
   }
 
@@ -143,6 +202,7 @@ export function CreateDocDialog({
       titleRef.current?.focus();
       return;
     }
+    if (loadingOrgTemplate) return;
     setPending(true);
     try {
       const ref = parseSpaceKey(space);
@@ -160,7 +220,13 @@ export function CreateDocDialog({
           sourceParty: sourceParty.trim() || null,
           aiPolicy,
           pinnedForAi,
-          ...(tpl.markdown ? { markdown: tpl.markdown } : {}),
+          ...(orgTemplateDoc
+            ? orgTemplateDoc.content
+              ? { content: orgTemplateDoc.content }
+              : {}
+            : tpl.markdown
+              ? { markdown: tpl.markdown }
+              : {}),
         },
       });
       toast.success(t("create.created"));
@@ -196,7 +262,7 @@ export function CreateDocDialog({
                 <p className="text-[11px] text-muted-foreground">{t("create.templateGroupCore")}</p>
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                   {(["blank", "brief", "tq_rfi", "co_claim", "vendor_vdr", "mom"] as const).map((k) => {
-                    const selected = template === k;
+                    const selected = orgTemplateId === null && template === k;
                     return (
                       <button
                         key={k}
@@ -217,7 +283,7 @@ export function CreateDocDialog({
                 <p className="pt-0.5 text-[11px] text-muted-foreground">{t("create.templateGroupWiki")}</p>
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                   {DOC_TEMPLATE_KEYS.filter((k) => k === "wiki_index" || k === "lint_schema" || k === "wiki_log").map((k) => {
-                    const selected = template === k;
+                    const selected = orgTemplateId === null && template === k;
                     return (
                       <button
                         key={k}
@@ -237,6 +303,34 @@ export function CreateDocDialog({
                 </div>
               </div>
             </div>
+
+            {orgTemplates.length > 0 && (
+              <div className="grid gap-1.5">
+                <Label htmlFor="doc-org-template" className="flex items-center gap-1.5 text-xs">
+                  <FileText className="size-3.5 text-muted-foreground" />
+                  {t("create.fromOrgTemplate")}
+                </Label>
+                <Select value={orgTemplateId ? String(orgTemplateId) : NONE} onValueChange={(v) => void selectOrgTemplate(v)}>
+                  <SelectTrigger id="doc-org-template" className="w-full text-xs">
+                    <SelectValue placeholder={t("create.fromOrgTemplateNone")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>{t("create.fromOrgTemplateNone")}</SelectItem>
+                    {orgTemplates.map((item) => (
+                      <SelectItem key={item.id} value={String(item.id)}>
+                        {item.docNo ? `${item.docNo} · ${item.title}` : item.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {loadingOrgTemplate && (
+                  <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Loader2 className="size-3 animate-spin" />
+                    {tc("loading")}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="grid gap-2">
               <Label htmlFor="doc-title">{t("create.titleLabel")}</Label>
@@ -413,7 +507,7 @@ export function CreateDocDialog({
           <Button variant="outline" onClick={() => handleOpenChange(false)}>
             {tc("cancel")}
           </Button>
-          <Button type="submit" form="create-doc" disabled={pending || !tree}>
+          <Button type="submit" form="create-doc" disabled={pending || !tree || loadingOrgTemplate}>
             {pending && <Loader2 className="animate-spin" />}
             {pending ? tc("creating") : tc("create")}
           </Button>

@@ -9,7 +9,7 @@ import { labelsForTasks, listLabels } from "./labels";
 import { listMilestones } from "./milestones";
 import { assertCanView } from "./projects";
 import { relationStats } from "./task-relations";
-import { applyTaskUpdateInTx, baseQuery, closureInput, loadTask, taskIdFor, toDTO } from "./tasks";
+import { applyTaskUpdateInTx, baseQuery, closureInput, dependencyRiskMap, loadTask, taskIdFor, toDTO } from "./tasks";
 import { loggedHoursByTask } from "./work-logs";
 
 const T = schema.tasks;
@@ -67,16 +67,18 @@ export async function projectTaskView(actor: Actor, projectId: number, query: Pr
     .limit(1000);
   const tasks = rows.map((r) => toDTO(r));
   const ids = tasks.map((t) => t.id);
-  const [labels, stats, hours, allLabels, milestones] = await Promise.all([
+  const [labels, stats, hours, risks, allLabels, milestones] = await Promise.all([
     labelsForTasks(ids),
     relationStats(ids),
     loggedHoursByTask(ids),
+    dependencyRiskMap(tasks.map((t) => ({ id: t.id, startDate: t.startDate, dueDate: t.dueDate, statusCategory: t.status.category }))),
     listLabels(actor, projectId),
     listMilestones(actor, projectId),
   ]);
   return {
     tasks: tasks.map((t) => ({
       ...t,
+      dependencyRisk: risks.get(t.id) ?? null,
       labels: labels.get(t.id) ?? [],
       subtasks: stats.subtasks.get(t.id) ?? null,
       openBlockers: stats.openBlockers.get(t.id) ?? 0,

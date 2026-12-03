@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DueDate } from "@/components/date-label";
 import { EmptyState } from "@/components/empty-state";
 import { ImportTasksDialog, TaskBulkBar } from "@/components/import-tasks-dialog";
+import { DocDisciplineBadge } from "@/components/docs/doc-badges";
 import { PriorityIcon, StatusBadge, TypeIcon } from "@/components/task-badges";
 import { UserAvatar } from "@/components/user-avatar";
 import { useAppData } from "@/components/app-data";
@@ -29,9 +30,9 @@ import type { HeaderFacets, HeaderFilters } from "./task-header-filters";
 
 const DEFAULT_COLUMNS = ["key", "title", "status", "priority", "assignee", "due", "followUp"];
 const SELECT_COL_WIDTH = 44;
-const minColumnWidth = (id: string) => id === "title" ? 240 : id === "key" ? 80 : 96;
+const minColumnWidth = (id: string) => id === "title" ? 240 : id === "key" ? 90 : 96;
 const maxColumnWidth = (id: string) => id === "title" ? 960 : 560;
-const defaultColumnWidth = (id: string) => id === "title" ? 400 : id === "key" ? 96 : 140;
+const defaultColumnWidth = (id: string) => id === "title" ? 380 : id === "key" ? 104 : 140;
 const clampColumnWidth = (id: string, value: number) => Math.max(minColumnWidth(id), Math.min(maxColumnWidth(id), Math.round(value)));
 
 type Props = {
@@ -133,25 +134,50 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
   const legacyViewStateKey = "vertex:project-task-view:" + me.id + ":" + projectKey + ":" + params.toString();
   const returnHref = "/projects/" + encodeURIComponent(projectKey) + "?" + params.toString();
 
-  const available = [
-    { id: "key", label: t("tasks.columns.key") },
-    { id: "title", label: t("tasks.columns.title") },
-    { id: "status", label: t("tasks.columns.status") },
-    { id: "priority", label: t("tasks.columns.priority") },
-    { id: "assignee", label: t("tasks.columns.assignee") },
-    { id: "reviewer", label: t("tasks.fields.reviewer") },
-    { id: "type", label: t("tasks.fields.type") },
-    { id: "milestone", label: t("tasks.fields.milestone") },
-    { id: "start", label: t("tasks.fields.startDate") },
-    { id: "due", label: t("tasks.columns.due") },
-    { id: "followUp", label: t("tasks.columns.followUp") },
-    { id: "waitingSince", label: t("tasks.fields.waitingSince") },
-    { id: "created", label: t("tasks.fields.created") },
-    { id: "updated", label: t("tasks.columns.updated") },
-    { id: "parent", label: t("tasks.table.parent") },
-    ...customFields.map((field) => ({ id: "custom:" + field.id, label: field.name })),
-  ];
+  const standardColumns = useMemo(() => [
+    { id: "key", label: t("tasks.columns.key"), fieldKey: undefined as string | undefined },
+    { id: "title", label: t("tasks.columns.title"), fieldKey: undefined as string | undefined },
+    { id: "status", label: t("tasks.columns.status"), fieldKey: undefined as string | undefined },
+    { id: "priority", label: t("tasks.columns.priority"), fieldKey: undefined as string | undefined },
+    { id: "assignee", label: t("tasks.columns.assignee"), fieldKey: undefined as string | undefined },
+    { id: "reviewer", label: t("tasks.fields.reviewer"), fieldKey: undefined as string | undefined },
+    { id: "type", label: t("tasks.fields.type"), fieldKey: undefined as string | undefined },
+    { id: "discipline", label: t("tasks.columns.discipline"), fieldKey: undefined as string | undefined },
+    { id: "externalParty", label: t("tasks.fields.externalParty"), fieldKey: undefined as string | undefined },
+    { id: "milestone", label: t("tasks.fields.milestone"), fieldKey: undefined as string | undefined },
+    { id: "start", label: t("tasks.fields.startDate"), fieldKey: undefined as string | undefined },
+    { id: "due", label: t("tasks.columns.due"), fieldKey: undefined as string | undefined },
+    { id: "followUp", label: t("tasks.columns.followUp"), fieldKey: undefined as string | undefined },
+    { id: "waitingSince", label: t("tasks.fields.waitingSince"), fieldKey: undefined as string | undefined },
+    { id: "created", label: t("tasks.fields.created"), fieldKey: undefined as string | undefined },
+    { id: "updated", label: t("tasks.columns.updated"), fieldKey: undefined as string | undefined },
+    { id: "parent", label: t("tasks.table.parent"), fieldKey: undefined as string | undefined },
+  ], [t]);
+
+  const customColumnItems = useMemo(
+    () => customFields.map((field) => ({ id: "custom:" + field.id, label: field.name, fieldKey: field.key })),
+    [customFields],
+  );
+
+  const available = useMemo(() => [...standardColumns, ...customColumnItems], [standardColumns, customColumnItems]);
   const validIds = available.map((column) => column.id).join(",");
+
+  const normalizeColumnsList = useMemo(() => {
+    const valid = new Set(validIds.split(","));
+    const byFieldKey = new Map(customFields.map((f) => [f.key, "custom:" + f.id]));
+    return (rawList: unknown[]): string[] => {
+      const normalized = rawList
+        .filter((id): id is string => typeof id === "string")
+        .map((id) => {
+          if (valid.has(id)) return id;
+          if (id.startsWith("custom:") && byFieldKey.has(id.slice(7))) return byFieldKey.get(id.slice(7))!;
+          if (byFieldKey.has(id)) return byFieldKey.get(id)!;
+          return null;
+        })
+        .filter((id): id is string => id !== null && id !== "title");
+      return ["title", ...new Set(normalized)];
+    };
+  }, [validIds, customFields]);
 
   useEffect(() => {
     let active = true;
@@ -162,8 +188,7 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
         if (saved) {
           const parsed: unknown = JSON.parse(saved);
           if (Array.isArray(parsed)) {
-            const valid = new Set(validIds.split(","));
-            setSelected(["title", ...parsed.filter((id): id is string => typeof id === "string" && id !== "title" && valid.has(id))]);
+            setSelected(normalizeColumnsList(parsed));
           }
         }
       } catch {
@@ -172,7 +197,19 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
       setLoaded(true);
     });
     return () => { active = false; };
-  }, [storageKey, legacyStorageKey, validIds]);
+  }, [storageKey, legacyStorageKey, normalizeColumnsList]);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectKey?: string; columns?: unknown[] }>).detail;
+      if (!detail || detail.projectKey?.toUpperCase() !== projectKey.toUpperCase()) return;
+      if (Array.isArray(detail.columns)) {
+        setSelected(normalizeColumnsList(detail.columns));
+      }
+    };
+    window.addEventListener("engdeck:apply-saved-view-columns", handler);
+    return () => window.removeEventListener("engdeck:apply-saved-view-columns", handler);
+  }, [projectKey, normalizeColumnsList]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -270,7 +307,7 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
   const tableWidth = SELECT_COL_WIDTH + visible.reduce((width, column) => width + (columnWidths[column.id] ?? defaultColumnWidth(column.id)), 0);
 
   const exportParams = new URLSearchParams(params.toString());
-  for (const k of ["page", "pageSize", "tab", "view", "hierarchy", "hf"]) exportParams.delete(k);
+  for (const k of ["page", "pageSize", "tab", "view", "hierarchy", "hf", "sv"]) exportParams.delete(k);
   exportParams.set("project", projectKey);
   exportParams.set("scope", "all");
   exportParams.set("locale", locale);
@@ -386,6 +423,7 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
           ) : <span className="w-4 shrink-0" aria-hidden="true" />)}
           <TypeIcon type={task.type} />
           <button type="button" onClick={() => setPreview(task)} className={cn("min-w-0 truncate text-start font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring", closed && "text-muted-foreground line-through decoration-1")} title={task.title}>{task.title}</button>
+          {task.discipline && !selected.includes("discipline") && <DocDisciplineBadge discipline={task.discipline} />}
           {task.subtasks && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular" title={t("tasks.table.subtaskProgress", task.subtasks)}>
               <ListTree className="size-3" />
@@ -428,6 +466,15 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
       return <span className="inline-flex min-w-0 items-center gap-2"><UserAvatar user={user} size="sm" /><span className="truncate">{user?.displayName ?? t("common.unassigned")}</span></span>;
     }
     if (id === "type") return task.type ? <span className="inline-flex items-center gap-1.5"><TypeIcon type={task.type} />{metaLabel(t, "type", task.type)}</span> : "—";
+    if (id === "discipline") return task.discipline ? <DocDisciplineBadge discipline={task.discipline} /> : "—";
+    if (id === "externalParty") {
+      const label = task.externalParty ? (task.externalParty.shortCode || task.externalParty.name) : task.waitingOn;
+      return label ? (
+        <span className="inline-block max-w-full truncate rounded border bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground" title={task.externalParty ? `${task.externalParty.name}${task.externalParty.company ? ` · ${task.externalParty.company}` : ""}` : label}>
+          {label}
+        </span>
+      ) : "—";
+    }
     if (id === "milestone") return task.milestone?.name ?? "—";
     if (id === "start") return formatDate(task.startDate, locale);
     if (id === "due") return <DueDate date={task.dueDate} closed={closed} />;
@@ -447,19 +494,35 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="min-h-11 gap-2"><Columns3 className="size-4" />{t("tasks.table.columns")}</Button>
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-64 p-2">
+          <PopoverContent align="start" className="w-72 p-2">
             <div className="flex items-center justify-between px-2 pb-1">
               <span className="font-medium">{t("tasks.table.columns")}</span>
               <button type="button" onClick={() => setSelected(DEFAULT_COLUMNS)} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"><RotateCcw className="size-3" />{t("tasks.table.reset")}</button>
             </div>
             <div className="max-h-72 overflow-y-auto overscroll-contain">
-              {available.map((column) => (
+              {standardColumns.map((column) => (
                 <label key={column.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded px-2 hover:bg-muted">
                   <input type="checkbox" checked={column.id === "title" || selected.includes(column.id)} disabled={column.id === "title"} onChange={() => toggleColumn(column.id)} className="size-4 accent-primary" />
                   <span className="min-w-0 truncate">{column.label}</span>
                   {column.id === "title" && <Check className="ms-auto size-3 text-muted-foreground" />}
                 </label>
               ))}
+              {customColumnItems.length > 0 && (
+                <>
+                  <p className="mt-2 border-t px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                    {t("tasks.new.customFields")}
+                  </p>
+                  {customColumnItems.map((column) => (
+                    <label key={column.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded px-2 hover:bg-muted">
+                      <input type="checkbox" checked={selected.includes(column.id)} onChange={() => toggleColumn(column.id)} className="size-4 accent-primary" />
+                      <span className="min-w-0 flex-1 truncate">{column.label}</span>
+                      {column.fieldKey && (
+                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{column.fieldKey}</span>
+                      )}
+                    </label>
+                  ))}
+                </>
+              )}
             </div>
           </PopoverContent>
         </Popover>
@@ -503,13 +566,17 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
       )}
       {tasks.length === 0 && !hasHeaderFilters ? <EmptyState icon={filtered ? SearchX : Inbox} title={filtered ? t("tasks.empty.filtered") : undefined} description={filtered ? undefined : t("tasks.empty.all")} /> : (
         <div ref={tableViewport} className="overflow-hidden rounded-xl border bg-card">
-          <Table className="min-w-full table-fixed" style={{ width: tableWidth }}>
+          <Table
+            className="min-w-full table-fixed"
+            style={{ width: tableWidth }}
+            containerClassName="overscroll-x-contain [scrollbar-width:thin]"
+          >
             <colgroup>
               <col style={{ width: SELECT_COL_WIDTH }} />
               {visible.map((column) => <col key={column.id} style={{ width: columnWidths[column.id] ?? defaultColumnWidth(column.id) }} />)}
             </colgroup>
             <TableHeader><TableRow className="hover:bg-transparent">
-              <TableHead className="w-11 ps-4">
+              <TableHead className="sticky start-0 z-30 w-11 bg-card ps-4">
                 <input
                   type="checkbox"
                   aria-label={t("tasks.bulk.selectAll")}
@@ -521,7 +588,7 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
                   className="size-4 cursor-pointer rounded border-input accent-primary"
                 />
               </TableHead>
-              {visible.map((column) => <TableHead key={column.id} className={cn("group relative whitespace-nowrap pe-14", column.id === "key" && "ps-2")}>
+              {visible.map((column) => <TableHead key={column.id} className={cn("group relative whitespace-nowrap pe-14", column.id === "key" && "sticky start-[44px] z-30 bg-card ps-2 shadow-[1px_0_0_0_var(--border)]")}>
                 <span className="block truncate">{column.label}</span>
                 <ProjectTaskHeaderMenu column={column.label} options={headerFacets[column.id] ?? []} selected={activeHeaderFilters[column.id] ?? []} onToggle={(value) => setHeaderFilter(column.id, value)} onClear={() => setHeaderFilter(column.id, null)} />
                 <button type="button" aria-label={t("tasks.table.resizeColumn", { column: column.label })} title={t("tasks.table.columnWidthHint")} aria-keyshortcuts="ArrowLeft ArrowRight" onPointerDown={(event) => startResize(event, column.id)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={(event) => resizeWithKeyboard(event, column.id)} className="absolute inset-y-0 end-0 z-10 flex w-6 touch-none cursor-col-resize items-center justify-center rounded-sm hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring">
@@ -535,8 +602,8 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
                 const checked = !row.isContext && selectedIds.has(row.task.id);
                 return (
                   <Fragment key={row.task.id}>
-                    <TableRow data-selected={checked ? "true" : undefined} className={cn("cursor-pointer", row.isContext && "opacity-65", checked && "bg-primary/5")} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
-                      <TableCell className="ps-4" onClick={(event) => event.stopPropagation()}>
+                    <TableRow data-selected={checked ? "true" : undefined} className={cn("group/tr cursor-pointer", row.isContext && "opacity-65", checked && "bg-primary/5")} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button, input, label")) setPreview(row.task); }}>
+                      <TableCell className={cn("sticky start-0 z-20 ps-4 transition-colors", checked ? "bg-secondary" : "bg-card group-hover/tr:bg-secondary")} onClick={(event) => event.stopPropagation()}>
                         {!row.isContext && (
                           <input
                             type="checkbox"
@@ -547,7 +614,21 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
                           />
                         )}
                       </TableCell>
-                      {visible.map((column) => <TableCell key={column.id} className={cn("truncate", column.id === "key" && "ps-2")}>{cell(row, column.id)}</TableCell>)}
+                      {visible.map((column) => (
+                        <TableCell
+                          key={column.id}
+                          className={cn(
+                            "truncate",
+                            column.id === "key" &&
+                              cn(
+                                "sticky start-[44px] z-20 ps-2 shadow-[1px_0_0_0_var(--border)] transition-colors",
+                                checked ? "bg-secondary" : "bg-card group-hover/tr:bg-secondary",
+                              ),
+                          )}
+                        >
+                          {cell(row, column.id)}
+                        </TableCell>
+                      ))}
                     </TableRow>
                     {inlineParentKey === row.task.key && (
                       <TableRow className="bg-muted/30 hover:bg-muted/30">

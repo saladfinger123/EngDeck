@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
+  Download,
   Eye,
   EyeOff,
   FilePlus2,
@@ -25,6 +26,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Pencil,
+  Printer,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -328,7 +330,7 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
 
   return (
     <div className={cn("mx-auto w-full p-4 sm:p-6 lg:px-8 lg:py-8", showToc ? "max-w-[1440px]" : "max-w-5xl")}>
-      <div className="mb-5 flex flex-wrap items-center gap-2">
+      <div className="vx-print-hide mb-5 flex flex-wrap items-center gap-2">
         <OpenTreeButton />
         <nav className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm text-muted-foreground">
           <Link
@@ -399,6 +401,10 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
                   <span>{t("toc")}</span>
                 </Button>
               )}
+              <Button variant="ghost" size="sm" onClick={() => window.print()} title={t("export.printPdf")}>
+                <Printer />
+                <span className="hidden lg:inline">{t("export.printPdf")}</span>
+              </Button>
               {doc.canEdit && (
                 <Button variant="outline" size="sm" onClick={enterEdit}>
                   <Pencil />
@@ -427,6 +433,24 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
                   <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
                     <History />
                     {t("revisions.title")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <a href={`/api/v1/docs/${doc.id}/export?format=md`} download>
+                      <Download />
+                      {t("export.markdown")}
+                    </a>
+                  </DropdownMenuItem>
+                  {descendantCount > 0 && (
+                    <DropdownMenuItem asChild>
+                      <a href={`/api/v1/docs/${doc.id}/export?format=md&includeChildren=true`} download>
+                        <Download />
+                        {t("export.markdownTree", { count: descendantCount + 1 })}
+                      </a>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem onSelect={() => window.print()}>
+                    <Printer />
+                    {t("export.printPdf")}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => {
@@ -550,7 +574,7 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
                 type="button"
                 disabled={!doc.canEdit}
                 onClick={enterEdit}
-                className="w-full rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground transition-colors enabled:hover:border-primary/40 enabled:hover:text-foreground"
+                className="vx-print-hide w-full rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground transition-colors enabled:hover:border-primary/40 enabled:hover:text-foreground"
               >
                 {doc.canEdit ? t("bodyPlaceholder") : t("emptyBody")}
               </button>
@@ -571,7 +595,7 @@ export function DocView({ doc, tasks, startEditing }: { doc: DocDTO; tasks: DocT
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="text-sm font-medium">{t("subpages")}</h2>
                 {doc.canEdit && (
-                  <Button variant="ghost" size="xs" onClick={newSub}>
+                  <Button variant="ghost" size="xs" className="vx-print-hide" onClick={newSub}>
                     <FilePlus2 />
                     {t("newSub")}
                   </Button>
@@ -862,6 +886,7 @@ function DocControlCard({ doc, onMetaSaved }: { doc: DocDTO; onMetaSaved?: (upda
             <Button
               variant="ghost"
               size="xs"
+              className="vx-print-hide"
               onClick={() => {
                 setForm(initialForm());
                 setEditingMeta(true);
@@ -1117,7 +1142,7 @@ function DocToc({
 
   return (
     <aside
-      className="relative sticky top-20 hidden max-h-[calc(100svh-6rem)] overflow-y-auto border-s ps-4 pe-1 [scrollbar-width:thin] xl:block"
+      className="vx-print-hide relative sticky top-20 hidden max-h-[calc(100svh-6rem)] overflow-y-auto border-s ps-4 pe-1 [scrollbar-width:thin] xl:block"
       aria-label={t("toc")}
     >
       <div

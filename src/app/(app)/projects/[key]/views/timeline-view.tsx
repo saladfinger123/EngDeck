@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { CornerDownRight, Diamond, Info } from "lucide-react";
+import { AlertTriangle, CornerDownRight, Diamond, Info } from "lucide-react";
+import type { DependencyRiskReasonCode } from "@/server/services/tasks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
@@ -457,10 +458,16 @@ function TaskRow({
   onActivate: () => void;
   onKeyboardAdjust: (mode: Drag["mode"], delta: number) => void;
 }) {
+  const tr = useTranslations("relations");
   const closed = isClosed(task);
   const barWidth = Math.max((span.end - span.start + 1) * px, 6);
   const single = !task.startDate || !task.dueDate;
   const handlers = { onPointerMove, onPointerUp, onPointerCancel: onPointerUp };
+  const riskReasons = !closed && task.dependencyRisk?.atRisk ? task.dependencyRisk.reasons : [];
+  const hasOverduePred = riskReasons.some((r) => r.reason === "predecessor_overdue");
+  const riskLabel = (code: DependencyRiskReasonCode) =>
+    tr(code === "predecessor_overdue" ? "riskReasons.predecessorOverdue" : code === "predecessor_after_due" ? "riskReasons.predecessorAfterDue" : "riskReasons.predecessorAfterStart");
+  const riskTitle = riskReasons.map((r) => `${r.key} · ${riskLabel(r.reason)}${r.dueDate ? ` (${r.dueDate})` : ""}`).join("\n");
   return (
     <div className="group flex border-b last:border-b-0 hover:bg-muted/30" style={{ height: ROW }}>
       <Link
@@ -472,6 +479,20 @@ function TaskRow({
         <StatusIcon status={task.status} />
         <span className="w-12 shrink-0 font-mono text-[11px] text-muted-foreground">{task.key}</span>
         <span className={cn("min-w-0 flex-1 truncate", closed && "text-muted-foreground line-through")}>{task.title}</span>
+        {riskReasons.length > 0 && (
+          <span
+            title={riskTitle}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-0.5 rounded border px-1 text-[10px] font-medium",
+              hasOverduePred
+                ? "border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-400"
+                : "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+            )}
+          >
+            <AlertTriangle className="size-2.5" aria-hidden="true" />
+            <span className="font-mono">{riskReasons[0].key}</span>
+          </span>
+        )}
         {task.subtasks && (
           <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground tabular">
             {task.subtasks.done}/{task.subtasks.total}
@@ -492,6 +513,7 @@ function TaskRow({
             "absolute top-1/2 z-10 flex h-6 -translate-y-1/2 items-center overflow-hidden rounded-md text-[11px] font-medium text-white shadow-sm",
             closed && "opacity-60",
             dragging && "ring-2 ring-primary ring-offset-1 ring-offset-card",
+            !dragging && riskReasons.length > 0 && (hasOverduePred ? "ring-1 ring-red-500/80" : "ring-1 ring-amber-500/80"),
             single && "border border-dashed border-white/50",
           )}
           style={{ left: x(span.start), width: barWidth, backgroundColor: task.status.color }}
@@ -518,7 +540,7 @@ function TaskRow({
             tabIndex={0}
             aria-label={`${task.key} ${task.title}`}
             aria-keyshortcuts={canEdit ? "Enter ArrowLeft ArrowRight" : "Enter"}
-            title={`${task.key} ${task.title}`}
+            title={riskTitle ? `${task.key} ${task.title}\n${riskTitle}` : `${task.key} ${task.title}`}
             className={cn(
               "flex h-full w-full items-center touch-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white",
               canEdit ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
