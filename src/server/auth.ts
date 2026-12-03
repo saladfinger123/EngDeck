@@ -67,6 +67,35 @@ async function userFromSession(token: string) {
   return row.user;
 }
 
+const LAST_USED_TTL_MS = 5 * 60_000;
+const LAST_USED_MAX_ENTRIES = 2000;
+
+export function createLastUsedThrottle(ttlMs = LAST_USED_TTL_MS, maxEntries = LAST_USED_MAX_ENTRIES) {
+  const seen = new Map<number, number>();
+  return {
+    shouldUpdate(keyId: number, now = Date.now()): boolean {
+      const prev = seen.get(keyId);
+      if (prev !== undefined && now - prev < ttlMs) return false;
+      if (seen.size >= maxEntries) {
+        for (const [k, ts] of seen) {
+          if (now - ts >= ttlMs) seen.delete(k);
+        }
+        if (seen.size >= maxEntries) {
+          const oldest = seen.keys().next().value;
+          if (oldest !== undefined) seen.delete(oldest);
+        }
+      }
+      seen.delete(keyId);
+      seen.set(keyId, now);
+      return true;
+    },
+    size: () => seen.size,
+    clear: () => seen.clear(),
+  };
+}
+
+const apiKeyLastUsedThrottle = createLastUsedThrottle();
+
 async function userFromApiKey(key: string) {
   const [row] = await db
     .select({
@@ -86,12 +115,14 @@ async function userFromApiKey(key: string) {
     )
     .limit(1);
   if (!row || !row.user.isActive) return null;
-  void db
-    .update(schema.apiKeys)
-    .set({ lastUsedAt: new Date() })
-    .where(eq(schema.apiKeys.id, row.keyId))
-    .execute()
-    .catch((err) => console.error("[auth] failed to update lastUsedAt", err));
+  if (apiKeyLastUsedThrottle.shouldUpdate(row.keyId)) {
+    void db
+      .update(schema.apiKeys)
+      .set({ lastUsedAt: new Date() })
+      .where(eq(schema.apiKeys.id, row.keyId))
+      .execute()
+      .catch((err) => console.error("[auth] failed to update lastUsedAt", err));
+  }
   return {
     user: row.user,
     scope: {

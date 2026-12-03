@@ -4,10 +4,13 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, 
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, schema, type Tx } from "@/db";
-import type { FieldChange } from "@/db/schema";
+import type { FieldChange, ProjectWorkflowRules, SourceRef } from "@/db/schema";
+import { DISCIPLINE_CODE_RE } from "@/lib/doc-engineering";
+import { markdownToHtml, sanitizeLinkHref } from "@/lib/markdown";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, notFound } from "../errors";
 import { escapeLike, isoDate, logChange, pageParams, type DbOrTx } from "./common";
+import { assertValidDisciplineCode } from "./disciplines";
 import { getDoc } from "./docs";
 import { notifyTaskPeople } from "./notifications";
 import { assertCanEditContent, assertCanView, memberRole, visibleProjectIds } from "./projects";
@@ -41,6 +44,12 @@ const taskSelection = {
     isSystem: schema.taskPriorities.isSystem,
   },
   milestone: { id: schema.milestones.id, name: schema.milestones.name },
+  externalParty: {
+    id: schema.externalParties.id,
+    name: schema.externalParties.name,
+    shortCode: schema.externalParties.shortCode,
+    company: schema.externalParties.company,
+  },
   parent: { id: parentTask.id, number: parentTask.number, title: parentTask.title },
   assignee: { id: assignee.id, username: assignee.username, displayName: assignee.displayName, avatarColor: assignee.avatarColor },
   reviewer: { id: reviewer.id, username: reviewer.username, displayName: reviewer.displayName, avatarColor: reviewer.avatarColor },
@@ -56,6 +65,7 @@ export function baseQuery() {
     .leftJoin(schema.taskTypes, eq(schema.taskTypes.id, T.typeId))
     .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
     .leftJoin(schema.milestones, eq(schema.milestones.id, T.milestoneId))
+    .leftJoin(schema.externalParties, eq(schema.externalParties.id, T.externalPartyId))
     .leftJoin(parentTask, eq(parentTask.id, T.parentId))
     .leftJoin(assignee, eq(assignee.id, T.assigneeId))
     .leftJoin(reviewer, eq(reviewer.id, T.reviewerId))
@@ -65,6 +75,164 @@ export function baseQuery() {
 type Row = Awaited<ReturnType<typeof baseQuery>>[number];
 
 export type SubtaskStats = { total: number; done: number; overdue: number };
+
+export type DependencyRiskReasonCode =
+  | "predecessor_overdue"
+  | "predecessor_after_due"
+  | "predecessor_after_start";
+
+export type DependencyRiskReason = {
+  key: string;
+  title: string;
+  reason: DependencyRiskReasonCode;
+  dueDate: string | null;
+};
+
+export type DependencyRisk = {
+  atRisk: boolean;
+  reasons: DependencyRiskReason[];
+};
+
+export type DependencyRiskPredecessor = {
+  key: string;
+  title: string;
+  dueDate: string | null;
+  statusCategory: string;
+};
+
+export function computeDependencyRisk(
+  task: { startDate?: string | null; dueDate?: string | null; statusCategory?: string | null },
+  blockingPredecessors: DependencyRiskPredecessor[],
+  today: string = isoDate(),
+): DependencyRisk | null {
+  if (task.statusCategory && (CLOSED as readonly string[]).includes(task.statusCategory)) {
+    return null;
+  }
+  const reasons: DependencyRiskReason[] = [];
+  for (const pred of blockingPredecessors) {
+    if ((CLOSED as readonly string[]).includes(pred.statusCategory)) continue;
+    if (!pred.dueDate) continue;
+    if (pred.dueDate < today) {
+      reasons.push({ key: pred.key, title: pred.title, reason: "predecessor_overdue", dueDate: pred.dueDate });
+    } else if (task.dueDate && pred.dueDate > task.dueDate) {
+      reasons.push({ key: pred.key, title: pred.title, reason: "predecessor_after_due", dueDate: pred.dueDate });
+    } else if (task.startDate && pred.dueDate > task.startDate) {
+      reasons.push({ key: pred.key, title: pred.title, reason: "predecessor_after_start", dueDate: pred.dueDate });
+    }
+  }
+  if (!reasons.length) return null;
+  return { atRisk: true, reasons };
+}
+
+export async function dependencyRiskMap(
+  items: Array<{ id: number; startDate: string | null; dueDate: string | null; statusCategory: string }>,
+  today: string = isoDate(),
+): Promise<Map<number, DependencyRisk | null>> {
+  const out = new Map<number, DependencyRisk | null>();
+  const openItems = items.filter((t) => !(CLOSED as readonly string[]).includes(t.statusCategory));
+  if (!openItems.length) return out;
+  const openIds = [...new Set(openItems.map((t) => t.id))];
+  const predAlias = alias(T, "dep_pred");
+  const predProj = alias(schema.projects, "dep_pred_proj");
+  const predStatus = alias(S, "dep_pred_status");
+  const rows = await db
+    .select({
+      taskId: schema.taskDependencies.taskId,
+      predNumber: predAlias.number,
+      predTitle: predAlias.title,
+      predDueDate: predAlias.dueDate,
+      predProjectKey: predProj.key,
+      predStatusCategory: predStatus.category,
+    })
+    .from(schema.taskDependencies)
+    .innerJoin(predAlias, eq(predAlias.id, schema.taskDependencies.dependsOnId))
+    .innerJoin(predProj, eq(predProj.id, predAlias.projectId))
+    .innerJoin(predStatus, eq(predStatus.id, predAlias.statusId))
+    .where(
+      and(
+        inArray(schema.taskDependencies.taskId, openIds),
+        eq(schema.taskDependencies.type, "blocks"),
+        isNull(predAlias.deletedAt),
+        notInArray(predStatus.category, [...CLOSED]),
+      ),
+    );
+  const byTask = new Map<number, DependencyRiskPredecessor[]>();
+  for (const r of rows) {
+    const list = byTask.get(r.taskId) ?? [];
+    list.push({
+      key: `${r.predProjectKey}-${r.predNumber}`,
+      title: r.predTitle,
+      dueDate: r.predDueDate,
+      statusCategory: r.predStatusCategory,
+    });
+    byTask.set(r.taskId, list);
+  }
+  for (const item of openItems) {
+    const preds = byTask.get(item.id);
+    if (preds?.length) {
+      out.set(item.id, computeDependencyRisk(item, preds, today));
+    }
+  }
+  return out;
+}
+
+export type WorkflowGateCheckContext = {
+  beforeCategory: string;
+  targetCategory: string;
+  workflowRules: ProjectWorkflowRules | null | undefined;
+  reviewerId: number | null;
+  hasEvidence: boolean;
+  typeKey: string | null;
+  customFields: Record<string, unknown> | null | undefined;
+};
+
+function isNonEmptyFieldValue(val: unknown): boolean {
+  if (val === undefined || val === null) return false;
+  if (typeof val === "string") return val.trim().length > 0;
+  if (Array.isArray(val)) return val.length > 0;
+  return true;
+}
+
+export function evaluateWorkflowGates(ctx: WorkflowGateCheckContext): void {
+  const rules = ctx.workflowRules;
+  if (!rules || ctx.beforeCategory === ctx.targetCategory) return;
+
+  if (ctx.targetCategory === "review") {
+    if (rules.requireReviewerOnReview && !ctx.reviewerId) {
+      throw new ApiError("validation_failed", "A reviewer is required before moving this task to review", {
+        code: "workflow_gate_reviewer_required",
+      });
+    }
+    if (rules.requireEvidenceOnReview && !ctx.hasEvidence) {
+      throw new ApiError(
+        "validation_failed",
+        "Evidence (attachment, linked document, closure or follow-up) is required before moving this task to review",
+        { code: "workflow_gate_evidence_required" },
+      );
+    }
+  }
+
+  if (ctx.targetCategory === "review" || ctx.targetCategory === "done") {
+    const map = rules.requiredCustomFieldsByType;
+    if (map) {
+      const requiredKeys = new Set<string>([
+        ...(ctx.typeKey ? (map[ctx.typeKey] ?? []) : []),
+        ...(map["*"] ?? []),
+      ]);
+      if (requiredKeys.size > 0) {
+        const cf = ctx.customFields ?? {};
+        const missing = [...requiredKeys].filter((k) => !isNonEmptyFieldValue(cf[k]));
+        if (missing.length > 0) {
+          throw new ApiError(
+            "validation_failed",
+            `Missing required custom fields: ${missing.join(", ")}`,
+            { code: "workflow_gate_custom_field_required", missingFields: missing },
+          );
+        }
+      }
+    }
+  }
+}
 
 export async function subtaskStatsMap(parentIds: number[], today = isoDate()): Promise<Map<number, SubtaskStats>> {
   const ids = [...new Set(parentIds.filter((v) => Number.isInteger(v) && v > 0))];
@@ -89,7 +257,7 @@ export async function subtaskStatsMap(parentIds: number[], today = isoDate()): P
   return out;
 }
 
-export function toDTO(r: Row, subtasks: SubtaskStats | null = null) {
+export function toDTO(r: Row, subtasks: SubtaskStats | null = null, dependencyRisk: DependencyRisk | null = null) {
   const { task } = r;
   const isClosed = (CLOSED as readonly string[]).includes(r.status.category);
   return {
@@ -98,6 +266,8 @@ export function toDTO(r: Row, subtasks: SubtaskStats | null = null) {
     number: task.number,
     title: task.title,
     description: task.description,
+    discipline: task.discipline ?? null,
+    sourceRef: (task.sourceRef as SourceRef | null) ?? null,
     project: r.project,
     status: r.status,
     type: r.type,
@@ -115,6 +285,8 @@ export function toDTO(r: Row, subtasks: SubtaskStats | null = null) {
     nextFollowUpDate: task.nextFollowUpDate,
     nextAction: task.nextAction,
     waitingOn: task.waitingOn,
+    externalPartyId: task.externalPartyId ?? null,
+    externalParty: r.externalParty ?? null,
     completionCriteria: task.completionCriteria,
     latestProgress: task.latestProgressSummary && task.latestProgressAt
       ? { summary: task.latestProgressSummary, createdAt: task.latestProgressAt }
@@ -122,6 +294,7 @@ export function toDTO(r: Row, subtasks: SubtaskStats | null = null) {
     estimateHours: task.estimateHours == null ? null : Number(task.estimateHours),
     customFields: task.customFields,
     isOverdue: !isClosed && !!task.dueDate && task.dueDate < isoDate(),
+    dependencyRisk,
     completedAt: task.completedAt,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
@@ -135,10 +308,14 @@ const csvInts = z
   .optional()
   .transform((v) => (v ? v.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0) : undefined));
 
+const emptyToUndef = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+
 export const listTasksQuery = z.object({
   scope: z.enum(["assigned", "created", "reviewing", "all"]).default("all"),
-  q: z.string().trim().optional(),
-  project: z.string().trim().optional(),
+  q: z.preprocess(emptyToUndef, z.string().trim().optional()),
+  project: z.preprocess(emptyToUndef, z.string().trim().optional()),
+  discipline: z.preprocess(emptyToUndef, z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).optional()),
+  externalPartyId: z.coerce.number().int().positive().optional(),
   status: csvInts,
   type: csvInts,
   priority: csvInts,
@@ -176,13 +353,25 @@ export async function buildListTasksWhere(actor: Actor, query: ListTasksQuery): 
   } else {
     where.push(eq(schema.projects.status, "active"));
   }
+  if (query.discipline) {
+    where.push(eq(T.discipline, query.discipline));
+  }
+  if (query.externalPartyId) {
+    where.push(eq(T.externalPartyId, query.externalPartyId));
+  }
   if (query.q) {
     const m = query.q.match(/^([A-Za-z][A-Za-z0-9]*)-(\d+)$/);
     const like = `%${escapeLike(query.q)}%`;
+    const followUpExists = sql`exists (select 1 from ${schema.taskFollowUps} f where f.task_id = ${T.id} and (f.summary ilike ${like} or f.detail ilike ${like}))`;
     where.push(
       m
-        ? or(and(eq(schema.projects.key, m[1].toUpperCase()), eq(T.number, Number(m[2]))), ilike(T.title, like))!
-        : or(ilike(T.title, like), ilike(T.description, like))!,
+        ? or(
+            and(eq(schema.projects.key, m[1].toUpperCase()), eq(T.number, Number(m[2]))),
+            ilike(T.title, like),
+            ilike(T.description, like),
+            followUpExists,
+          )!
+        : or(ilike(T.title, like), ilike(T.description, like), followUpExists)!,
     );
   }
   if (query.status?.length) where.push(inArray(T.statusId, query.status));
@@ -200,8 +389,8 @@ export async function buildListTasksWhere(actor: Actor, query: ListTasksQuery): 
   if (query.followUp === "today") where.push(eq(T.nextFollowUpDate, isoDate()), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "week") where.push(gte(T.nextFollowUpDate, isoDate()), lte(T.nextFollowUpDate, isoDate(7)), notInArray(S.category, [...CLOSED]));
   if (query.followUp === "none") where.push(isNull(T.nextFollowUpDate));
-  if (query.waiting === "true") where.push(or(sql`(${T.waitingOn} is not null and trim(${T.waitingOn}) <> '')`, isNotNull(T.waitingSince))!);
-  if (query.waiting === "false") where.push(and(sql`(${T.waitingOn} is null or trim(${T.waitingOn}) = '')`, isNull(T.waitingSince))!);
+  if (query.waiting === "true") where.push(or(isNotNull(T.externalPartyId), sql`(${T.waitingOn} is not null and trim(${T.waitingOn}) <> '')`, isNotNull(T.waitingSince))!);
+  if (query.waiting === "false") where.push(and(isNull(T.externalPartyId), sql`(${T.waitingOn} is null or trim(${T.waitingOn}) = '')`, isNull(T.waitingSince))!);
   if (query.level === "top") where.push(isNull(T.parentId));
   else if (query.level === "sub") where.push(isNotNull(T.parentId));
   if (query.parent) {
@@ -265,9 +454,11 @@ export async function listTasks(
       .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
       .where(and(...where)),
   ]);
-  const stats =
-    options?.includeSubtaskStats === false ? new Map<number, SubtaskStats>() : await subtaskStatsMap(rows.map((r) => r.task.id));
-  return { items: rows.map((r) => toDTO(r, stats.get(r.task.id) ?? null)), total, page, pageSize };
+  const [stats, risks] = await Promise.all([
+    options?.includeSubtaskStats === false ? Promise.resolve(new Map<number, SubtaskStats>()) : subtaskStatsMap(rows.map((r) => r.task.id)),
+    dependencyRiskMap(rows.map((r) => ({ id: r.task.id, startDate: r.task.startDate, dueDate: r.task.dueDate, statusCategory: r.status.category }))),
+  ]);
+  return { items: rows.map((r) => toDTO(r, stats.get(r.task.id) ?? null, risks.get(r.task.id) ?? null)), total, page, pageSize };
 }
 
 const taskFacetSelection = {
@@ -275,11 +466,14 @@ const taskFacetSelection = {
     id: T.id,
     number: T.number,
     title: T.title,
+    discipline: T.discipline,
+    sourceRef: T.sourceRef,
     parentId: T.parentId,
     startDate: T.startDate,
     dueDate: T.dueDate,
     waitingSince: T.waitingSince,
     nextFollowUpDate: T.nextFollowUpDate,
+    externalPartyId: T.externalPartyId,
     customFields: T.customFields,
     completedAt: T.completedAt,
     createdAt: T.createdAt,
@@ -290,6 +484,7 @@ const taskFacetSelection = {
   type: taskSelection.type,
   priority: taskSelection.priority,
   milestone: taskSelection.milestone,
+  externalParty: taskSelection.externalParty,
   parent: taskSelection.parent,
   assignee: taskSelection.assignee,
   reviewer: taskSelection.reviewer,
@@ -308,6 +503,7 @@ export async function listTaskFacetRows(actor: Actor, query: ListTasksQuery): Pr
     .leftJoin(schema.taskTypes, eq(schema.taskTypes.id, T.typeId))
     .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
     .leftJoin(schema.milestones, eq(schema.milestones.id, T.milestoneId))
+    .leftJoin(schema.externalParties, eq(schema.externalParties.id, T.externalPartyId))
     .leftJoin(parentTask, eq(parentTask.id, T.parentId))
     .leftJoin(assignee, eq(assignee.id, T.assigneeId))
     .leftJoin(reviewer, eq(reviewer.id, T.reviewerId))
@@ -323,6 +519,8 @@ export async function listTaskFacetRows(actor: Actor, query: ListTasksQuery): Pr
       number: task.number,
       title: task.title,
       description: null,
+      discipline: task.discipline ?? null,
+      sourceRef: (task.sourceRef as SourceRef | null) ?? null,
       project: r.project,
       status: r.status,
       type: r.type,
@@ -340,11 +538,14 @@ export async function listTaskFacetRows(actor: Actor, query: ListTasksQuery): Pr
       nextFollowUpDate: task.nextFollowUpDate,
       nextAction: null,
       waitingOn: null,
+      externalPartyId: task.externalPartyId ?? null,
+      externalParty: r.externalParty ?? null,
       completionCriteria: null,
       latestProgress: null,
       estimateHours: null,
       customFields: task.customFields,
       isOverdue: !isClosed && !!task.dueDate && task.dueDate < today,
+      dependencyRisk: null,
       completedAt: task.completedAt,
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,
@@ -360,8 +561,11 @@ export async function listTasksByIds(actor: Actor, ids: number[]): Promise<TaskD
   const where: SQL[] = [isNull(T.deletedAt), inArray(T.id, ids)];
   if (visible) where.push(inArray(T.projectId, visible));
   const rows = await baseQuery().where(and(...where));
-  const stats = await subtaskStatsMap(rows.map((r) => r.task.id));
-  const byId = new Map(rows.map((r) => [r.task.id, toDTO(r, stats.get(r.task.id) ?? null)]));
+  const [stats, risks] = await Promise.all([
+    subtaskStatsMap(rows.map((r) => r.task.id)),
+    dependencyRiskMap(rows.map((r) => ({ id: r.task.id, startDate: r.task.startDate, dueDate: r.task.dueDate, statusCategory: r.status.category }))),
+  ]);
+  const byId = new Map(rows.map((r) => [r.task.id, toDTO(r, stats.get(r.task.id) ?? null, risks.get(r.task.id) ?? null)]));
   return ids.map((id) => byId.get(id)).filter((t): t is TaskDTO => t !== undefined);
 }
 
@@ -385,8 +589,14 @@ export async function loadTask(actor: Actor, ref: string | number) {
   if (!row) throw notFound("Task");
   await assertCanView(actor, row.project.id);
   const role = isAdmin(actor) ? "admin" : await memberRole(row.project.id, actor.user.id);
-  const stats = await subtaskStatsMap([row.task.id]);
-  return { ...toDTO(row, stats.get(row.task.id) ?? null), canEdit: role != null && role !== "viewer" };
+  const [stats, risks] = await Promise.all([
+    subtaskStatsMap([row.task.id]),
+    dependencyRiskMap([{ id: row.task.id, startDate: row.task.startDate, dueDate: row.task.dueDate, statusCategory: row.status.category }]),
+  ]);
+  return {
+    ...toDTO(row, stats.get(row.task.id) ?? null, risks.get(row.task.id) ?? null),
+    canEdit: role != null && role !== "viewer",
+  };
 }
 
 export const getTask = cache(loadTask);
@@ -443,9 +653,45 @@ function requireClosure(category: string, closure: unknown) {
   }
 }
 
+export const sourceRefInput = z.object({
+  kind: z.enum(["email", "meeting", "rfq", "document", "other"]),
+  subject: z.string().trim().max(300).optional(),
+  sender: z.string().trim().max(200).optional(),
+  date: z.string().trim().max(40).optional(),
+  ref: z.string().trim().max(200).optional(),
+  url: z
+    .string()
+    .trim()
+    .max(2048)
+    .refine((v) => {
+      const safe = sanitizeLinkHref(v);
+      return safe !== null && !safe.startsWith("#");
+    }, "Invalid sourceRef URL")
+    .optional(),
+});
+
+export function assertExpectedUpdatedAt(actual: Date, expectedIso: string): void {
+  const expectedMs = Date.parse(expectedIso);
+  if (!Number.isFinite(expectedMs) || Math.abs(actual.getTime() - expectedMs) >= 1) {
+    throw new ApiError("conflict", "This task has changed. Reload it and try again.");
+  }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  let cur: unknown = err;
+  for (let i = 0; i < 5 && cur && typeof cur === "object"; i++) {
+    if ((cur as { code?: unknown }).code === "23505") return true;
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 const taskFields = {
   title: z.string().trim().min(1).max(500),
   description: z.string().max(100_000).nullish(),
+  descriptionFormat: z.enum(["html", "markdown"]).optional(),
+  discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).nullish(),
+  sourceRef: sourceRefInput.nullish(),
   statusId: z.number().int().positive(),
   typeId: optId,
   priorityId: optId,
@@ -459,6 +705,7 @@ const taskFields = {
   nextFollowUpDate: dateStr,
   nextAction: z.string().trim().max(500).nullish(),
   waitingOn: z.string().trim().max(200).nullish(),
+  externalPartyId: optId,
   completionCriteria: z.string().trim().max(20_000).nullish(),
   estimateHours: z.number().min(0).max(100_000).nullish(),
 };
@@ -468,6 +715,7 @@ const createTaskBase = z.object({
   projectId: z.number().int().positive(),
   statusId: taskFields.statusId.optional(),
   closure: closureInput.optional(),
+  idempotencyKey: z.string().trim().min(1).max(128).nullish(),
 });
 export const createSubtaskInput = createTaskBase.omit({ projectId: true, parentId: true });
 export const createTaskInput = createTaskBase.refine((v) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, {
@@ -475,7 +723,13 @@ export const createTaskInput = createTaskBase.refine((v) => !v.startDate || !v.d
   path: ["dueDate"],
 });
 
-export const updateTaskInput = z.object({ ...taskFields, closure: closureInput }).partial();
+export const updateTaskInput = z
+  .object({
+    ...taskFields,
+    closure: closureInput,
+    expectedUpdatedAt: z.iso.datetime(),
+  })
+  .partial();
 
 async function assertMembers(projectId: number, userIds: (number | null | undefined)[]) {
   const ids = [...new Set(userIds.filter((v): v is number => typeof v === "number"))];
@@ -491,7 +745,7 @@ async function assertMembers(projectId: number, userIds: (number | null | undefi
 async function assertTaskRefs(
   projectId: number,
   taskId: number | null,
-  input: { parentId?: number | null; milestoneId?: number | null; statusId?: number | null; typeId?: number | null },
+  input: { parentId?: number | null; milestoneId?: number | null; statusId?: number | null; typeId?: number | null; externalPartyId?: number | null },
   executor: DbOrTx = db,
 ) {
   if (input.statusId != null) {
@@ -540,12 +794,45 @@ async function assertTaskRefs(
       throw new ApiError("bad_request", `Task hierarchy may be at most ${MAX_TASK_DEPTH} levels deep`);
     }
   }
+  if (input.externalPartyId != null) {
+    const [ep] = await executor
+      .select({ id: schema.externalParties.id, projectId: schema.externalParties.projectId, isActive: schema.externalParties.isActive })
+      .from(schema.externalParties)
+      .where(eq(schema.externalParties.id, input.externalPartyId));
+    if (!ep || (ep.projectId !== null && ep.projectId !== projectId)) {
+      throw new ApiError("bad_request", "External party must be global or belong to the task's project");
+    }
+    if (!ep.isActive && taskId == null) {
+      throw new ApiError("bad_request", "External party is inactive");
+    }
+  }
 }
 
-export async function createTask(actor: Actor, input: z.infer<typeof createTaskInput>) {
+export async function createTask(
+  actor: Actor,
+  input: z.infer<typeof createTaskInput>,
+): Promise<TaskDTO & { canEdit: boolean; deduplicated?: boolean }> {
   await assertCanEditContent(actor, input.projectId);
+  const idempotencyKey = input.idempotencyKey?.trim() || null;
+  const findExistingByIdem = async () => {
+    if (!idempotencyKey) return null;
+    const [hit] = await db
+      .select({ id: T.id })
+      .from(T)
+      .where(and(eq(T.projectId, input.projectId), eq(T.idempotencyKey, idempotencyKey), isNull(T.deletedAt)))
+      .limit(1);
+    return hit?.id ?? null;
+  };
+  const existingId = await findExistingByIdem();
+  if (existingId) {
+    return { ...(await loadTask(actor, existingId)), deduplicated: true };
+  }
+
   await assertMembers(input.projectId, [input.assigneeId, input.reviewerId]);
   await assertTaskRefs(input.projectId, null, input);
+  if (input.discipline !== undefined && input.discipline !== null) {
+    await assertValidDisciplineCode(input.discipline, { requireActive: true });
+  }
   const statusId =
     input.statusId ??
     (
@@ -564,46 +851,72 @@ export async function createTask(actor: Actor, input: z.infer<typeof createTaskI
   if (!closed && input.closure) throw new ApiError("validation_failed", "Closure requires a closed status");
   const closure = input.closure ? closureInput.parse(input.closure) : null;
   const evidence = closure ? await normalizeClosureEvidence(actor, 0, closure) : [];
-  const fields = { ...input };
-  delete fields.closure;
 
-  const id = await db.transaction(async (tx) => {
-    if (input.parentId) {
-      await tx.execute(sql`select id from tasks where id = ${input.parentId} and deleted_at is null for update`);
-      await assertTaskRefs(input.projectId, null, { parentId: input.parentId }, tx);
+  const description =
+    input.descriptionFormat === "markdown" && input.description != null
+      ? markdownToHtml(input.description)
+      : input.description;
+  let resolvedWaitingOn = input.waitingOn;
+  if (input.externalPartyId != null && (resolvedWaitingOn == null || resolvedWaitingOn.trim() === "")) {
+    const [ep] = await db
+      .select({ name: schema.externalParties.name, shortCode: schema.externalParties.shortCode })
+      .from(schema.externalParties)
+      .where(eq(schema.externalParties.id, input.externalPartyId));
+    if (ep) resolvedWaitingOn = ep.shortCode?.trim() || ep.name;
+  }
+  const fields = { ...input, waitingOn: resolvedWaitingOn };
+  delete fields.closure;
+  delete fields.descriptionFormat;
+
+  try {
+    const id = await db.transaction(async (tx) => {
+      if (input.parentId) {
+        await tx.execute(sql`select id from tasks where id = ${input.parentId} and deleted_at is null for update`);
+        await assertTaskRefs(input.projectId, null, { parentId: input.parentId }, tx);
+      }
+      const [{ seq }] = await tx
+        .update(schema.projects)
+        .set({ taskSeq: sql`${schema.projects.taskSeq} + 1` })
+        .where(eq(schema.projects.id, input.projectId))
+        .returning({ seq: schema.projects.taskSeq });
+      const [row] = await tx
+        .insert(T)
+        .values({
+          ...fields,
+          description,
+          discipline: input.discipline ?? null,
+          sourceRef: input.sourceRef ?? null,
+          idempotencyKey,
+          statusId,
+          number: seq,
+          sortOrder: seq,
+          estimateHours: input.estimateHours == null ? null : String(input.estimateHours),
+          completedAt: status.category === "done" ? new Date() : null,
+          creatorId: actor.user.id,
+        })
+        .returning({ id: T.id });
+      if (closure) {
+        await tx.insert(schema.taskClosures).values({
+          taskId: row.id,
+          actorId: actor.user.id,
+          category: status.category as "done" | "cancelled",
+          result: closure.result,
+          evidence,
+          viaAgent: actor.viaApiKey,
+        });
+      }
+      await logChange(tx, actor, { entityType: "task", entityId: row.id, projectId: input.projectId, action: "created" });
+      await notifyTaskPeople(tx, actor, row.id, input);
+      return row.id;
+    });
+    return loadTask(actor, id);
+  } catch (err) {
+    if (idempotencyKey && isUniqueViolation(err)) {
+      const raceId = await findExistingByIdem();
+      if (raceId) return { ...(await loadTask(actor, raceId)), deduplicated: true };
     }
-    const [{ seq }] = await tx
-      .update(schema.projects)
-      .set({ taskSeq: sql`${schema.projects.taskSeq} + 1` })
-      .where(eq(schema.projects.id, input.projectId))
-      .returning({ seq: schema.projects.taskSeq });
-    const [row] = await tx
-      .insert(T)
-      .values({
-        ...fields,
-        statusId,
-        number: seq,
-        sortOrder: seq,
-        estimateHours: input.estimateHours == null ? null : String(input.estimateHours),
-        completedAt: status.category === "done" ? new Date() : null,
-        creatorId: actor.user.id,
-      })
-      .returning({ id: T.id });
-    if (closure) {
-      await tx.insert(schema.taskClosures).values({
-        taskId: row.id,
-        actorId: actor.user.id,
-        category: status.category as "done" | "cancelled",
-        result: closure.result,
-        evidence,
-        viaAgent: actor.viaApiKey,
-      });
-    }
-    await logChange(tx, actor, { entityType: "task", entityId: row.id, projectId: input.projectId, action: "created" });
-    await notifyTaskPeople(tx, actor, row.id, input);
-    return row.id;
-  });
-  return loadTask(actor, id);
+    throw err;
+  }
 }
 
 type RefLabel = { id: number; label: string; key?: string } | null;
@@ -627,6 +940,12 @@ async function refLabels(field: string, ids: (number | null)[]): Promise<Map<num
       .innerJoin(schema.projects, eq(schema.projects.id, T.projectId))
       .where(inArray(T.id, list));
     rows.forEach((r) => out.set(r.id, { id: r.id, label: `${r.key}-${r.number} ${r.title}` }));
+  } else if (field === "externalPartyId") {
+    const rows = await db
+      .select({ id: schema.externalParties.id, name: schema.externalParties.name, shortCode: schema.externalParties.shortCode })
+      .from(schema.externalParties)
+      .where(inArray(schema.externalParties.id, list));
+    rows.forEach((r) => out.set(r.id, { id: r.id, label: r.shortCode ? `${r.shortCode} - ${r.name}` : r.name }));
   } else {
     const rows = await db.select({ id: schema.users.id, name: schema.users.displayName }).from(schema.users).where(inArray(schema.users.id, list));
     rows.forEach((r) => out.set(r.id, { id: r.id, label: r.name }));
@@ -634,7 +953,7 @@ async function refLabels(field: string, ids: (number | null)[]): Promise<Map<num
   return out;
 }
 
-const REF_FIELDS = new Set(["statusId", "typeId", "priorityId", "assigneeId", "reviewerId", "milestoneId", "parentId"]);
+const REF_FIELDS = new Set(["statusId", "typeId", "priorityId", "assigneeId", "reviewerId", "milestoneId", "parentId", "externalPartyId"]);
 
 export async function applyTaskUpdateInTx(
   tx: Tx,
@@ -649,21 +968,67 @@ export async function applyTaskUpdateInTx(
   const [before] = await tx.select().from(T).where(and(eq(T.id, id), isNull(T.deletedAt))).for("update");
   if (!before) throw notFound("Task");
   await assertCanEditContent(actor, before.projectId);
+  if (input.expectedUpdatedAt !== undefined) {
+    assertExpectedUpdatedAt(before.updatedAt, input.expectedUpdatedAt);
+  }
   await assertMembers(before.projectId, [input.assigneeId, input.reviewerId]);
   await assertTaskRefs(before.projectId, id, input, tx);
+  if (input.discipline !== undefined && input.discipline !== null) {
+    await assertValidDisciplineCode(input.discipline, { requireActive: true });
+  }
   const start = input.startDate !== undefined ? input.startDate : before.startDate;
   const due = input.dueDate !== undefined ? input.dueDate : before.dueDate;
   if (start && due && start > due) {
     throw new ApiError("validation_failed", "Start date must be on or before due date", [{ path: "dueDate" }]);
   }
 
+  let effectiveInput = input;
+  if (input.externalPartyId != null && input.externalPartyId !== before.externalPartyId) {
+    const [ep] = await tx
+      .select({ name: schema.externalParties.name, shortCode: schema.externalParties.shortCode, isActive: schema.externalParties.isActive })
+      .from(schema.externalParties)
+      .where(eq(schema.externalParties.id, input.externalPartyId));
+    if (!ep) throw new ApiError("bad_request", "External party not found");
+    if (!ep.isActive) throw new ApiError("bad_request", "External party is inactive");
+    if (input.waitingOn === undefined) {
+      effectiveInput = { ...input, waitingOn: ep.shortCode?.trim() || ep.name };
+    }
+  } else if (input.externalPartyId != null && input.waitingOn === undefined && (!before.waitingOn || before.waitingOn.trim() === "")) {
+    const [ep] = await tx
+      .select({ name: schema.externalParties.name, shortCode: schema.externalParties.shortCode })
+      .from(schema.externalParties)
+      .where(eq(schema.externalParties.id, input.externalPartyId));
+    if (ep) {
+      effectiveInput = { ...input, waitingOn: ep.shortCode?.trim() || ep.name };
+    }
+  }
+
+  const resolvedDescription =
+    input.description !== undefined
+      ? input.descriptionFormat === "markdown" && input.description != null
+        ? markdownToHtml(input.description)
+        : input.description
+      : undefined;
+
   const patch: Partial<typeof T.$inferInsert> = {};
   const changes: FieldChange[] = [];
-  for (const [field, raw] of Object.entries(input)) {
-    if (raw === undefined || field === "closure") continue;
-    const value = field === "estimateHours" ? (raw == null ? null : String(raw)) : raw;
+  for (const [field, raw] of Object.entries(effectiveInput)) {
+    if (raw === undefined || field === "closure" || field === "descriptionFormat" || field === "expectedUpdatedAt") continue;
+    const value =
+      field === "estimateHours"
+        ? raw == null
+          ? null
+          : String(raw)
+        : field === "description"
+          ? resolvedDescription
+          : raw;
     const prev = (before as Record<string, unknown>)[field] ?? null;
-    const same = field === "estimateHours" ? Number(prev ?? NaN) === Number(value ?? NaN) || prev === value : prev === value;
+    const same =
+      field === "estimateHours"
+        ? Number(prev ?? NaN) === Number(value ?? NaN) || prev === value
+        : field === "sourceRef"
+          ? JSON.stringify(prev ?? null) === JSON.stringify(value ?? null)
+          : prev === value;
     if (same) continue;
     (patch as Record<string, unknown>)[field] = value;
     if (REF_FIELDS.has(field)) {
@@ -686,6 +1051,59 @@ export async function applyTaskUpdateInTx(
     ? await tx.select({ category: S.category }).from(S).where(eq(S.id, patch.statusId))
     : [beforeStatus];
   if (!targetStatus) throw new ApiError("bad_request", "Unknown status");
+  if (
+    patch.statusId &&
+    beforeStatus.category !== targetStatus.category &&
+    (targetStatus.category === "review" || targetStatus.category === "done")
+  ) {
+    const [proj] = await tx
+      .select({ workflowRules: schema.projects.workflowRules })
+      .from(schema.projects)
+      .where(eq(schema.projects.id, before.projectId));
+    const rules = proj?.workflowRules;
+    if (rules && (rules.requireReviewerOnReview || rules.requireEvidenceOnReview || rules.requiredCustomFieldsByType)) {
+      const effectiveReviewerId = patch.reviewerId !== undefined ? patch.reviewerId : before.reviewerId;
+      const effectiveTypeId = patch.typeId !== undefined ? patch.typeId : before.typeId;
+      let hasEvidence = !!(input.closure?.evidence?.length);
+      if (!hasEvidence && targetStatus.category === "review" && rules.requireEvidenceOnReview) {
+        const [att] = await tx.select({ id: schema.attachments.id }).from(schema.attachments).where(eq(schema.attachments.taskId, id)).limit(1);
+        if (att) hasEvidence = true;
+        if (!hasEvidence) {
+          const [td] = await tx.select({ docId: schema.taskDocs.docId }).from(schema.taskDocs).where(eq(schema.taskDocs.taskId, id)).limit(1);
+          if (td) hasEvidence = true;
+        }
+        if (!hasEvidence) {
+          const [fu] = await tx.select({ id: schema.taskFollowUps.id }).from(schema.taskFollowUps).where(eq(schema.taskFollowUps.taskId, id)).limit(1);
+          if (fu) hasEvidence = true;
+        }
+        if (!hasEvidence) {
+          const [cl] = await tx
+            .select({ id: schema.taskClosures.id })
+            .from(schema.taskClosures)
+            .where(and(eq(schema.taskClosures.taskId, id), sql`jsonb_array_length(${schema.taskClosures.evidence}) > 0`))
+            .limit(1);
+          if (cl) hasEvidence = true;
+        }
+      }
+      let typeKey: string | null = null;
+      if (effectiveTypeId && rules.requiredCustomFieldsByType) {
+        const [ty] = await tx
+          .select({ key: schema.taskTypes.key })
+          .from(schema.taskTypes)
+          .where(eq(schema.taskTypes.id, effectiveTypeId));
+        typeKey = ty?.key ?? null;
+      }
+      evaluateWorkflowGates({
+        beforeCategory: beforeStatus.category,
+        targetCategory: targetStatus.category,
+        workflowRules: rules,
+        reviewerId: effectiveReviewerId ?? null,
+        hasEvidence,
+        typeKey,
+        customFields: before.customFields,
+      });
+    }
+  }
   const closing = (CLOSED as readonly string[]).includes(targetStatus.category)
     && beforeStatus.category !== targetStatus.category;
   if (closing) requireClosure(targetStatus.category, input.closure);

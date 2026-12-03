@@ -71,6 +71,34 @@
       "when": 1796140800000,
       "tag": "0009_ocr_audit_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796209846578,
+      "tag": "0010_tier1_ai_discipline_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796217471537,
+      "tag": "0011_tier2_excel_proposals_views_kb",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796225000000,
+      "tag": "0012_comments_reply_reactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796275474417,
+      "tag": "0013_tier3_mcp_workflows_notifications",
+      "breakpoints": true
     }
   ]
 }

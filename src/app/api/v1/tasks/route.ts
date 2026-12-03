@@ -10,5 +10,6 @@ export const GET = route(async (req) => {
 
 export const POST = route(async (req) => {
   const actor = await requireActor();
-  return created(await createTask(actor, await parseBody(req, createTaskInput)));
+  const result = await createTask(actor, await parseBody(req, createTaskInput));
+  return result.deduplicated ? ok(result) : created(result);
 });

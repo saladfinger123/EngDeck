@@ -13,6 +13,7 @@ import {
   pgTable,
   primaryKey,
   serial,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -83,6 +84,10 @@ export const departments = pgTable(
   (t) => [index("departments_parent_idx").on(t.parentId)],
 );
 
+export type NotificationPrefs = {
+  disabledTypes?: string[];
+};
+
 export const users = pgTable(
   "users",
   {
@@ -99,6 +104,7 @@ export const users = pgTable(
     theme: varchar("theme", { length: 10 }),
     avatarColor: varchar("avatar_color", { length: 16 }),
     isActive: boolean("is_active").notNull().default(true),
+    notificationPrefs: jsonb("notification_prefs").$type<NotificationPrefs>().notNull().default({}),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -146,6 +152,12 @@ export const apiKeys = pgTable(
 
 // ── Projects ────────────────────────────────────────────────────────────────
 
+export type ProjectWorkflowRules = {
+  requireReviewerOnReview?: boolean;
+  requireEvidenceOnReview?: boolean;
+  requiredCustomFieldsByType?: Record<string, string[]>;
+};
+
 export const projects = pgTable(
   "projects",
   {
@@ -162,10 +174,18 @@ export const projects = pgTable(
     startDate: date("start_date"),
     endDate: date("end_date"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    waitingWarnDays: integer("waiting_warn_days").notNull().default(5),
+    waitingEscalateDays: integer("waiting_escalate_days").notNull().default(10),
+    weekStartDay: smallint("week_start_day").notNull().default(1),
+    workflowRules: jsonb("workflow_rules").$type<ProjectWorkflowRules>().notNull().default({}),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [uniqueIndex("projects_key_uq").on(t.key), index("projects_status_idx").on(t.status)],
+  (t) => [
+    uniqueIndex("projects_key_uq").on(t.key),
+    index("projects_status_idx").on(t.status),
+    check("projects_week_start_day_check", sql`${t.weekStartDay} IN (0, 1)`),
+  ],
 );
 
 export const projectMembers = pgTable(
@@ -253,7 +273,35 @@ export const customFieldDefs = pgTable(
   (t) => [index("custom_field_defs_project_idx").on(t.projectId)],
 );
 
+export const externalParties = pgTable(
+  "external_parties",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 120 }).notNull(),
+    shortCode: varchar("short_code", { length: 40 }),
+    company: varchar("company", { length: 160 }),
+    discipline: varchar("discipline", { length: 32 }),
+    contactName: varchar("contact_name", { length: 120 }),
+    email: varchar("email", { length: 255 }),
+    phone: varchar("phone", { length: 40 }),
+    notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [index("external_parties_project_idx").on(t.projectId)],
+);
+
 // ── Tasks ───────────────────────────────────────────────────────────────────
+
+export type SourceRef = {
+  kind: "email" | "meeting" | "rfq" | "document" | "other";
+  subject?: string;
+  sender?: string;
+  date?: string;
+  ref?: string;
+  url?: string;
+};
 
 export const tasks = pgTable(
   "tasks",
@@ -282,12 +330,16 @@ export const tasks = pgTable(
     nextFollowUpDate: date("next_follow_up_date"),
     nextAction: varchar("next_action", { length: 500 }),
     waitingOn: varchar("waiting_on", { length: 200 }),
+    externalPartyId: integer("external_party_id").references(() => externalParties.id, { onDelete: "set null" }),
     completionCriteria: text("completion_criteria"),
     latestProgressSummary: varchar("latest_progress_summary", { length: 500 }),
     latestProgressAt: timestamp("latest_progress_at", { withTimezone: true }),
     estimateHours: numeric("estimate_hours", { precision: 8, scale: 2 }),
     sortOrder: integer("sort_order").notNull().default(0),
     customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
+    discipline: varchar("discipline", { length: 32 }),
+    idempotencyKey: varchar("idempotency_key", { length: 128 }),
+    sourceRef: jsonb("source_ref").$type<SourceRef>(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
@@ -301,6 +353,13 @@ export const tasks = pgTable(
     index("tasks_due_idx").on(t.dueDate),
     index("tasks_next_follow_up_idx").on(t.nextFollowUpDate),
     index("tasks_parent_idx").on(t.parentId),
+    index("tasks_discipline_idx").on(t.discipline),
+    index("tasks_external_party_idx").on(t.externalPartyId),
+    uniqueIndex("tasks_project_idem_uq")
+      .on(t.projectId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null and ${t.deletedAt} is null`),
+    index("tasks_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+    index("tasks_description_trgm_idx").using("gin", t.description.op("gin_trgm_ops")),
   ],
 );
 
@@ -351,6 +410,7 @@ export const comments = pgTable(
     taskId: integer("task_id")
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
+    parentId: integer("parent_id").references((): AnyPgColumn => comments.id, { onDelete: "set null" }),
     authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
     body: text("body").notNull(),
     viaAgent: boolean("via_agent").notNull().default(false),
@@ -358,7 +418,25 @@ export const comments = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("comments_task_idx").on(t.taskId)],
+  (t) => [index("comments_task_idx").on(t.taskId), index("comments_parent_idx").on(t.parentId)],
+);
+
+export const commentReactions = pgTable(
+  "comment_reactions",
+  {
+    commentId: integer("comment_id")
+      .notNull()
+      .references(() => comments.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    emoji: varchar("emoji", { length: 32 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.commentId, t.userId, t.emoji] }),
+    index("comment_reactions_comment_idx").on(t.commentId),
+  ],
 );
 
 /** Append-only follow-up history. The latest summary is copied to tasks in the same transaction for lists. */
@@ -370,10 +448,19 @@ export const taskFollowUps = pgTable(
     authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
     summary: varchar("summary", { length: 500 }).notNull(),
     detail: text("detail"),
+    idempotencyKey: varchar("idempotency_key", { length: 128 }),
+    sourceRef: jsonb("source_ref").$type<SourceRef>(),
     viaAgent: boolean("via_agent").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("task_follow_ups_task_created_idx").on(t.taskId, t.createdAt, t.id)],
+  (t) => [
+    index("task_follow_ups_task_created_idx").on(t.taskId, t.createdAt, t.id),
+    uniqueIndex("task_follow_ups_task_idem_uq")
+      .on(t.taskId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null`),
+    index("task_follow_ups_summary_trgm_idx").using("gin", t.summary.op("gin_trgm_ops")),
+    index("task_follow_ups_detail_trgm_idx").using("gin", t.detail.op("gin_trgm_ops")),
+  ],
 );
 
 export type ClosureEvidence =
@@ -565,6 +652,7 @@ export const docs = pgTable(
     contentText: text("content_text"),
     authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
     updatedById: integer("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+    idempotencyKey: varchar("idempotency_key", { length: 128 }),
     sortOrder: integer("sort_order").notNull().default(0),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
@@ -575,6 +663,12 @@ export const docs = pgTable(
     index("docs_project_type_status_idx").on(t.projectId, t.docType, t.docStatus),
     index("docs_pinned_ai_idx").on(t.pinnedForAi, t.docStatus),
     index("docs_doc_no_idx").on(t.docNo),
+    uniqueIndex("docs_scope_idem_uq")
+      .on(t.scope, sql`COALESCE(${t.projectId}, 0)`, sql`COALESCE(${t.departmentId}, 0)`, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null and ${t.deletedAt} is null`),
+    index("docs_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+    index("docs_content_text_trgm_idx").using("gin", t.contentText.op("gin_trgm_ops")),
+    index("docs_doc_no_trgm_idx").using("gin", t.docNo.op("gin_trgm_ops")),
   ],
 );
 
@@ -671,17 +765,25 @@ export const docLinks = pgTable(
 
 // ── Integrations ────────────────────────────────────────────────────────────
 
-export const webhooks = pgTable("webhooks", {
-  id: serial("id").primaryKey(),
-  name: varchar("name", { length: 120 }).notNull(),
-  url: text("url").notNull(),
-  secret: varchar("secret", { length: 128 }).notNull(),
-  events: text("events").array().notNull().default(sql`'{}'::text[]`),
-  projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
-  isActive: boolean("is_active").notNull().default(true),
-  createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
-  ...timestamps,
-});
+export const WEBHOOK_FORMATS = ["generic_json", "wecom_markdown", "feishu_card"] as const;
+export type WebhookFormat = (typeof WEBHOOK_FORMATS)[number];
+
+export const webhooks = pgTable(
+  "webhooks",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 120 }).notNull(),
+    url: text("url").notNull(),
+    secret: varchar("secret", { length: 128 }).notNull(),
+    format: varchar("format", { length: 24 }).$type<WebhookFormat>().notNull().default("generic_json"),
+    events: text("events").array().notNull().default(sql`'{}'::text[]`),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [check("webhooks_format_check", sql`${t.format} IN ('generic_json', 'wecom_markdown', 'feishu_card')`)],
+);
 
 export const webhookDeliveries = pgTable(
   "webhook_deliveries",
@@ -700,6 +802,136 @@ export const webhookDeliveries = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("webhook_deliveries_pending_idx").on(t.deliveredAt, t.nextAttemptAt)],
+);
+
+// ── Tier 2: AI Proposals & Saved Views ──────────────────────────────────────
+
+export type ProposalDiffField = {
+  field: string;
+  before: unknown;
+  after: unknown;
+};
+
+export type ProposalDiffPreview = {
+  operation: string;
+  targetLabel: string;
+  summary: string;
+  fields: ProposalDiffField[];
+  resolvedRefs?: Record<string, string>;
+};
+
+export const aiProposals = pgTable(
+  "ai_proposals",
+  {
+    id: serial("id").primaryKey(),
+    batchId: varchar("batch_id", { length: 64 }).notNull(),
+    batchTitle: varchar("batch_title", { length: 200 }),
+    seq: integer("seq").notNull().default(0),
+    tempId: varchar("temp_id", { length: 64 }),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    proposerUserId: integer("proposer_user_id").references(() => users.id, { onDelete: "set null" }),
+    operation: varchar("operation", { length: 32 }).notNull(),
+    targetRef: varchar("target_ref", { length: 120 }),
+    title: varchar("title", { length: 300 }).notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    diffPreview: jsonb("diff_preview").$type<ProposalDiffPreview>(),
+    status: varchar("status", { length: 20 }).notNull().default("pending"),
+    reviewNote: text("review_note"),
+    reviewedById: integer("reviewed_by_id").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    resultRef: varchar("result_ref", { length: 120 }),
+    errorMessage: text("error_message"),
+    ...timestamps,
+  },
+  (t) => [
+    index("ai_proposals_batch_idx").on(t.batchId, t.seq),
+    index("ai_proposals_project_status_idx").on(t.projectId, t.status),
+    index("ai_proposals_status_idx").on(t.status),
+  ],
+);
+
+export type SavedViewConfig = {
+  status?: string[];
+  assignee?: number | "me" | "unassigned";
+  priority?: string[];
+  type?: string[];
+  discipline?: string[];
+  milestoneId?: number | null;
+  waitingOnly?: boolean;
+  overdueOnly?: boolean;
+  dueThisWeek?: boolean;
+  externalPartyId?: number | null;
+  search?: string;
+  sortBy?: "updated_at" | "due_date" | "priority" | "created_at" | "waiting_since" | "number";
+  sortDir?: "asc" | "desc";
+  groupBy?: "none" | "status" | "assignee" | "priority" | "discipline" | "milestone" | "external_party";
+  columns?: string[];
+};
+
+export const savedViews = pgTable(
+  "saved_views",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    ownerId: integer("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 120 }).notNull(),
+    isShared: boolean("is_shared").notNull().default(false),
+    viewType: varchar("view_type", { length: 20 }).notNull().default("list"),
+    config: jsonb("config").$type<SavedViewConfig>().notNull().default({}),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    index("saved_views_project_idx").on(t.projectId),
+    index("saved_views_owner_idx").on(t.ownerId),
+  ],
+);
+
+// ── Tier 3: Task Templates ──────────────────────────────────────────────────
+
+export type TaskTemplateItem = {
+  tempId: string;
+  parentTempId?: string | null;
+  title: string;
+  description?: string | null;
+  discipline?: string | null;
+  typeKey?: string | null;
+  priorityKey?: string | null;
+  startOffsetDays?: number | null;
+  dueOffsetDays?: number | null;
+  estimateHours?: number | null;
+  completionCriteria?: string | null;
+  waitingOn?: string | null;
+};
+
+export type TaskTemplateRecurrence = {
+  enabled: boolean;
+  frequency: "daily" | "weekly" | "monthly";
+  interval?: number;
+  dayOfWeek?: number | null;
+  dayOfMonth?: number | null;
+  nextRunDate: string;
+  lastRunAt?: string | null;
+  projectId?: number | null;
+  assigneeId?: number | null;
+};
+
+export const taskTemplates = pgTable(
+  "task_templates",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 160 }).notNull(),
+    description: text("description"),
+    discipline: varchar("discipline", { length: 32 }),
+    items: jsonb("items").$type<TaskTemplateItem[]>().notNull().default([]),
+    recurrence: jsonb("recurrence").$type<TaskTemplateRecurrence | null>(),
+    createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("task_templates_project_idx").on(t.projectId)],
 );
 
 // ── Relations ───────────────────────────────────────────────────────────────
@@ -728,3 +960,7 @@ export type TaskType = typeof taskTypes.$inferSelect;
 export type TaskPriority = typeof taskPriorities.$inferSelect;
 export type Comment = typeof comments.$inferSelect;
 export type ChangeLog = typeof changeLogs.$inferSelect;
+export type ExternalParty = typeof externalParties.$inferSelect;
+export type AiProposal = typeof aiProposals.$inferSelect;
+export type SavedView = typeof savedViews.$inferSelect;
+export type TaskTemplate = typeof taskTemplates.$inferSelect;

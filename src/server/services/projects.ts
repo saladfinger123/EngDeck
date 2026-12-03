@@ -3,6 +3,7 @@ import { cache } from "react";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import type { ProjectWorkflowRules } from "@/db/schema";
 import { intersectAllowedProjects, isProjectAllowedByScope, isProjectScopedKey } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, conflict, forbidden, notFound } from "../errors";
@@ -141,6 +142,8 @@ function toProjectDTO(r: {
   void _seq;
   return {
     ...p,
+    weekStartDay: (p.weekStartDay === 0 ? 0 : 1) as 0 | 1,
+    workflowRules: (p.workflowRules ?? {}) as ProjectWorkflowRules,
     owner: r.owner,
     stats: {
       total: Number(r.total ?? 0),
@@ -239,7 +242,7 @@ const projectKey = z
 
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish();
 
-export const createProjectInput = z.object({
+const createProjectBase = z.object({
   key: projectKey,
   name: z.string().trim().min(1).max(200),
   description: z.string().trim().max(5000).nullish(),
@@ -257,8 +260,25 @@ export const createProjectInput = z.object({
   departmentId: z.number().int().nullish(),
   startDate: dateStr,
   endDate: dateStr,
+  waitingWarnDays: z.number().int().min(1).max(365).default(5),
+  waitingEscalateDays: z.number().int().min(1).max(365).default(10),
+  weekStartDay: z.union([z.literal(0), z.literal(1)]).default(1),
+  workflowRules: z
+    .object({
+      requireReviewerOnReview: z.boolean().optional(),
+      requireEvidenceOnReview: z.boolean().optional(),
+      requiredCustomFieldsByType: z
+        .record(z.string().trim().min(1).max(40), z.array(z.string().trim().min(1).max(60)).max(50))
+        .optional(),
+    })
+    .default({}),
   memberIds: z.array(z.number().int()).default([]),
 });
+
+export const createProjectInput = createProjectBase.refine(
+  (v) => v.waitingWarnDays <= v.waitingEscalateDays,
+  { message: "waitingWarnDays must be less than or equal to waitingEscalateDays", path: ["waitingEscalateDays"] },
+);
 
 async function assertActiveUsers(userIds: number[]) {
   const uniqueIds = [...new Set(userIds)];
@@ -301,7 +321,7 @@ export async function createProject(actor: Actor, input: z.infer<typeof createPr
   return getProject(actor, id);
 }
 
-export const updateProjectInput = createProjectInput.omit({ key: true, memberIds: true }).partial();
+export const updateProjectInput = createProjectBase.omit({ key: true, memberIds: true }).partial();
 
 export async function updateProject(actor: Actor, id: number, input: z.infer<typeof updateProjectInput>) {
   await assertCanManage(actor, id);
@@ -309,6 +329,13 @@ export async function updateProject(actor: Actor, id: number, input: z.infer<typ
     const [before] = await tx.select().from(schema.projects).where(eq(schema.projects.id, id)).for("update");
     if (!before) throw notFound("Project");
     if (before.status === "archived") throw conflict("Archived projects are read-only");
+    const nextWarn = input.waitingWarnDays ?? before.waitingWarnDays;
+    const nextEscalate = input.waitingEscalateDays ?? before.waitingEscalateDays;
+    if (nextWarn > nextEscalate) {
+      throw new ApiError("validation_failed", "waitingWarnDays must be less than or equal to waitingEscalateDays", [
+        { path: "waitingEscalateDays", message: "Must be greater than or equal to waitingWarnDays" },
+      ]);
+    }
     if (input.ownerId !== undefined && input.ownerId !== before.ownerId) {
       if (!isAdmin(actor) && before.ownerId !== actor.user.id) {
         throw forbidden("Only the project owner or an administrator can transfer project ownership");
@@ -339,7 +366,12 @@ export async function updateProject(actor: Actor, id: number, input: z.infer<typ
       }
     }
     const changes = Object.entries(input)
-      .filter(([k, v]) => v !== undefined && (before as Record<string, unknown>)[k] !== v)
+      .filter(([k, v]) => {
+        if (v === undefined) return false;
+        const prev = (before as Record<string, unknown>)[k];
+        if (k === "workflowRules") return JSON.stringify(prev ?? {}) !== JSON.stringify(v ?? {});
+        return prev !== v;
+      })
       .map(([field, to]) => ({ field, from: (before as Record<string, unknown>)[field] ?? null, to }));
     if (changes.length) await logChange(tx, actor, { entityType: "project", entityId: id, projectId: id, action: "updated", changes });
   });

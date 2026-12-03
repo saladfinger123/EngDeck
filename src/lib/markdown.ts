@@ -30,13 +30,14 @@ function textNode(text: string, marks?: Mark[]): Node {
 /** Inline Markdown -> TipTap text nodes (bold, italic, code, links). */
 function parseInline(raw: string): Node[] {
   const out: Node[] = [];
-  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+  const re = /(\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(raw))) {
     if (m.index > last) out.push(textNode(raw.slice(last, m.index)));
     const token = m[0];
     if (token.startsWith("**")) out.push(textNode(token.slice(2, -2), [{ type: "bold" }]));
+    else if (token.startsWith("~~")) out.push(textNode(token.slice(2, -2), [{ type: "strike" }]));
     else if (token.startsWith("*")) out.push(textNode(token.slice(1, -1), [{ type: "italic" }]));
     else if (token.startsWith("`")) out.push(textNode(token.slice(1, -1), [{ type: "code" }]));
     else {
@@ -173,7 +174,7 @@ export function markdownToTiptap(md: string): { type: "doc"; content: Node[] } {
       continue;
     }
 
-    const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
       pushList();
       const level = heading[1].length;
@@ -257,7 +258,7 @@ export function markdownToTiptap(md: string): { type: "doc"; content: Node[] } {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,3}\s|[-*+]\s|\d+[.)]\s|>|```|---+$)/.test(lines[i]) &&
+      !/^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|```|---+$)/.test(lines[i]) &&
       !isTableStart(lines, i)
     ) {
       paraLines.push(lines[i]);
@@ -417,4 +418,146 @@ export function tiptapToMarkdown(doc: unknown): string {
     if (rendered.trim()) out.push(rendered);
   }
   return out.join("\n\n").trim();
+}
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function marksToHtml(text: string, marks?: Mark[]): string {
+  let out = escapeHtml(text);
+  if (!marks?.length) return out;
+  for (const mark of marks) {
+    if (!mark) continue;
+    switch (mark.type) {
+      case "code":
+        out = `<code>${out}</code>`;
+        break;
+      case "bold":
+        out = `<strong>${out}</strong>`;
+        break;
+      case "italic":
+        out = `<em>${out}</em>`;
+        break;
+      case "underline":
+        out = `<u>${out}</u>`;
+        break;
+      case "strike":
+        out = `<s>${out}</s>`;
+        break;
+      case "link": {
+        const rawHref = typeof mark.attrs?.href === "string" ? mark.attrs.href : "";
+        const href = sanitizeLinkHref(rawHref);
+        if (href) {
+          out = `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer nofollow">${out}</a>`;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
+function renderHtmlChildren(nodes: Node[] | undefined): string {
+  if (!nodes?.length) return "";
+  return nodes.map(renderHtmlNode).join("");
+}
+
+function renderHtmlNode(node: Node): string {
+  if (!node || typeof node !== "object") return "";
+  switch (node.type) {
+    case "doc":
+      return renderHtmlChildren(node.content);
+    case "text":
+      return marksToHtml(node.text ?? "", node.marks);
+    case "hardBreak":
+      return "<br>";
+    case "paragraph":
+      return `<p>${renderHtmlChildren(node.content)}</p>`;
+    case "heading": {
+      const rawLevel = Number(node.attrs?.level ?? 1);
+      const level = Number.isFinite(rawLevel) ? Math.min(6, Math.max(1, Math.trunc(rawLevel))) : 1;
+      return `<h${level}>${renderHtmlChildren(node.content)}</h${level}>`;
+    }
+    case "bulletList":
+      return `<ul>${renderHtmlChildren(node.content)}</ul>`;
+    case "orderedList": {
+      const start = Number(node.attrs?.start);
+      const startAttr = Number.isInteger(start) && start > 1 ? ` start="${start}"` : "";
+      return `<ol${startAttr}>${renderHtmlChildren(node.content)}</ol>`;
+    }
+    case "listItem":
+      return `<li>${renderHtmlChildren(node.content)}</li>`;
+    case "taskList":
+      return `<ul data-type="taskList">${renderHtmlChildren(node.content)}</ul>`;
+    case "taskItem": {
+      const checked = Boolean(node.attrs?.checked);
+      return `<li data-type="taskItem" data-checked="${checked ? "true" : "false"}"><label><input type="checkbox"${checked ? ' checked="checked"' : ""} disabled="disabled"></label><div>${renderHtmlChildren(node.content)}</div></li>`;
+    }
+    case "blockquote":
+      return `<blockquote>${renderHtmlChildren(node.content)}</blockquote>`;
+    case "codeBlock": {
+      const rawLang = typeof node.attrs?.language === "string" ? node.attrs.language.trim() : "";
+      const langAttr = /^[a-z0-9_-]+$/i.test(rawLang) ? ` class="language-${escapeHtml(rawLang)}"` : "";
+      const code = (node.content ?? []).map((c) => c.text ?? "").join("");
+      return `<pre><code${langAttr}>${escapeHtml(code)}</code></pre>`;
+    }
+    case "horizontalRule":
+      return "<hr>";
+    case "image": {
+      const rawSrc = typeof node.attrs?.src === "string" ? node.attrs.src : "";
+      const src = sanitizeLinkHref(rawSrc);
+      if (!src || src.startsWith("#") || src.toLowerCase().startsWith("mailto:")) return "";
+      const alt = typeof node.attrs?.alt === "string" ? escapeHtml(node.attrs.alt) : "";
+      const title = typeof node.attrs?.title === "string" && node.attrs.title.trim() ? ` title="${escapeHtml(node.attrs.title)}"` : "";
+      return `<img src="${escapeHtml(src)}" alt="${alt}"${title}>`;
+    }
+    case "table": {
+      const rows = (node.content ?? []).filter((r) => r.type === "tableRow");
+      if (!rows.length) return "";
+      const isHeaderRow = (r: Node) => Boolean(r.content?.length) && r.content!.every((c) => c.type === "tableHeader");
+      const headRows: Node[] = [];
+      let idx = 0;
+      while (idx < rows.length && isHeaderRow(rows[idx])) {
+        headRows.push(rows[idx]);
+        idx++;
+      }
+      const bodyRows = rows.slice(idx);
+      const thead = headRows.length ? `<thead>${headRows.map(renderHtmlNode).join("")}</thead>` : "";
+      const tbody = bodyRows.length ? `<tbody>${bodyRows.map(renderHtmlNode).join("")}</tbody>` : "";
+      return `<table>${thead}${tbody}</table>`;
+    }
+    case "tableRow":
+      return `<tr>${renderHtmlChildren(node.content)}</tr>`;
+    case "tableHeader":
+    case "tableCell": {
+      const tag = node.type === "tableHeader" ? "th" : "td";
+      const colspan = Number(node.attrs?.colspan);
+      const rowspan = Number(node.attrs?.rowspan);
+      const attrs =
+        (Number.isInteger(colspan) && colspan > 1 && colspan <= 50 ? ` colspan="${colspan}"` : "") +
+        (Number.isInteger(rowspan) && rowspan > 1 && rowspan <= 50 ? ` rowspan="${rowspan}"` : "");
+      return `<${tag}${attrs}>${renderHtmlChildren(node.content)}</${tag}>`;
+    }
+    default:
+      return renderHtmlChildren(node.content);
+  }
+}
+
+/** Pure isomorphic TipTap JSON -> sanitized whitelist HTML converter. */
+export function tiptapToHtml(doc: unknown): string {
+  if (!doc || typeof doc !== "object") return "";
+  return renderHtmlNode(doc as Node);
+}
+
+/** Converts Markdown into sanitized whitelist HTML via markdownToTiptap. */
+export function markdownToHtml(md: string): string {
+  if (!md || !md.trim()) return "";
+  return tiptapToHtml(markdownToTiptap(md));
 }

@@ -16,5 +16,5 @@ export const PATCH = route(async (req) => {
   const input = await parseBody(req, updateMeInput);
   const user = await updateMe(actor, input);
   if (input.locale) (await cookies()).set(LOCALE_COOKIE, input.locale, { path: "/", maxAge: 60 * 60 * 24 * 365 });
-  return ok(user);
+  return ok({ ...user, theme: input.theme ?? actor.user.theme });
 });

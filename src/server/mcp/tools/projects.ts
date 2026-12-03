@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { projectActivity } from "../../services/activity";
+import { memberWorkload } from "../../services/project-views";
 import {
   addMember,
   createProject,
@@ -114,6 +115,15 @@ export const projectTools = [
   }),
 
   defineTool({
+    name: "restore_project",
+    title: "Restore archived project",
+    description: "Restores an archived project back to active status. Requires project owner/admin and full API key scope.",
+    input: { project: ref.describe("Project key (e.g. PJ) or id") },
+    destructive: true,
+    run: async (actor, a) => summary(await setArchived(actor, await projectId(actor, a.project), false)),
+  }),
+
+  defineTool({
     name: "add_project_member",
     title: "Add project member",
     description: "Adds a user to a project or changes their role (admin, member, viewer). Returns the member list.",
@@ -154,5 +164,50 @@ export const projectTools = [
         changes: e.changes,
         viaAgent: e.viaAgent,
       })),
+  }),
+
+  defineTool({
+    name: "get_project_workload",
+    title: "Get project member workload",
+    description: "Returns open, overdue, and done task counts plus 30-day logged hours per member for a project.",
+    input: { project: ref.describe("Project key (e.g. PJ) or id") },
+    readOnly: true,
+    run: async (actor, a) => {
+      const p = await getProject(actor, a.project);
+      const [projectMembers, workload] = await Promise.all([listMembers(actor, p.id), memberWorkload(actor, p.id)]);
+      const byId = new Map(projectMembers.map((m) => [m.id, m]));
+      const rows: Array<{
+        userId: number;
+        username: string | null;
+        displayName: string | null;
+        role: string | null;
+        open: number;
+        overdue: number;
+        done: number;
+        hours30d: number;
+      }> = projectMembers.map((m) => {
+        const w = workload[m.id] ?? { open: 0, overdue: 0, done: 0, hours30d: 0 };
+        return {
+          userId: m.id,
+          username: m.username,
+          displayName: m.displayName,
+          role: m.role,
+          ...w,
+        };
+      });
+      for (const [uidStr, w] of Object.entries(workload)) {
+        const uid = Number(uidStr);
+        if (!byId.has(uid)) {
+          rows.push({
+            userId: uid,
+            username: null,
+            displayName: null,
+            role: null,
+            ...w,
+          });
+        }
+      }
+      return { project: p.key, members: rows };
+    },
   }),
 ];

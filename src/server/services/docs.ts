@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -10,6 +10,9 @@ import {
   DOC_AI_POLICIES,
   DOC_STATUSES,
   DOC_TYPES,
+  type DocAiPolicy,
+  type DocStatus,
+  type DocType,
   PROJECT_DOC_SKELETON,
   appendTiptapNodes,
   buildProjectBriefMarkdown,
@@ -23,13 +26,15 @@ import {
 } from "@/lib/doc-engineering";
 import { isProjectAllowedByScope, isProjectScopedKey } from "../api-key-scope";
 import { isAdmin, type Actor } from "../auth";
-import { ApiError, forbidden, notFound } from "../errors";
-import { escapeLike, logChange, type DbOrTx } from "./common";
+import { ApiError, conflict, forbidden, notFound } from "../errors";
+import { escapeLike, isoDate, logChange, type DbOrTx } from "./common";
+import { customFieldsForProject } from "./custom-fields";
 import { orgDeleteOrMoveAllowed, projectScopedBlocksNonProject } from "./doc-acl";
 import { shouldSnapshotDoc } from "./doc-snapshot";
 import { assertValidDisciplineCode } from "./disciplines";
+import { listMilestones } from "./milestones";
 import { notify } from "./notifications";
-import { assertCanEditContent, getProject, memberRole, visibleProjectIds } from "./projects";
+import { assertCanEditContent, getProject, listMembers, memberRole, visibleProjectIds } from "./projects";
 import { coerceTiptapContent, excerpt, htmlText, markdownToTiptap, tiptapText, tiptapToMarkdown } from "./rich-text";
 
 const D = schema.docs;
@@ -281,8 +286,10 @@ export type DocListItem = ReturnType<typeof toItem>;
 
 export const listDocsQuery = z.object({
   view: z.enum(["recent", "ai_context", "baselines", "drafts", "favorites", "following", "visited"]).default("recent"),
+  scope: z.enum(["org", "department", "project"]).optional(),
   q: z.string().trim().max(200).optional(),
   projectId: z.coerce.number().int().positive().optional(),
+  docNo: z.string().trim().max(80).optional(),
   docType: z.enum(DOC_TYPES).optional(),
   discipline: z.string().trim().toLowerCase().regex(DISCIPLINE_CODE_RE).optional(),
   docStatus: z.enum(DOC_STATUSES).optional(),
@@ -297,7 +304,9 @@ export async function listDocs(actor: Actor, query: z.infer<typeof listDocsQuery
     const like = `%${escapeLike(query.q)}%`;
     where.push(or(ilike(D.title, like), ilike(D.contentText, like), ilike(D.docNo, like), ilike(D.sourceParty, like))!);
   }
+  if (query.scope) where.push(eq(D.scope, query.scope));
   if (query.projectId) where.push(eq(D.projectId, query.projectId));
+  if (query.docNo) where.push(ilike(D.docNo, `%${escapeLike(query.docNo)}%`));
   if (query.docType) where.push(eq(D.docType, query.docType));
   if (query.discipline) where.push(eq(D.discipline, query.discipline));
   if (query.docStatus) where.push(eq(D.docStatus, query.docStatus));
@@ -494,6 +503,7 @@ export const createDocInput = z.object({
   aiPolicy: z.enum(DOC_AI_POLICIES).default("editable"),
   content: tiptapDoc.nullish(),
   markdown: z.string().max(100_000).nullish(),
+  idempotencyKey: z.string().trim().min(1).max(128).nullish(),
 });
 
 export async function createDoc(actor: Actor, input: z.infer<typeof createDocInput>) {
@@ -532,42 +542,82 @@ export async function createDoc(actor: Actor, input: z.infer<typeof createDocInp
         ? coerceTiptapContent({ markdown: input.markdown })
         : null;
 
+  const idempotencyKey = input.idempotencyKey?.trim() || null;
+  const findExistingDoc = async () => {
+    if (!idempotencyKey) return null;
+    const [hit] = await db
+      .select({ id: D.id })
+      .from(D)
+      .where(
+        and(
+          eq(D.scope, scope),
+          sql`COALESCE(${D.projectId}, 0) = ${projectId ?? 0}`,
+          sql`COALESCE(${D.departmentId}, 0) = ${departmentId ?? 0}`,
+          eq(D.idempotencyKey, idempotencyKey),
+          isNull(D.deletedAt),
+        ),
+      )
+      .limit(1);
+    return hit?.id ?? null;
+  };
+  const existingDocId = await findExistingDoc();
+  if (existingDocId) {
+    return { ...(await loadDoc(actor, existingDocId)), deduplicated: true as const };
+  }
+
   const [{ max }] = await db
     .select({ max: sql<number>`coalesce(max(${D.sortOrder}), 0)` })
     .from(D)
     .where(input.parentId ? eq(D.parentId, input.parentId) : and(isNull(D.parentId), eq(D.scope, scope)));
-  const id = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(D)
-      .values({
-        title: input.title,
-        scope,
-        departmentId,
-        projectId,
-        parentId: input.parentId ?? null,
-        docNo: input.docNo || null,
-        docType: input.docType ?? null,
-        discipline,
-        revision: input.revision || null,
-        docStatus: input.docStatus ?? "effective",
-        supersededByDocId: input.supersededByDocId ?? null,
-        sourceParty: input.sourceParty || null,
-        effectiveDate: input.effectiveDate || null,
-        pinnedForAi: input.pinnedForAi ?? false,
-        aiPolicy: input.aiPolicy ?? "editable",
-        content: resolvedContent ?? null,
-        contentText: resolvedContent ? tiptapText(resolvedContent) : null,
-        authorId: actor.user.id,
-        updatedById: actor.user.id,
-        sortOrder: Number(max) + 1,
-      })
-      .returning({ id: D.id });
-    await syncDocLinks(tx, row.id, resolvedContent ?? null, resolvedContent ? tiptapText(resolvedContent) : null);
-    await tx.insert(schema.docFollows).values({ userId: actor.user.id, docId: row.id }).onConflictDoNothing();
-    await logChange(tx, actor, { entityType: "doc", entityId: row.id, projectId, action: "created", meta: { title: input.title } });
-    return row.id;
-  });
-  return loadDoc(actor, id);
+  const isUniqueViolation = (err: unknown) => {
+    let cur: unknown = err;
+    for (let i = 0; i < 5 && cur && typeof cur === "object"; i++) {
+      if ((cur as { code?: unknown }).code === "23505") return true;
+      cur = (cur as { cause?: unknown }).cause;
+    }
+    return false;
+  };
+  try {
+    const id = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(D)
+        .values({
+          title: input.title,
+          scope,
+          departmentId,
+          projectId,
+          parentId: input.parentId ?? null,
+          docNo: input.docNo || null,
+          docType: input.docType ?? null,
+          discipline,
+          revision: input.revision || null,
+          docStatus: input.docStatus ?? "effective",
+          supersededByDocId: input.supersededByDocId ?? null,
+          sourceParty: input.sourceParty || null,
+          effectiveDate: input.effectiveDate || null,
+          pinnedForAi: input.pinnedForAi ?? false,
+          aiPolicy: input.aiPolicy ?? "editable",
+          idempotencyKey,
+          content: resolvedContent ?? null,
+          contentText: resolvedContent ? tiptapText(resolvedContent) : null,
+          authorId: actor.user.id,
+          updatedById: actor.user.id,
+          sortOrder: Number(max) + 1,
+        })
+        .returning({ id: D.id });
+      await syncDocLinks(tx, row.id, resolvedContent ?? null, resolvedContent ? tiptapText(resolvedContent) : null);
+      await tx.insert(schema.docFollows).values({ userId: actor.user.id, docId: row.id }).onConflictDoNothing();
+      await logChange(tx, actor, { entityType: "doc", entityId: row.id, projectId, action: "created", meta: { title: input.title } });
+      return row.id;
+    });
+    return loadDoc(actor, id);
+  } catch (err) {
+    if (idempotencyKey && isUniqueViolation(err)) {
+      const raceId = await findExistingDoc();
+      if (raceId) return { ...(await loadDoc(actor, raceId)), deduplicated: true as const };
+    }
+    throw err;
+  }
 }
 
 export const updateDocInput = z.object({
@@ -1160,80 +1210,243 @@ export async function initProjectDocSkeleton(actor: Actor, projectRef: string | 
   });
 }
 
-export async function getProjectContext(actor: Actor, projectRef: string | number, opts?: { includeDocBody?: boolean }) {
+export const PROJECT_CONTEXT_INCLUDES = ["docs", "openTasks", "milestones", "members", "customFields"] as const;
+export type ProjectContextInclude = (typeof PROJECT_CONTEXT_INCLUDES)[number];
+
+export type ProjectContextResult = {
+  project: {
+    id: number;
+    key: string;
+    name: string;
+    description: string | null;
+    status: string;
+    owner: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    stats: { total: number; done: number; overdue: number; members: number };
+  };
+  pinnedDocs?: Array<{
+    id: number;
+    docNo: string | null;
+    title: string;
+    docType: DocType | null;
+    discipline: string | null;
+    revision: string | null;
+    docStatus: DocStatus;
+    sourceParty: string | null;
+    effectiveDate: string | null;
+    aiPolicy: DocAiPolicy;
+    updatedAt: Date;
+    markdown?: string;
+    excerpt?: string;
+  }>;
+  activeBaselines?: Array<{
+    id: number;
+    docNo: string | null;
+    title: string;
+    discipline: string | null;
+    revision: string | null;
+    sourceParty: string | null;
+    effectiveDate: string | null;
+    aiPolicy: DocAiPolicy;
+    updatedAt: Date;
+    excerpt: string;
+  }>;
+  recentDocs?: Array<{
+    id: number;
+    docNo: string | null;
+    title: string;
+    docType: DocType | null;
+    discipline: string | null;
+    revision: string | null;
+    docStatus: DocStatus;
+    pinnedForAi: boolean;
+    aiPolicy: DocAiPolicy;
+    updatedAt: Date;
+  }>;
+  openTasks?: Array<{
+    id: number;
+    key: string;
+    title: string;
+    status: { key: string; name: string; category: string };
+    priority: { key: string; name: string; level: number } | null;
+    discipline: string | null;
+    assignee: { id: number; username: string; displayName: string } | null;
+    parentKey: string | null;
+    dueDate: string | null;
+    nextFollowUpDate: string | null;
+    waitingOn: string | null;
+    isOverdue: boolean;
+  }>;
+  milestones?: Array<{
+    id: number;
+    name: string;
+    startDate: string | null;
+    dueDate: string | null;
+    status: string;
+    total: number;
+    done: number;
+    isOverdue: boolean;
+  }>;
+  members?: Array<{
+    id: number;
+    username: string;
+    displayName: string;
+    title: string | null;
+    role: string;
+  }>;
+  customFields?: Array<{
+    id: number;
+    projectId: number | null;
+    key: string;
+    name: string;
+    type: string;
+    required: boolean;
+    options: { value: string; label: string; color?: string }[] | null;
+  }>;
+  truncated?: boolean;
+};
+
+export function applyContextCharBudget(payload: ProjectContextResult, maxChars?: number): ProjectContextResult {
+  if (!maxChars || maxChars <= 0) return payload;
+  const serializedLen = (v: unknown) => JSON.stringify(v).length;
+  if (serializedLen(payload) <= maxChars) return payload;
+
+  const out: ProjectContextResult = structuredClone(payload);
+  out.truncated = true;
+
+  // 1. Trim pinnedDocs markdown bodies from longest/last first down to compact excerpts.
+  if (out.pinnedDocs?.length) {
+    for (let i = out.pinnedDocs.length - 1; i >= 0 && serializedLen(out) > maxChars; i--) {
+      const d = out.pinnedDocs[i];
+      if (d.markdown && d.markdown.length > 240) {
+        const excess = serializedLen(out) - maxChars;
+        const keep = Math.max(120, d.markdown.length - excess - 24);
+        d.markdown = d.markdown.length > keep ? `${d.markdown.slice(0, keep)}… [truncated]` : d.markdown;
+      }
+    }
+  }
+
+  // 2. Drop non-pinned recent docs and lower-priority lists from the tail until within budget.
+  const trimArrayTail = <T>(arr: T[] | undefined) => {
+    if (!arr) return;
+    while (arr.length > 0 && serializedLen(out) > maxChars) {
+      arr.pop();
+    }
+  };
+  trimArrayTail(out.recentDocs);
+  if (out.activeBaselines?.length && serializedLen(out) > maxChars) {
+    for (let i = out.activeBaselines.length - 1; i >= 0 && serializedLen(out) > maxChars; i--) {
+      if (out.activeBaselines[i].excerpt.length > 80) {
+        out.activeBaselines[i].excerpt = `${out.activeBaselines[i].excerpt.slice(0, 80)}…`;
+      }
+    }
+    trimArrayTail(out.activeBaselines);
+  }
+  trimArrayTail(out.openTasks);
+  trimArrayTail(out.milestones);
+  trimArrayTail(out.customFields);
+  trimArrayTail(out.members);
+  trimArrayTail(out.pinnedDocs);
+
+  if (out.project.description && serializedLen(out) > maxChars) {
+    const excess = serializedLen(out) - maxChars;
+    const keep = Math.max(0, out.project.description.length - excess - 16);
+    out.project.description = keep > 0 ? `${out.project.description.slice(0, keep)}…` : null;
+  }
+  return out;
+}
+
+export async function getProjectContext(
+  actor: Actor,
+  projectRef: string | number,
+  opts?: {
+    includeDocBody?: boolean;
+    include?: ProjectContextInclude[] | "all";
+    maxChars?: number;
+  },
+): Promise<ProjectContextResult> {
   const project = await getProject(actor, projectRef);
   const includeBody = opts?.includeDocBody !== false;
-  const rows = await db
-    .select({
-      id: D.id,
-      parentId: D.parentId,
-      title: D.title,
-      docNo: D.docNo,
-      docType: D.docType,
-      discipline: D.discipline,
-      revision: D.revision,
-      docStatus: D.docStatus,
-      sourceParty: D.sourceParty,
-      effectiveDate: D.effectiveDate,
-      pinnedForAi: D.pinnedForAi,
-      aiPolicy: D.aiPolicy,
-      content: D.content,
-      contentText: D.contentText,
-      updatedAt: D.updatedAt,
-    })
-    .from(D)
-    .where(and(eq(D.projectId, project.id), eq(D.scope, "project"), isNull(D.deletedAt), ne(D.docStatus, "superseded")))
-    .orderBy(desc(D.pinnedForAi), asc(D.sortOrder), desc(D.updatedAt));
+  const includeSet = new Set<ProjectContextInclude>(
+    opts?.include === "all"
+      ? PROJECT_CONTEXT_INCLUDES
+      : opts?.include?.length
+        ? opts.include
+        : ["docs"],
+  );
 
-  const pinnedDocs = rows
-    .filter((d) => d.pinnedForAi)
-    .map((d) => ({
-      id: d.id,
-      docNo: d.docNo,
-      title: d.title,
-      docType: d.docType,
-      discipline: d.discipline,
-      revision: d.revision,
-      docStatus: d.docStatus,
-      sourceParty: d.sourceParty,
-      effectiveDate: d.effectiveDate,
-      aiPolicy: d.aiPolicy,
-      updatedAt: d.updatedAt,
-      ...(includeBody ? { markdown: d.content ? tiptapToMarkdown(d.content) : (d.contentText ?? "") } : { excerpt: excerpt(d.contentText, 240) }),
-    }));
+  const today = isoDate();
+  const T = schema.tasks;
+  const S = schema.taskStatuses;
+  const ctxAssignee = alias(schema.users, "ctx_assignee");
+  const ctxParent = alias(schema.tasks, "ctx_parent");
 
-  const activeBaselines = rows
-    .filter((d) => d.docType === "baseline" && d.docStatus === "effective")
-    .map((d) => ({
-      id: d.id,
-      docNo: d.docNo,
-      title: d.title,
-      discipline: d.discipline,
-      revision: d.revision,
-      sourceParty: d.sourceParty,
-      effectiveDate: d.effectiveDate,
-      aiPolicy: d.aiPolicy,
-      updatedAt: d.updatedAt,
-      excerpt: excerpt(d.contentText, 200),
-    }));
+  const [docRows, openTaskRows, milestoneRows, memberRows, customFieldRows] = await Promise.all([
+    includeSet.has("docs")
+      ? db
+          .select({
+            id: D.id,
+            parentId: D.parentId,
+            title: D.title,
+            docNo: D.docNo,
+            docType: D.docType,
+            discipline: D.discipline,
+            revision: D.revision,
+            docStatus: D.docStatus,
+            sourceParty: D.sourceParty,
+            effectiveDate: D.effectiveDate,
+            pinnedForAi: D.pinnedForAi,
+            aiPolicy: D.aiPolicy,
+            content: D.content,
+            contentText: D.contentText,
+            updatedAt: D.updatedAt,
+          })
+          .from(D)
+          .where(and(eq(D.projectId, project.id), eq(D.scope, "project"), isNull(D.deletedAt), ne(D.docStatus, "superseded")))
+          .orderBy(desc(D.pinnedForAi), asc(D.sortOrder), desc(D.updatedAt))
+      : Promise.resolve(null),
+    includeSet.has("openTasks")
+      ? db
+          .select({
+            id: T.id,
+            number: T.number,
+            title: T.title,
+            discipline: T.discipline,
+            dueDate: T.dueDate,
+            nextFollowUpDate: T.nextFollowUpDate,
+            waitingOn: T.waitingOn,
+            statusKey: S.key,
+            statusName: S.name,
+            statusCategory: S.category,
+            priorityKey: schema.taskPriorities.key,
+            priorityName: schema.taskPriorities.name,
+            priorityLevel: schema.taskPriorities.level,
+            assigneeId: ctxAssignee.id,
+            assigneeUsername: ctxAssignee.username,
+            assigneeDisplayName: ctxAssignee.displayName,
+            parentNumber: ctxParent.number,
+          })
+          .from(T)
+          .innerJoin(S, eq(S.id, T.statusId))
+          .leftJoin(schema.taskPriorities, eq(schema.taskPriorities.id, T.priorityId))
+          .leftJoin(ctxAssignee, eq(ctxAssignee.id, T.assigneeId))
+          .leftJoin(ctxParent, eq(ctxParent.id, T.parentId))
+          .where(and(eq(T.projectId, project.id), isNull(T.deletedAt), sql`${S.category} not in ('done', 'cancelled')`))
+          .orderBy(
+            sql`case when ${T.dueDate} is not null and ${T.dueDate} < ${today} then 0 when ${T.nextFollowUpDate} is not null and ${T.nextFollowUpDate} <= ${today} then 1 else 2 end asc`,
+            sql`${schema.taskPriorities.level} desc nulls last`,
+            sql`${T.dueDate} asc nulls last`,
+            desc(T.updatedAt),
+          )
+          .limit(30)
+      : Promise.resolve(null),
+    includeSet.has("milestones") ? listMilestones(actor, project.id) : Promise.resolve(null),
+    includeSet.has("members") ? listMembers(actor, project.id) : Promise.resolve(null),
+    includeSet.has("customFields") ? customFieldsForProject(actor, project.id) : Promise.resolve(null),
+  ]);
 
-  const recentDocs = [...rows]
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-    .slice(0, 12)
-    .map((d) => ({
-      id: d.id,
-      docNo: d.docNo,
-      title: d.title,
-      docType: d.docType,
-      discipline: d.discipline,
-      revision: d.revision,
-      docStatus: d.docStatus,
-      pinnedForAi: d.pinnedForAi,
-      aiPolicy: d.aiPolicy,
-      updatedAt: d.updatedAt,
-    }));
-
-  return {
+  const result: ProjectContextResult = {
     project: {
       id: project.id,
       key: project.key,
@@ -1245,10 +1458,117 @@ export async function getProjectContext(actor: Actor, projectRef: string | numbe
       endDate: project.endDate,
       stats: project.stats,
     },
-    pinnedDocs,
-    activeBaselines,
-    recentDocs,
   };
+
+  if (docRows) {
+    result.pinnedDocs = docRows
+      .filter((d) => d.pinnedForAi)
+      .map((d) => ({
+        id: d.id,
+        docNo: d.docNo,
+        title: d.title,
+        docType: d.docType,
+        discipline: d.discipline,
+        revision: d.revision,
+        docStatus: d.docStatus,
+        sourceParty: d.sourceParty,
+        effectiveDate: d.effectiveDate,
+        aiPolicy: d.aiPolicy,
+        updatedAt: d.updatedAt,
+        ...(includeBody
+          ? { markdown: d.content ? tiptapToMarkdown(d.content) : (d.contentText ?? "") }
+          : { excerpt: excerpt(d.contentText, 240) }),
+      }));
+
+    result.activeBaselines = docRows
+      .filter((d) => d.docType === "baseline" && d.docStatus === "effective")
+      .map((d) => ({
+        id: d.id,
+        docNo: d.docNo,
+        title: d.title,
+        discipline: d.discipline,
+        revision: d.revision,
+        sourceParty: d.sourceParty,
+        effectiveDate: d.effectiveDate,
+        aiPolicy: d.aiPolicy,
+        updatedAt: d.updatedAt,
+        excerpt: excerpt(d.contentText, 200),
+      }));
+
+    result.recentDocs = [...docRows]
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .slice(0, 12)
+      .map((d) => ({
+        id: d.id,
+        docNo: d.docNo,
+        title: d.title,
+        docType: d.docType,
+        discipline: d.discipline,
+        revision: d.revision,
+        docStatus: d.docStatus,
+        pinnedForAi: d.pinnedForAi,
+        aiPolicy: d.aiPolicy,
+        updatedAt: d.updatedAt,
+      }));
+  }
+
+  if (openTaskRows) {
+    result.openTasks = openTaskRows.map((r) => ({
+      id: r.id,
+      key: `${project.key}-${r.number}`,
+      title: r.title,
+      status: { key: r.statusKey, name: r.statusName, category: r.statusCategory },
+      priority: r.priorityKey ? { key: r.priorityKey, name: r.priorityName!, level: r.priorityLevel! } : null,
+      discipline: r.discipline ?? null,
+      assignee: r.assigneeId
+        ? { id: r.assigneeId, username: r.assigneeUsername!, displayName: r.assigneeDisplayName! }
+        : null,
+      parentKey: r.parentNumber != null ? `${project.key}-${r.parentNumber}` : null,
+      dueDate: r.dueDate,
+      nextFollowUpDate: r.nextFollowUpDate,
+      waitingOn: r.waitingOn,
+      isOverdue: !!r.dueDate && r.dueDate < today,
+    }));
+  }
+
+  if (milestoneRows) {
+    result.milestones = milestoneRows
+      .filter((m) => m.status === "open")
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        startDate: m.startDate,
+        dueDate: m.dueDate,
+        status: m.status,
+        total: m.total,
+        done: m.done,
+        isOverdue: m.isOverdue,
+      }));
+  }
+
+  if (memberRows) {
+    result.members = memberRows.map((m) => ({
+      id: m.id,
+      username: m.username,
+      displayName: m.displayName,
+      title: m.title,
+      role: m.role,
+    }));
+  }
+
+  if (customFieldRows) {
+    result.customFields = customFieldRows.map((cf) => ({
+      id: cf.id,
+      projectId: cf.projectId,
+      key: cf.key,
+      name: cf.name,
+      type: cf.type,
+      required: cf.required,
+      options: cf.options,
+    }));
+  }
+
+  return applyContextCharBudget(result, opts?.maxChars);
 }
 
 export const distillTaskDocInput = z.discriminatedUnion("mode", [
@@ -1442,28 +1762,461 @@ export async function recordDocVisit(actor: Actor, id: number) {
 }
 
 /** Docs the actor can see, for pickers and global search (excludes superseded by default). */
+export type SearchDocsFilters = {
+  projectId?: number;
+  docNo?: string;
+  docType?: (typeof DOC_TYPES)[number];
+  discipline?: string;
+  docStatus?: (typeof DOC_STATUSES)[number];
+  pinnedForAi?: boolean;
+  includeSuperseded?: boolean;
+  limit?: number;
+};
+
 export async function searchDocs(
   actor: Actor,
   q: string,
-  limit = 10,
-  filters?: {
-    projectId?: number;
-    docType?: (typeof DOC_TYPES)[number];
-    discipline?: string;
-    docStatus?: (typeof DOC_STATUSES)[number];
-    pinnedForAi?: boolean;
-    includeSuperseded?: boolean;
-  },
+  limitOrFilters: number | SearchDocsFilters = 10,
+  filters?: SearchDocsFilters,
 ) {
+  const opts = typeof limitOrFilters === "object" ? limitOrFilters : filters;
+  const limit = opts?.limit ?? (typeof limitOrFilters === "number" ? limitOrFilters : 10);
   return listDocs(actor, {
     view: "recent",
     q,
     limit,
-    projectId: filters?.projectId,
-    docType: filters?.docType,
-    discipline: filters?.discipline,
-    docStatus: filters?.docStatus,
-    pinnedForAi: filters?.pinnedForAi,
-    includeSuperseded: filters?.includeSuperseded ?? false,
+    projectId: opts?.projectId,
+    docNo: opts?.docNo,
+    docType: opts?.docType,
+    discipline: opts?.discipline,
+    docStatus: opts?.docStatus,
+    pinnedForAi: opts?.pinnedForAi,
+    includeSuperseded: opts?.includeSuperseded ?? false,
   });
+}
+export type DocFrontmatterMeta = {
+  title: string;
+  docNo?: string | null;
+  docType?: string | null;
+  discipline?: string | null;
+  revision?: string | null;
+  docStatus?: string | null;
+  sourceParty?: string | null;
+  effectiveDate?: string | null;
+};
+
+const YAML_SIMPLE_RE = /^[A-Za-z0-9_.\-/]+(?: [A-Za-z0-9_.\-/]+)*$/;
+const YAML_KEYWORD_RE = /^(?:true|false|null|yes|no|on|off|~)$/i;
+const YAML_NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+/** Formats a string scalar for YAML frontmatter, quoting anything ambiguous or multiline. */
+export function escapeYamlScalar(value: string): string {
+  if (!value) return '""';
+  if (YAML_SIMPLE_RE.test(value) && !YAML_KEYWORD_RE.test(value) && !YAML_NUMBER_RE.test(value)) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+/** Builds YAML frontmatter block for an exported EngDeck knowledge-base page. */
+export function formatDocYamlFrontmatter(meta: DocFrontmatterMeta): string {
+  const entries: Array<[string, string | null | undefined]> = [
+    ["title", meta.title],
+    ["docNo", meta.docNo],
+    ["docType", meta.docType],
+    ["discipline", meta.discipline],
+    ["revision", meta.revision],
+    ["docStatus", meta.docStatus],
+    ["sourceParty", meta.sourceParty],
+    ["effectiveDate", meta.effectiveDate],
+  ];
+  const lines = ["---"];
+  for (const [key, val] of entries) {
+    if (val === undefined || val === null || val === "") continue;
+    lines.push(`${key}: ${escapeYamlScalar(String(val))}`);
+  }
+  lines.push("---");
+  return lines.join("\n");
+}
+
+/** Reparents a restored root document to space root (`null`) when its original parent is missing or still deleted. */
+export function resolveRestoredParentId(
+  originalParentId: number | null,
+  activeSameSpaceParentIds: Set<number>,
+): number | null {
+  if (originalParentId == null) return null;
+  return activeSameSpaceParentIds.has(originalParentId) ? originalParentId : null;
+}
+
+/** Orders a document subtree in deterministic DFS pre-order (`sortOrder asc, id asc`). */
+export function orderDocSubtreeDfs<T extends { id: number; parentId: number | null; sortOrder: number }>(
+  rootId: number,
+  nodes: T[],
+): Array<{ node: T; depth: number }> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const root = byId.get(rootId);
+  if (!root) return [];
+
+  const byParent = new Map<number, T[]>();
+  for (const n of nodes) {
+    if (n.id === rootId || n.parentId == null) continue;
+    const list = byParent.get(n.parentId) ?? [];
+    list.push(n);
+    byParent.set(n.parentId, list);
+  }
+  for (const list of byParent.values()) {
+    list.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  }
+
+  const out: Array<{ node: T; depth: number }> = [];
+  const visited = new Set<number>();
+  const walk = (node: T, depth: number) => {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    out.push({ node, depth });
+    for (const child of byParent.get(node.id) ?? []) {
+      walk(child, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return out;
+}
+
+/** Builds a filesystem-safe `.md` filename for exported documents. */
+export function safeMarkdownFilename(title: string, docNo?: string | null, id?: number): string {
+  const raw = docNo?.trim() ? `${docNo.trim()}-${title.trim()}` : title.trim();
+  const sanitized = raw
+    .replace(/[/\\?%*:|"<>]/g, "-")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "")
+    .slice(0, 80);
+  const base = sanitized || `doc-${id ?? "export"}`;
+  return `${base}.md`;
+}
+
+export const listDeletedDocsQuery = z.object({
+  scope: z.enum(["org", "department", "project"]).optional(),
+  projectId: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export async function listDeletedDocs(
+  actor: Actor,
+  query: Partial<z.infer<typeof listDeletedDocsQuery>> = {},
+) {
+  const limit = Math.min(Math.max(query.limit ?? 50, 1), 200);
+  if (isProjectScopedKey(actor.apiKeyScope) && query.scope && query.scope !== "project") {
+    return [];
+  }
+
+  const admin = isAdmin(actor);
+  const memberships = admin
+    ? []
+    : await db
+        .select({ projectId: schema.projectMembers.projectId, role: schema.projectMembers.role })
+        .from(schema.projectMembers)
+        .where(eq(schema.projectMembers.userId, actor.user.id));
+
+  const visibleIds = await visibleProjectIds(actor);
+  const editableProjectIds = admin
+    ? visibleIds
+    : memberships
+        .filter((m) => m.role !== "viewer" && isProjectAllowedByScope(m.projectId, actor.apiKeyScope))
+        .map((m) => m.projectId);
+
+  const where: SQL[] = [isNotNull(D.deletedAt)];
+  if (query.scope) where.push(eq(D.scope, query.scope));
+  if (query.projectId) where.push(eq(D.projectId, query.projectId), eq(D.scope, "project"));
+  if (isProjectScopedKey(actor.apiKeyScope)) where.push(eq(D.scope, "project"));
+  if (editableProjectIds !== null) {
+    where.push(or(ne(D.scope, "project"), editableProjectIds.length ? inArray(D.projectId, editableProjectIds) : sql`false`)!);
+  }
+
+  const rows = await db
+    .select({
+      doc: {
+        ...listColumns,
+        authorId: D.authorId,
+        deletedAt: D.deletedAt,
+      },
+      project: {
+        id: schema.projects.id,
+        key: schema.projects.key,
+        name: schema.projects.name,
+        status: schema.projects.status,
+      },
+      department: {
+        id: schema.departments.id,
+        name: schema.departments.name,
+        code: schema.departments.code,
+      },
+      updatedBy: {
+        id: editor.id,
+        username: editor.username,
+        displayName: editor.displayName,
+        avatarColor: editor.avatarColor,
+      },
+    })
+    .from(D)
+    .leftJoin(schema.projects, eq(schema.projects.id, D.projectId))
+    .leftJoin(schema.departments, eq(schema.departments.id, D.departmentId))
+    .leftJoin(editor, eq(editor.id, D.updatedById))
+    .where(and(...where))
+    .orderBy(desc(D.deletedAt), desc(D.id))
+    .limit(Math.min(limit * 4, 500));
+
+  const roleByProject = new Map(memberships.map((m) => [m.projectId, m.role]));
+  const accessible = rows.filter((r) => {
+    const doc = r.doc;
+    if (projectScopedBlocksNonProject(actor.apiKeyScope, doc.scope)) return false;
+    if (doc.scope === "org") return true;
+    if (doc.scope === "department") {
+      if (admin || doc.authorId === actor.user.id) return true;
+      if (doc.departmentId == null) return false;
+      return actor.user.departmentId === doc.departmentId || Boolean(r.department?.code);
+    }
+    if (doc.projectId == null || !isProjectAllowedByScope(doc.projectId, actor.apiKeyScope)) return false;
+    if (admin) return true;
+    const role = roleByProject.get(doc.projectId);
+    return !!role && role !== "viewer";
+  });
+
+  const sliced = accessible.slice(0, limit);
+  const parentIds = [...new Set(sliced.map((r) => r.doc.parentId).filter((pid): pid is number => pid != null))];
+  const activeParents = parentIds.length
+    ? await db
+        .select({ id: D.id })
+        .from(D)
+        .where(and(inArray(D.id, parentIds), isNull(D.deletedAt)))
+    : [];
+  const activeParentSet = new Set(activeParents.map((p) => p.id));
+
+  return sliced.map((r) => {
+    const projectArchived = r.doc.scope === "project" && r.project?.status === "archived";
+    const canRestore = !projectArchived && !checkAiPolicyViolation(actor.viaApiKey, r.doc.aiPolicy, "restore");
+    return {
+      id: r.doc.id,
+      parentId: r.doc.parentId,
+      scope: r.doc.scope,
+      departmentId: r.doc.departmentId,
+      projectId: r.doc.projectId,
+      title: r.doc.title,
+      docNo: r.doc.docNo,
+      docType: r.doc.docType,
+      discipline: r.doc.discipline,
+      revision: r.doc.revision,
+      docStatus: r.doc.docStatus,
+      aiPolicy: r.doc.aiPolicy,
+      deletedAt: r.doc.deletedAt!,
+      updatedAt: r.doc.updatedAt,
+      projectArchived,
+      canRestore,
+      parentExists: r.doc.parentId != null && activeParentSet.has(r.doc.parentId),
+      project: r.project?.id ? r.project : null,
+      department: r.department?.id ? r.department : null,
+      updatedBy: r.updatedBy?.id ? r.updatedBy : null,
+    };
+  });
+}
+
+export type DeletedDocItem = Awaited<ReturnType<typeof listDeletedDocs>>[number];
+
+export async function restoreDoc(actor: Actor, id: number) {
+  return db.transaction(async (tx) => {
+    const subtreeRows = await tx.execute<{ id: number }>(sql`
+      with recursive subtree(id, depth, visited) as (
+        select d.id, 1, array[d.id]
+        from ${D} d
+        where d.id = ${id} and d.deleted_at is not null
+        union all
+        select c.id, s.depth + 1, s.visited || c.id
+        from ${D} c
+        join subtree s on c.parent_id = s.id
+        where c.deleted_at is not null
+          and s.depth < 50
+          and not (c.id = any(s.visited))
+      )
+      select id from subtree
+    `);
+    const candidateIds = subtreeRows.map((r) => Number(r.id)).filter((v) => Number.isInteger(v) && v > 0);
+    if (!candidateIds.length) {
+      const [active] = await tx
+        .select({ id: D.id, scope: D.scope, projectId: D.projectId })
+        .from(D)
+        .where(and(eq(D.id, id), isNull(D.deletedAt)))
+        .limit(1);
+      if (active) {
+        const visIds = await visibleProjectIds(actor);
+        if (active.scope !== "project" || (active.projectId != null && (visIds === null || visIds.includes(active.projectId)))) {
+          throw conflict("Document is not in trash");
+        }
+      }
+      throw notFound("Document");
+    }
+
+    const nodes = await tx
+      .select()
+      .from(D)
+      .where(and(inArray(D.id, candidateIds), isNotNull(D.deletedAt)))
+      .for("update");
+    const doc = nodes.find((n) => n.id === id);
+    if (!doc) throw notFound("Document");
+
+    const visIds = await visibleProjectIds(actor);
+    if (doc.scope === "project" && (doc.projectId == null || (visIds !== null && !visIds.includes(doc.projectId)))) {
+      throw notFound("Document");
+    }
+    if (doc.scope === "project" && doc.projectId != null) {
+      await assertCanEditContent(actor, doc.projectId);
+    } else if (projectScopedBlocksNonProject(actor.apiKeyScope, doc.scope)) {
+      throw forbidden("Project-scoped API keys cannot restore organization or department documents");
+    }
+
+    for (const node of nodes) {
+      assertAiPolicy(actor, node, "restore");
+      if (!(await canEditDoc(actor, node))) {
+        throw forbidden("You cannot restore this document or one of its child pages");
+      }
+    }
+
+    const activeParentIds = new Set<number>();
+    if (doc.parentId != null) {
+      const parentWhere: SQL[] = [eq(D.id, doc.parentId), isNull(D.deletedAt), eq(D.scope, doc.scope)];
+      if (doc.scope === "project" && doc.projectId != null) parentWhere.push(eq(D.projectId, doc.projectId));
+      if (doc.scope === "department" && doc.departmentId != null) parentWhere.push(eq(D.departmentId, doc.departmentId));
+      const [activeParent] = await tx
+        .select({ id: D.id })
+        .from(D)
+        .where(and(...parentWhere))
+        .limit(1);
+      if (activeParent) activeParentIds.add(activeParent.id);
+    }
+    const nextParentId = resolveRestoredParentId(doc.parentId, activeParentIds);
+
+    const idemNodes = nodes.filter((n) => Boolean(n.idempotencyKey));
+    const collidingIdemIds: number[] = [];
+    for (const node of idemNodes) {
+      const [conflictRow] = await tx
+        .select({ id: D.id })
+        .from(D)
+        .where(
+          and(
+            eq(D.scope, node.scope),
+            sql`COALESCE(${D.projectId}, 0) = ${node.projectId ?? 0}`,
+            sql`COALESCE(${D.departmentId}, 0) = ${node.departmentId ?? 0}`,
+            eq(D.idempotencyKey, node.idempotencyKey!),
+            isNull(D.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (conflictRow) collidingIdemIds.push(node.id);
+    }
+
+    const ids = nodes.map((n) => n.id);
+    await tx.update(D).set({ deletedAt: null, updatedById: actor.user.id }).where(inArray(D.id, ids));
+    if (collidingIdemIds.length) {
+      await tx.update(D).set({ idempotencyKey: null }).where(inArray(D.id, collidingIdemIds));
+    }
+    if (nextParentId !== doc.parentId) {
+      await tx.update(D).set({ parentId: nextParentId }).where(eq(D.id, id));
+    }
+
+    for (const node of nodes) {
+      await syncDocLinks(tx, node.id, node.content as Record<string, unknown> | null, node.contentText);
+    }
+
+    await logChange(tx, actor, {
+      entityType: "doc",
+      entityId: id,
+      projectId: doc.projectId,
+      action: "restored",
+      meta: { title: doc.title, count: ids.length, reparented: nextParentId !== doc.parentId },
+    });
+
+    return {
+      restored: ids.length,
+      id,
+      title: doc.title,
+      parentId: nextParentId,
+      reparented: nextParentId !== doc.parentId,
+    };
+  });
+}
+
+export async function exportDocMarkdown(
+  actor: Actor,
+  id: number,
+  opts: { includeChildren?: boolean } = {},
+) {
+  const root = await loadVisible(actor, id);
+  const frontmatter = formatDocYamlFrontmatter({
+    title: root.title,
+    docNo: root.docNo,
+    docType: root.docType,
+    discipline: root.discipline,
+    revision: root.revision,
+    docStatus: root.docStatus,
+    sourceParty: root.sourceParty,
+    effectiveDate: root.effectiveDate,
+  });
+
+  const renderBody = (doc: Pick<DocRow, "content" | "contentText">) =>
+    (doc.content ? tiptapToMarkdown(doc.content) : (doc.contentText ?? "")).trim();
+
+  if (!opts.includeChildren) {
+    const body = renderBody(root);
+    const markdown = body ? `${frontmatter}\n\n${body}\n` : `${frontmatter}\n`;
+    return {
+      id: root.id,
+      title: root.title,
+      filename: safeMarkdownFilename(root.title, root.docNo, root.id),
+      markdown,
+      pageCount: 1,
+    };
+  }
+
+  const subtreeRows = await db.execute<{ id: number }>(sql`
+    with recursive subtree(id, depth, visited) as (
+      select d.id, 0, array[d.id]
+      from ${D} d
+      where d.id = ${id} and d.deleted_at is null
+      union all
+      select c.id, s.depth + 1, s.visited || c.id
+      from ${D} c
+      join subtree s on c.parent_id = s.id
+      where c.deleted_at is null
+        and s.depth < 50
+        and not (c.id = any(s.visited))
+    )
+    select id from subtree
+  `);
+  const subtreeIds = subtreeRows.map((r) => Number(r.id)).filter((v) => Number.isInteger(v) && v > 0);
+  const rows = subtreeIds.length
+    ? await db
+        .select()
+        .from(D)
+        .where(and(inArray(D.id, subtreeIds), await visibleWhere(actor)))
+    : [root];
+
+  const ordered = orderDocSubtreeDfs(id, rows);
+  const sections: string[] = [];
+  for (const { node, depth } of ordered) {
+    const body = renderBody(node);
+    if (depth === 0) {
+      sections.push(body ? `${frontmatter}\n\n${body}` : frontmatter);
+    } else {
+      const heading = `${"#".repeat(Math.min(6, depth + 1))} ${node.title}`;
+      sections.push(body ? `${heading}\n\n${body}` : heading);
+    }
+  }
+
+  return {
+    id: root.id,
+    title: root.title,
+    filename: safeMarkdownFilename(root.title, root.docNo, root.id),
+    markdown: `${sections.join("\n\n---\n\n")}\n`,
+    pageCount: ordered.length || 1,
+  };
 }
