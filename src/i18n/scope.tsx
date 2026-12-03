@@ -37,6 +37,7 @@ export const APP_SHARED_NAMESPACES = [
   "inbox",
   "search",
   "attachments",
+  "externalParties",
 ] as const satisfies readonly MessageNamespace[];
 
 /** Picks a subset of top-level message namespaces for a client provider boundary. */

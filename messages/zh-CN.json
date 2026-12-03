@@ -85,7 +85,8 @@
     "notifications": "通知",
     "markAllRead": "全部标为已读",
     "noNotifications": "没有新的通知。",
-    "openInbox": "打开消息中心"
+    "openInbox": "打开消息中心",
+    "clearSearch": "清空搜索"
   },
   "auth": {
     "title": "登录 EngDeck",
@@ -143,7 +144,31 @@
     "followUpQueue": "今日/逾期应跟进",
     "followUpEmpty": "今天没有到期的跟进任务。",
     "waitingQueue": "等待外部方",
-    "waitingEmpty": "当前没有等待外部反馈的任务。"
+    "waitingEmpty": "当前没有等待外部反馈的任务。",
+    "slaWarnCount": "{count} 项预警",
+    "slaEscalateCount": "{count} 项升级催办",
+    "slaWarnBadge": "预警 {days}天",
+    "slaEscalateBadge": "升级 {days}天",
+    "chaseList": {
+      "button": "催办清单",
+      "title": "外部催办清单",
+      "description": "按外部往来方与催办 SLA 等级汇总的未闭环等待事项，支持一键复制或下载 Markdown。",
+      "language": "输出语言",
+      "project": "项目范围",
+      "allProjects": "全部活跃项目",
+      "minWaitingDays": "最少等待天数",
+      "totalItems": "共 {count} 项等待",
+      "normalCount": "{count} 项正常",
+      "copy": "复制 Markdown",
+      "download": "下载 .md",
+      "copiedToast": "外部催办清单已复制到剪贴板"
+    },
+    "mobileQuickBar": {
+      "label": "快捷操作",
+      "followUp": "待跟进",
+      "search": "搜索",
+      "newTask": "新建任务"
+    }
   },
   "status": {
     "todo": "待处理",
@@ -216,7 +241,9 @@
       "level": "层级",
       "anyLevel": "全部层级",
       "topOnly": "仅主任务",
-      "subOnly": "仅子任务"
+      "subOnly": "仅子任务",
+      "discipline": "专业",
+      "anyDiscipline": "全部专业"
     },
     "columns": {
       "key": "编号",
@@ -227,7 +254,8 @@
       "due": "截止",
       "project": "项目",
       "updated": "更新时间",
-      "followUp": "下次跟进"
+      "followUp": "下次跟进",
+      "discipline": "专业"
     },
     "count": "{count, plural, =0 {暂无任务} other {共 # 个任务}}",
     "empty": {
@@ -274,7 +302,9 @@
       "completionCriteria": "完成标准",
       "parent": "所属主任务",
       "noParent": "无（独立主任务）",
-      "parentPlaceholder": "可选：关联为子任务"
+      "parentPlaceholder": "可选：关联为子任务",
+      "discipline": "专业",
+      "externalParty": "外部往来方"
     },
     "detail": {
       "details": "详细信息",
@@ -414,7 +444,9 @@
         "status": "状态",
         "assignee": "负责人",
         "dueDate": "截止日期",
-        "result": "结果"
+        "result": "结果",
+        "action": "操作",
+        "key": "编号"
       },
       "errors": {
         "title_required": "缺少标题",
@@ -431,14 +463,84 @@
         "follow_up_date_invalid": "跟进日期格式需为 YYYY-MM-DD",
         "estimate_invalid": "预估工时格式不正确",
         "parent_unknown": "所属主任务编号不存在",
-        "parent_depth_exceeded": "父任务已达最大 3 级深度限制"
+        "parent_depth_exceeded": "父任务已达最大 3 级深度限制",
+        "task_not_found": "本项目中未找到该任务编号",
+        "discipline_unknown": "未知或已停用的专业编码",
+        "parent_self": "任务不能将自身设为父任务",
+        "custom_field_invalid": "自定义字段值格式不正确",
+        "custom_field_required": "缺少必填的自定义字段"
       },
       "fileErrors": {
         "invalid_file": "无法读取该文件，请上传 .xlsx 工作簿（可以从模板开始）。",
         "missing_columns": "表格缺少必填列（标题），请使用模板的表头。",
         "too_many_rows": "行数过多，单次最多导入 1000 个任务。",
         "too_large": "文件过大（最大 10 MB）。"
+      },
+      "templateScopeHint": "模板含任务编号（留空新建 / 填 KEY-N 更新）、专业、新增跟进，以及 {project} 自定义字段 [CF:key]。",
+      "doneUpsert": "导入完成：新建 {created} 条，更新 {updated} 条，追加跟进 {followUps} 条",
+      "pills": {
+        "created": "新建 {count}",
+        "updated": "更新 {count}",
+        "unchanged": "无变化 {count}",
+        "followUps": "追加跟进 {count}",
+        "errors": "错误 {count}"
+      },
+      "actions": {
+        "create": "新建",
+        "update": "更新",
+        "unchanged": "无变化",
+        "error": "错误"
       }
+    },
+    "sourceRef": {
+      "title": "来源追溯",
+      "subject": "主题",
+      "sender": "发件人 / 来源方",
+      "date": "日期",
+      "ref": "编号 / 参考",
+      "copySubject": "复制主题",
+      "openLink": "打开原链接",
+      "kinds": {
+        "email": "邮件",
+        "meeting": "会议",
+        "rfq": "询价 RFQ",
+        "document": "文档",
+        "other": "其他"
+      }
+    },
+    "savedViews": {
+      "label": "已保存视图",
+      "saveCurrent": "保存当前视图",
+      "saveTitle": "保存当前视图",
+      "editTitle": "编辑视图",
+      "saveDescriptionProject": "保存项目 {project} 当前的筛选条件、排序与显示列配置。",
+      "saveDescriptionGlobal": "保存当前任务筛选与排序条件以便一键切换。",
+      "nameLabel": "视图名称",
+      "namePlaceholder": "例如：电气专业待外部超5天",
+      "shareToggle": "共享给团队",
+      "shareHintProject": "开启后本项目所有成员均可使用此视图。",
+      "shareHintGlobal": "开启后全站成员均可使用此全局视图。",
+      "sharedHint": "团队共享视图",
+      "personalHint": "个人视图",
+      "actionsFor": "{name} 的操作",
+      "rename": "重命名",
+      "updateFilters": "覆盖为当前筛选",
+      "shareWithTeam": "设为共享视图",
+      "makePersonal": "改为仅自己可见",
+      "clearActive": "退出视图",
+      "created": "视图已保存",
+      "updated": "视图已更新",
+      "filtersUpdated": "视图筛选条件已更新",
+      "sharedToast": "已设为共享视图",
+      "unsharedToast": "已改为个人视图",
+      "deleted": "视图已删除",
+      "deleteTitle": "删除视图“{name}”？",
+      "deleteBody": "删除后无法恢复，但不会影响任务数据。"
+    },
+    "mobileQuickBar": {
+      "label": "任务快捷操作",
+      "followUp": "记跟进",
+      "attach": "传照片/附件"
     }
   },
   "comments": {
@@ -447,7 +549,25 @@
     "empty": "还没有评论，来开启讨论吧。",
     "edited": "已编辑",
     "deleteConfirm": "删除这条评论？",
-    "shortcut": "Ctrl + Enter 发送"
+    "shortcut": "Ctrl + Enter 发送",
+    "reply": "回复",
+    "replyingTo": "正在回复 {name}：",
+    "cancelReply": "取消回复",
+    "parentDeleted": "原评论已删除",
+    "mention": "@提及成员",
+    "mentionShort": "人员",
+    "insertTask": "插入任务链接",
+    "insertTaskShort": "关联任务",
+    "insertEmoji": "插入表情",
+    "insertEmojiShort": "表情",
+    "addReaction": "添加表情回应",
+    "noMembers": "未找到匹配成员",
+    "noTasks": "未找到匹配任务",
+    "emojiGroups": {
+      "frequent": "常用",
+      "status": "状态",
+      "gestures": "手势"
+    }
   },
   "activity": {
     "created": "创建了任务",
@@ -566,7 +686,21 @@
       "members": "初始成员",
       "created": "项目 {key} 已创建",
       "editTitle": "项目设置",
-      "appearance": "图标与颜色"
+      "appearance": "图标与颜色",
+      "slaTitle": "外部等待催办 SLA 阈值",
+      "waitingWarnDays": "预警天数阈值",
+      "waitingEscalateDays": "升级催办天数阈值",
+      "slaHint": "工作台“等待外部方”队列将按此阈值自动标出预警与升级催办徽章。",
+      "slaError": "请输入 1–365 的整数，且预警天数须小于或等于升级天数。",
+      "weekStartDay": "周报统计起始日",
+      "weekStartMonday": "周一 (ISO)",
+      "weekStartSunday": "周日 (中东/美标)",
+      "weekStartHint": "项目周报与项目汇总将按所选起始日切分每周周期。",
+      "workflowRulesTitle": "流转评审门禁",
+      "requireReviewerOnReview": "进入评审前必须指定评审人",
+      "requireReviewerHint": "任务进入「评审中」状态前，必须先指定评审人。",
+      "requireEvidenceOnReview": "进入评审前必须附带交付证据",
+      "requireEvidenceHint": "任务进入「评审中」前，须有关联文档、附件或跟进记录。"
     },
     "overview": {
       "progress": "进度",
@@ -662,6 +796,52 @@
         "folder-kanban": "项目看板",
         "milestone": "里程碑交付",
         "clipboard-check": "验收与审查"
+      }
+    },
+    "templates": {
+      "title": "WBS 任务模板",
+      "subtitle": "可复用的多级 WBS 任务模板，支持按基准日期一键生成或定时自动创建。",
+      "new": "新建模板",
+      "empty": "暂无任务模板。可创建标准 WBS 模板以一键批量展开或按周期自动生成任务。",
+      "scopeOrg": "全局",
+      "scopeProject": "项目",
+      "itemCount": "{count} 项任务",
+      "apply": "应用模板",
+      "created": "模板已创建",
+      "deleted": "模板已删除",
+      "applied": "已从模板生成 {count} 个任务",
+      "createTitle": "新建 WBS 任务模板",
+      "createDescription": "配置模板任务、相对工期偏移、父子级关系及可选的周期自动触发规则。",
+      "addItem": "添加任务项",
+      "applyTitle": "应用模板「{name}」",
+      "applyDescription": "将以所选基准日期为 Day 0，在当前项目展开生成模板任务。",
+      "deleteTitle": "删除模板「{name}」？",
+      "deleteBody": "将删除该模板及其定时规则，已生成的历史任务不受影响。",
+      "frequencies": {
+        "daily": "每日",
+        "weekly": "每周",
+        "monthly": "每月"
+      },
+      "fields": {
+        "name": "模板名称",
+        "discipline": "默认专业",
+        "description": "说明",
+        "isGlobal": "设为全局模板",
+        "isGlobalHint": "勾选后全组织所有项目均可应用此模板。",
+        "items": "WBS 任务项",
+        "itemTitle": "任务标题",
+        "itemTitlePlaceholder": "任务项 #{index}",
+        "parentItem": "父级项",
+        "startOffset": "开始偏移(天)",
+        "dueOffset": "截止偏移(天)",
+        "recurrence": "启用定时自动生成",
+        "recurrenceHint": "开启后按设定的频率与下次运行日期自动生成任务（幂等防重）。",
+        "frequency": "频率",
+        "interval": "间隔",
+        "nextRunDate": "下次运行日期",
+        "defaultAssignee": "默认负责人",
+        "baseDate": "基准日期 (Day 0)",
+        "assignee": "生成任务指派给"
       }
     }
   },
@@ -814,7 +994,14 @@
     "linkExistingSubtask": "关联已有任务",
     "unlinkSubtask": "解除父子关联（提升为主任务）",
     "clearParent": "设为独立主任务",
-    "searchParent": "按编号或标题搜索同项目任务"
+    "searchParent": "按编号或标题搜索同项目任务",
+    "riskSummary": "{count} 项依赖风险",
+    "riskAlertLabel": "依赖延期风险",
+    "riskReasons": {
+      "predecessorOverdue": "前置任务已逾期",
+      "predecessorAfterDue": "前置晚于本任务截止",
+      "predecessorAfterStart": "前置晚于本任务开始"
+    }
   },
   "customFields": {
     "title": "自定义字段",
@@ -1069,7 +1256,24 @@
     "passwordChanged": "密码已更新",
     "account": "账号",
     "role": "角色",
-    "department": "部门"
+    "department": "部门",
+    "notifications": {
+      "title": "通知偏好",
+      "body": "选择希望在站内收件箱接收的通知类型。",
+      "hint": "关闭的类型在后续事件触发时将不再向你发送站内通知。",
+      "types": {
+        "task_assigned": "任务指派给我",
+        "task_review": "请求我确认评审",
+        "task_commented": "任务收到新评论",
+        "comment_mentioned": "评论中 @了我",
+        "comment_replied": "回复了我的评论",
+        "task_follow_up": "任务新增跟进记录",
+        "handoff_received": "收到任务交接",
+        "handoff_accepted": "交接被接收",
+        "handoff_rejected": "交接被拒绝",
+        "doc_updated": "关注文档更新"
+      }
+    }
   },
   "errors": {
     "generic": "出了点问题，请稍后重试。",
@@ -1129,7 +1333,8 @@
       "visited": "最近访问",
       "ai_context": "AI 背景页",
       "baselines": "有效基线",
-      "drafts": "待确认草稿"
+      "drafts": "待确认草稿",
+      "trash": "回收站"
     },
     "empty": {
       "recent": "还没有页面，创建第一篇来搭建知识库吧。",
@@ -1139,7 +1344,8 @@
       "search": "没有匹配的页面。",
       "ai_context": "暂无置顶为 AI 背景的文档。在项目背景卡或关键基线页中开启「AI 背景置顶」后将显示在这里。",
       "baselines": "暂无已生效的基线文档。",
-      "drafts": "当前没有草稿或待复核文档。"
+      "drafts": "当前没有草稿或待复核文档。",
+      "trash": "回收站暂无已删除页面。"
     },
     "spaces": {
       "org": "公共模板与术语",
@@ -1190,7 +1396,9 @@
       "templateGroupCore": "工程常用模板",
       "templateGroupWiki": "Wiki 索引与巡检治理",
       "moreMeta": "展开文控字段",
-      "hideMeta": "收起文控字段"
+      "hideMeta": "收起文控字段",
+      "fromOrgTemplateNone": "Use built-in template above",
+      "fromOrgTemplate": "或从「模板与术语库」页面复制"
     },
     "notFoundTitle": "页面不存在",
     "notFoundBody": "页面可能已被删除，或你没有访问权限。",
@@ -1389,6 +1597,22 @@
       "allDocTypes": "全部类别",
       "includeSuperseded": "包含已作废",
       "clear": "清空筛选"
+    },
+    "export": {
+      "markdown": "导出 Markdown (.md)",
+      "markdownTree": "导出含子页面合集 ({count} 篇)",
+      "printPdf": "打印 / PDF"
+    },
+    "trash": {
+      "subtitle": "展示你有权恢复的已删除文档；点击恢复将连同其下属已删子页面一并还原。",
+      "emptyTitle": "回收站为空",
+      "emptyBody": "你在可管理空间中删除的页面会保留在这里。",
+      "deletedAt": "删除于",
+      "willReparentHint": "原父页面不可用，恢复后将置于空间顶层",
+      "archivedBlocked": "项目已归档，请先恢复项目再还原文档",
+      "restore": "恢复",
+      "restored": "已恢复“{title}”（共 {count} 篇）",
+      "restoredReparented": "已将“{title}”（共 {count} 篇）恢复至空间顶层"
     }
   },
   "handoffs": {
@@ -1440,7 +1664,51 @@
       "risks": "风险与需要的支持"
     },
     "readOnly": "你对此项目只有查看权限。",
-    "submitted": "{count, plural, =0 {暂无周报} other {已提交 # 份}}"
+    "submitted": "{count, plural, =0 {暂无周报} other {已提交 # 份}}",
+    "tabs": {
+      "label": "周报视图",
+      "individual": "成员周报",
+      "rollup": "项目汇总"
+    },
+    "rollup": {
+      "title": "项目周报汇总",
+      "weekStartHint": "统计周期起始日：{day}",
+      "monday": "周一",
+      "sunday": "周日",
+      "downloadMd": "下载 Markdown",
+      "downloadXlsx": "下载 .xlsx",
+      "loadFailed": "加载项目汇总失败。",
+      "byDiscipline": "按专业统计",
+      "byMember": "按成员统计",
+      "risks": "风险与告警",
+      "noRisks": "本周无逾期、SLA 升级或依赖延期风险。",
+      "unassigned": "未分配",
+      "reportSubmitted": "已提交",
+      "reportMissing": "未提交",
+      "metrics": {
+        "completed": "本周完成",
+        "active": "进行中",
+        "overdue": "已逾期",
+        "waiting": "外部等待",
+        "waitingEscalate": "SLA 升级",
+        "hours": "登记工时"
+      },
+      "cols": {
+        "discipline": "专业",
+        "member": "成员",
+        "completed": "完成",
+        "active": "进行中",
+        "overdue": "逾期",
+        "waiting": "等待",
+        "hours": "工时",
+        "reportStatus": "周报状态"
+      },
+      "riskKinds": {
+        "overdue": "已逾期",
+        "waitingEscalate": "等待超期",
+        "dependencyRisk": "依赖风险"
+      }
+    }
   },
   "feed": {
     "title": "动态",
@@ -1462,7 +1730,8 @@
     "subtitle": "与你相关的通知，以及同事给你的留言。",
     "tabs": {
       "notifications": "通知",
-      "messages": "留言"
+      "messages": "留言",
+      "proposals": "AI 提案"
     },
     "markAllRead": "全部标为已读",
     "unreadOnly": "只看未读",
@@ -1477,7 +1746,9 @@
       "handoff_accepted": "接收了你发起的 {key} 交接",
       "handoff_rejected": "拒绝了你发起的 {key} 交接",
       "doc_updated": "更新了「{title}」",
-      "task_follow_up": "更新了 {key} 的跟进记录"
+      "task_follow_up": "更新了 {key} 的跟进记录",
+      "comment_mentioned": "在 {key} 的评论中 @了你",
+      "comment_replied": "回复了你在 {key} 的评论"
     },
     "messages": {
       "newMessage": "新留言",
@@ -1489,9 +1760,95 @@
       "you": "我：",
       "shortcut": "Enter 发送 · Shift + Enter 换行",
       "noMessages": "还没有消息，打个招呼吧。",
-      "back": "全部会话"
+      "back": "全部会话",
+      "searchPlaceholder": "搜索会话或同事…",
+      "read": "已读",
+      "unread": "未读",
+      "emoji": "插入表情"
     },
-    "targetDeleted": "原内容已删除"
+    "targetDeleted": "原内容已删除",
+    "proposals": {
+      "filterLabel": "提案状态筛选",
+      "filters": {
+        "pending": "待审批",
+        "all": "全部",
+        "applied": "已应用",
+        "rejected": "已拒绝",
+        "failed": "执行失败"
+      },
+      "empty": {
+        "pending": {
+          "title": "暂无待审批的 AI 提案",
+          "description": "当 AI 助手通过 submit_proposal_batch 提交待审提案批次时，会在此处集中展示。"
+        },
+        "all": {
+          "title": "暂无 AI 提案记录",
+          "description": "AI 提交的待审与历史提案记录将在此展示。"
+        },
+        "applied": {
+          "title": "暂无已应用提案",
+          "description": "已审批并成功落库的提案会显示在这里。"
+        },
+        "rejected": {
+          "title": "暂无已拒绝提案",
+          "description": "已驳回的提案会显示在这里。"
+        },
+        "failed": {
+          "title": "暂无执行失败的提案",
+          "description": "执行阶段发生冲突或校验失败的提案会显示在这里。"
+        }
+      },
+      "itemCount": "共 {count} 项",
+      "rejectAll": "全部拒绝",
+      "applyAll": "全部应用（{count}）",
+      "definesTempId": "定义 {id}",
+      "withdraw": "撤回",
+      "reject": "拒绝",
+      "approve": "批准并应用",
+      "approvedToast": "提案已批准并应用",
+      "rejectedToast": "提案已拒绝",
+      "failedToast": "提案执行失败",
+      "withdrawnToast": "提案已撤回",
+      "batchAppliedToast": "批次处理完成：成功 {applied} 项，失败 {failed} 项",
+      "batchRejectedToast": "已拒绝 {rejected} 项提案",
+      "reviewNoteLabel": "审批备注",
+      "markdownPreview": "Markdown 渲染预览",
+      "collapsePreview": "收起详情",
+      "expandPreview": "展开全部 {count} 个字段 / 预览",
+      "confirmApplyTitle": "确认应用全部 {count} 项待审提案？",
+      "confirmApplyBody": "系统将按顺序执行批次“{title}”，并自动解析批次内的 $tempId 依赖关系。",
+      "confirmRejectTitle": "确认拒绝全部 {count} 项待审提案？",
+      "confirmRejectBody": "批次“{title}”中的待审项将被标记为已拒绝，不会改动任何任务或文档。",
+      "reviewNoteOptional": "审批备注（可选）",
+      "reviewNotePlaceholder": "可选填写审批意见或驳回原因…",
+      "operations": {
+        "create_task": "新建任务",
+        "update_task": "更新任务",
+        "add_follow_up": "追加跟进",
+        "create_doc": "新建文档",
+        "update_doc": "更新文档",
+        "append_doc": "追加文档"
+      },
+      "status": {
+        "pending": "待审批",
+        "applied": "已应用",
+        "rejected": "已拒绝",
+        "failed": "失败",
+        "withdrawn": "已撤回"
+      }
+    },
+    "all": "全部",
+    "unread": "未读",
+    "markRead": "标为已读",
+    "markUnread": "标为未读",
+    "refresh": "刷新通知",
+    "categories": {
+      "all": "全部",
+      "mentions": "@提及与回复",
+      "tasks": "任务",
+      "handoffs": "交接",
+      "docs": "文档"
+    }
   },
   "search": {
     "title": "搜索",
@@ -1509,7 +1866,13 @@
     "loadFailed": "搜索未能加载。请检查网络连接后重试。",
     "sessionExpired": "登录已过期。请重新登录后搜索。",
     "retry": "重试搜索",
-    "signIn": "登录"
+    "signIn": "登录",
+    "matchedFollowUp": "跟进命中",
+    "allDisciplines": "全部专业",
+    "allDocStatuses": "全部文控状态",
+    "applyFilters": "筛选",
+    "docNoPlaceholder": "文号",
+    "filteredHint": "可按专业、文控状态或文号进一步筛选结果。"
   },
   "apiKeys": {
     "title": "API 密钥",
@@ -1640,13 +2003,18 @@
       "created": "Webhook 已创建",
       "updated": "Webhook 已更新",
       "eventsRequired": "请至少选择一个事件",
-      "urlInvalid": "请输入有效的 http(s) 地址"
+      "urlInvalid": "请输入有效的 http(s) 地址",
+      "format": "推送格式",
+      "formatHint": "自定义接收端选通用 JSON；企业微信或飞书机器人可选对应原生消息格式。"
     },
     "groups": {
       "task": "任务",
       "project": "项目",
       "user": "用户",
-      "department": "部门"
+      "department": "部门",
+      "handoff": "交接",
+      "doc": "知识库文档",
+      "proposal": "AI 提案"
     },
     "events": {
       "task": {
@@ -1657,7 +2025,9 @@
         "attachment_added": "上传附件",
         "attachment_removed": "删除附件",
         "daily_digest": "每日跟进摘要",
-        "imported": "批量导入任务"
+        "imported": "批量导入任务",
+        "follow_up_added": "新增跟进记录",
+        "closure_recorded": "记录关闭结论"
       },
       "project": {
         "created": "创建项目",
@@ -1676,6 +2046,20 @@
         "created": "创建部门",
         "updated": "更新部门",
         "deleted": "删除部门"
+      },
+      "handoff": {
+        "created": "发起交接",
+        "responded": "响应交接"
+      },
+      "doc": {
+        "created": "创建文档",
+        "updated": "更新文档",
+        "deleted": "删除文档",
+        "restored": "恢复文档"
+      },
+      "proposal": {
+        "created": "提交 AI 提案",
+        "applied": "应用 AI 提案"
       }
     },
     "log": {
@@ -1707,6 +2091,11 @@
       "title": "复制签名密钥",
       "warning": "签名密钥只显示这一次，请妥善保存。如果丢失，可通过重置密钥生成新密钥。",
       "done": "我已保存"
+    },
+    "formats": {
+      "generic_json": "通用 JSON",
+      "wecom_markdown": "企业微信 Markdown",
+      "feishu_card": "飞书卡片"
     }
   },
   "userImport": {
@@ -1771,13 +2160,13 @@
   "guide": {
     "title": "使用说明",
     "subtitle": "按工程日常协同场景整理的操作速查，不熟悉 AI 工具也能快速上手。",
-    "searchPlaceholder": "搜索关键词，例如：跟进、子任务、Excel、AI 背景置顶…",
+    "searchPlaceholder": "搜索关键词，例如：跟进、交接、提案、周报、企微、知识库…",
     "clearSearch": "清除搜索",
     "tabsLabel": "使用说明场景分类",
     "tocTitle": "本页章节",
     "agentTag": "AI 协同",
     "adminBadge": "含管理员",
-    "adminContactNote": "成员管理、自定义字段与定时推送需由系统管理员配置。",
+    "adminContactNote": "成员管理、自定义字段与 Webhook 推送需由系统管理员配置。",
     "emptyTitle": "没有找到匹配的使用说明",
     "emptyBody": "换个关键词试试，或切回「全部」查看完整章节。",
     "resetFilters": "查看全部说明",
@@ -1790,8 +2179,9 @@
       "all": "全部",
       "quickStart": "3分钟上手",
       "tasks": "任务与跟进",
-      "hierarchy": "主/子任务",
-      "excel": "Excel 批量",
+      "hierarchy": "主/子任务与门禁",
+      "collabReports": "协作与周报",
+      "excel": "Excel 双向同步",
       "docs": "知识库与AI背景",
       "aiAdmin": "接入AI与管理"
     },
@@ -1799,26 +2189,32 @@
       "dashboard": "前往工作台",
       "followUpDue": "今日/逾期应跟进",
       "waitingExternal": "等待外部方清单",
+      "globalSearch": "全局搜索",
       "allTasks": "打开全部任务",
       "reviewingTasks": "我负责确认的",
       "projects": "浏览项目列表",
       "topTasks": "只看顶层主任务",
+      "inboxHome": "打开收件箱",
+      "activityFeed": "查看操作动态",
+      "personalSettings": "个人通知偏好",
       "openListForExcel": "去列表导出/导入",
       "docsHome": "打开知识库",
       "aiPinnedDocs": "查看 AI 背景页",
       "baselineDocs": "查看有效基线",
+      "draftDocs": "查看待确认草稿",
+      "trashDocs": "知识库回收站",
+      "inboxProposals": "AI 提案队列",
       "apiKeys": "管理 API 密钥",
       "adminUsers": "用户管理",
+      "adminDepartments": "专业与部门",
       "adminTaskConfig": "任务配置",
-      "adminWebhooks": "Webhook 设置",
-      "draftDocs": "查看待确认草稿",
-      "adminDepartments": "专业与部门"
+      "adminWebhooks": "Webhook 设置"
     },
     "sections": {
       "quickStart": {
         "shortTitle": "1. 上班3分钟工作台",
         "title": "每天上班 3 分钟怎么看工作台",
-        "summary": "打开首页先按三张队列处理当天最紧要的催办和确认事项。",
+        "summary": "打开首页先处理三张催办与确认队列，并用已保存视图和移动端快捷条随时推进。",
         "cards": {
           "followUpQueue": {
             "title": "今日/逾期应跟进",
@@ -1827,23 +2223,35 @@
             "tip": "每催办完一条记得更新「下次跟进日期」，它就会从今天队列里挪走。"
           },
           "waitingQueue": {
-            "title": "等待外部方清单",
-            "what": "一眼看出业主、设计院或供应商已经卡了多少天，按等待天数从久到近排序。",
-            "where": "工作台「等待外部方」快捷数 → 点进后按等待天数重点发函或电话催办。",
-            "tip": "只有填了「等待对象」或「开始等待日期」的未关闭任务才会进入此队列。"
+            "title": "等待外部方与 SLA 催办",
+            "what": "按等待天数从久到近排序，自动标出预警/升级徽章，并可一键导出按方分组的催办清单。",
+            "where": "工作台「等待外部方」队列或右上角「催办清单」按钮 → 点进后可直接切换中英文并复制 Markdown。",
+            "tip": "填写「外部往来方 / 等待对象」和「开始等待日期」的未关闭任务才会进入此队列。"
           },
           "reviewAndSearch": {
-            "title": "待确认任务与 Ctrl+K 快搜",
-            "what": "复核同事或 AI 助手提交的结果，或用键盘 1 秒直达任意任务、项目与文档。",
-            "where": "工作台上方「待确认」卡片，或任意页面按 Ctrl + K 输入编号/关键字。",
+            "title": "待确认任务与全局快搜（Ctrl + K）",
+            "what": "复核同事或 AI 助手提请确认的任务，或用全局搜索穿透任务正文、跟进记录、文档编号与专业进行定位。",
+            "where": "工作台「待确认」卡片，任意页面按 Ctrl + K，或进入「全局搜索」按专业/状态/文号组合筛选。",
             "tip": "输入精确任务编号（如 PJ-1）回车可直接跳进详情页。"
+          },
+          "savedViewsAndColumns": {
+            "title": "已保存视图与固定首列宽表",
+            "what": "把常用的筛选条件、排序与需要展示的项目自定义栏目存成个人或团队共享视图；宽表横向滚动时勾选框和任务编号列固定在左侧。",
+            "where": "全局任务或项目任务列表顶部的「已保存视图」栏与「显示字段」菜单。",
+            "tip": "项目负责人或管理员可将视图设为「共享给团队」，让每周例会巡检口径统一。"
+          },
+          "mobileQuickBar": {
+            "title": "移动端现场快捷操作栏",
+            "what": "在手机窄屏下于工作台和任务详情底部固定显示高频入口，方便现场巡检时快速补跟进、搜任务或拍照传附件。",
+            "where": "使用手机访问工作台首页或任意任务详情页时，底部自动出现快捷栏（桌面宽屏自动隐藏）。",
+            "tip": "在现场拍完整改或设备铭牌照片后，点底部上传入口即可直接挂到当前任务。"
           }
         }
       },
       "tasks": {
-        "shortTitle": "2. 任务字段分工",
+        "shortTitle": "2. 任务字段与催办",
         "title": "任务字段怎么填不混淆",
-        "summary": "写对字段位置，团队接手和 AI 总结都不会抓错重点。",
+        "summary": "写对字段位置、专业分类与外部来源线索，团队接手和 AI 汇总都不会抓错重点。",
         "cards": {
           "assigneeVsReviewer": {
             "title": "负责人 vs 确认人",
@@ -1857,62 +2265,129 @@
             "where": "任务详情下方切换到「跟进记录」，填写每次进展并顺带更新下一步行动。",
             "tip": "不要每次来回改写正文描述，让历史进展按时间留在跟进记录和关联文档里。"
           },
+          "disciplineAndSourceRef": {
+            "title": "工程专业分类与来源追溯",
+            "what": "为任务标记所属工程专业（如电气、管道、仪表），并在任务与跟进记录中保留来源类型（邮件、会议、询价单、文档）、主题、发件人与日期。",
+            "where": "在新建弹窗、任务详情右侧栏或任务筛选器选择「专业」；带有来源线索的记录会显示来源卡片与「复制主题」按钮。",
+            "tip": "点击「复制主题」后可直接到邮箱或会议记录中精准检索原始往来文件。"
+          },
+          "markdownAndTables": {
+            "title": "任务富文本表格与 Markdown 兼容",
+            "what": "任务正文编辑器已支持可视化插入和编辑表格，再次修改保存也不会丢失表格排版，同时支持 AI 助手直接以 Markdown 格式安全写入。",
+            "where": "编辑任务描述时可通过工具栏表格按钮增删行列与表头。",
+            "tip": "接口矩阵、工程量对比或尾项清单可直接用表格维护在任务正文中，不必手动空格对齐。"
+          },
+          "externalPartiesSla": {
+            "title": "外部往来方字典与超期阈值",
+            "what": "统一维护业主、设计院和供应商联系人字典，并按项目设定等待预警与升级天数阈值，避免自由手输名称不统一。",
+            "where": "项目「设置」→「外部往来方」与「等待 SLA 阈值」；任务详情「外部往来方」下拉框可直接关联。",
+            "tip": "选择字典中的外部往来方后，「等待对象」会自动带出规范简称。"
+          },
           "waitingAndClosure": {
             "title": "外部等待与结项证据",
-            "what": "跟踪无账号的外部单位，并在关闭任务时留下经得起审计的结论依据。",
-            "where": "右侧「等待对象 / 开始等待日期」记录外部责任人；切完成或取消时按弹窗填「关闭结果」并挂文档或链接。",
-            "tip": "拒绝空关任务：有批复邮件或签字件链接时，随手附到结项证据里。"
+            "what": "跟踪无系统账号的外部责任方，并在任务进入完成或取消时强制留下可审计的结项结论与依据。",
+            "where": "右侧「等待对象 / 开始等待日期」记录外部卡点；切到完成或取消状态时按弹窗填「关闭结果」并关联文档、附件或链接。",
+            "tip": "拒绝空关任务：有批复邮件、签字单或会议纪要时随手挂入结项证据。"
+          },
+          "dependencyRisk": {
+            "title": "阻塞依赖延期风险预警",
+            "what": "当标记为「阻塞」的前置任务已逾期，或前置截止日晚于当前任务的开始/截止日期时，系统自动给出风险提示。",
+            "where": "看板卡片、时间线视图与任务详情「依赖关系」区块均会高亮前置任务编号与具体风险原因。",
+            "tip": "优先解除已逾期的前置阻塞项，避免下游多个专业或采购节点连环延误。"
           }
         }
       },
       "hierarchy": {
-        "shortTitle": "3. 主任务与子任务",
-        "title": "主任务与子任务怎么拆",
-        "summary": "用最多 3 层结构把复杂变更和采购包拆细，四套视图协同推进。",
+        "shortTitle": "3. 主/子任务与门禁",
+        "title": "主任务拆解与流程管控怎么用",
+        "summary": "用最多 3 级主/子任务拆细工作包，配合评审门禁、模板包与四套视图协同推进。",
         "cards": {
           "splitWbs": {
             "title": "最多 3 级拆解与各自生命周期",
-            "what": "主任务管总体变更/工作包，子任务（及最多第 3 级孙任务）承载可独立关闭的动作。",
-            "where": "在任务详情下方点「添加子任务」或「关联已有任务」，也可在列表右键/批量「设为子任务」。",
-            "tip": "关闭主任务不会自动关闭未完成的子任务，系统在关闭时会给出提醒。"
+            "what": "主任务管总体变更或采购包，子任务（及最多第 3 级孙任务）承载可独立指派和关闭的执行动作。",
+            "where": "在任务详情下方点「添加子任务」或「关联已有任务」，也可在列表勾选批量「设为子任务」。",
+            "tip": "关闭主任务不会自动关闭未完成的子任务，系统在结项时会给出提醒。"
           },
           "fourViews": {
             "title": "列表 / 看板 / 时间线 / 日历怎么切",
-            "what": "同一批任务在不同视图按需折叠或展开，适合例会汇报与个人排期。",
-            "where": "项目「任务」页顶部切 4 个视图；列表默认「父子层级」并支持悬停「+ 子任务」；看板默认「主任务卡片」（点数字展开子任务，可切「展开全部」）；日历可一键开关「显示子任务」。",
-            "tip": "看板和日历的展开偏好会记住在当前浏览器，不影响其他人。"
+            "what": "同一批任务在不同视图按需折叠或展开，适合专业例会巡检与个人排期。",
+            "where": "项目「任务」页顶部切 4 个视图；列表默认「父子层级」并支持悬停「+ 子任务」；看板默认「主任务卡片」（可切「展开全部」）；日历可一键开关「显示子任务」。",
+            "tip": "看板和日历的展开偏好只保存在当前浏览器本地，不影响其他成员。"
+          },
+          "workflowGatesAndTemplates": {
+            "title": "流转评审门禁与 WBS 任务包模板",
+            "what": "可强制要求任务进入评审前指定确认人或提供交付证据；并支持创建多级 WBS 任务模板一键展开或按周/月周期自动生成。",
+            "where": "项目「设置」→「流转评审门禁」与「WBS 任务模板」面板。",
+            "tip": "模板中使用相对天数偏移（如 +0 / +3 天），应用时任选基准日期即可自动推算起止日期。"
           },
           "deleteProtection": {
             "title": "删除主任务二选一保护",
             "what": "防止删主单时把底下还在推进的子任务误删掉。",
             "where": "点任务右上角菜单「删除」时按弹窗选择处理方式。",
-            "tip": "默认「将子任务提升为独立主任务」，确实不要才选「连同全部子任务一并删除」。"
+            "tip": "默认「将子任务提升为独立主任务」，确认不再需要才选「连同全部子任务一并删除」。"
+          }
+        }
+      },
+      "collabReports": {
+        "shortTitle": "4. 协作交接与周报",
+        "title": "评论互动、任务交接、工时与周报怎么协同",
+        "summary": "团队内部沟通、跨岗位接力、工时统计与周报汇总在同一个闭环里留痕。",
+        "cards": {
+          "commentsMentionsReactions": {
+            "title": "评论线程回复、@提及与表情反馈",
+            "what": "在任务下开展结构化讨论：针对某条评论直接楼中楼回复、输入 @ 提醒同事，或用表情符号快速表态确认。",
+            "where": "任务详情下方「评论」页签 → 点击单条评论旁的「回复」或表情按钮，输入 @ 可联想选择项目成员。",
+            "tip": "被 @提及或收到回复时会自动进入对方的收件箱通知。"
+          },
+          "handoffsAndWorkLogs": {
+            "title": "任务交接与工时负荷记录",
+            "what": "需要正式把任务接力给下一位同事时发起多轮交接单（待接收 / 已接收 / 已退回）；日常投入可登记工时用于项目负荷统计。",
+            "where": "任务详情下方切换「交接记录」或「工时记录」；项目页「工时」标签可查看全员负荷分布。",
+            "tip": "每个任务同一时间只允许一条待处理交接单，防止重复交接冲突。"
+          },
+          "workweekAndRollup": {
+            "title": "周起始日配置与项目周报汇总",
+            "what": "支持将项目周起始日设为周一或周日（适配中东周日至周四工作制），并在「项目汇总」视图按专业、成员、工时与风险自动聚合。",
+            "where": "项目「设置」选择周起始日；项目「周报」→ 切换到「项目汇总」标签页，可一键下载 Markdown 或 .xlsx 汇总表。",
+            "tip": "项目汇总表适合直接用于业主周报或项目部周例会。"
+          },
+          "inboxAndNotificationPrefs": {
+            "title": "收件箱、个人通知偏好与动态审计",
+            "what": "集中查看任务指派、确认、@提及、交接和文档更新提醒，或收发私信；每位成员可按通知类型关闭不需要的提醒，操作动态区分人工与通过 Agent 标记。",
+            "where": "左侧「消息」进入通知与私信；右上角头像 →「个人设置」调整「通知偏好」；左侧「动态」查看全站审计流水。",
+            "tip": "高频讨论期间可在个人设置单独关闭某类提醒，不影响他人或收件箱其他重要通知。"
           }
         }
       },
       "excel": {
-        "shortTitle": "4. Excel 导出导入",
-        "title": "Excel 怎么批量导出和导入",
-        "summary": "台账导出汇报、多行批量建单都能直接和表格往返。",
+        "shortTitle": "5. Excel 双向同步",
+        "title": "Excel 怎么导出台账与批量导入/更新",
+        "summary": "支持导出项目自定义栏目与最新进展，并把外部发回的更新表格按编号安全回灌。",
         "cards": {
           "exportXlsx": {
-            "title": "按当前筛选导出 16 列台账",
-            "what": "把目前筛出来的任务整表导成 Excel，包含所属主任务编号、等待天数、最新进展与关闭结果。",
-            "where": "在全局任务或项目列表页先选好筛选条件，点表格右上角「导出 Excel」。",
-            "tip": "导出的内容和界面筛选结果一致，开周例会前先筛选再导出最省事。"
+            "title": "按当前筛选导出台账（含专业与自定义字段）",
+            "what": "把当前筛选结果导出为 Excel，涵盖任务编号、所属主任务、专业、等待天数、最新进展、空白「新增跟进」列及结项结果；在单项目内导出时自动附带该项目全部自定义字段列。",
+            "where": "在全局任务或项目列表先设好筛选条件，点右上角「导出 Excel」。",
+            "tip": "导出内容与当前筛选结果一致；需要给外部方回填进度时，可以直接保留「新增跟进」空白列发出去。"
           },
           "importTemplate": {
-            "title": "下载模板批量导入（含主子关系）",
-            "what": "一次性导入几十条新任务或给已有主单挂一批子任务。",
-            "where": "点列表右上角「导入 Excel」→ 先下载模板填表，若要挂子任务则在「所属主任务」列填父单编号（如 PJ-1）。",
-            "tip": "上传后先看系统「预检」提示确认没有未知状态或超 3 层报错，再点确认导入。"
+            "title": "下载项目模板批量导入（含主子关系）",
+            "what": "一次性导入多条新任务，或批量为已有主单挂载子任务，系统自动校验状态、专业、日期和最多 3 级嵌套限制。",
+            "where": "点列表右上角「导入 Excel」→ 下载对应项目的专属模板填表，挂子任务时在「所属主任务」列填父单编号（如 PJ-1）。",
+            "tip": "在具体项目内下载模板时会自动带上该项目的自定义字段列，上传后先看「预检」再点确认导入。"
+          },
+          "keyUpsertCustomFields": {
+            "title": "按编号增量回灌、追加跟进与字段比对",
+            "what": "同一张表内可同时新建（留空 Key）和更新已有任务（保留原有编号如 PJ-12）；修改后的自定义字段会同步写回，填写「新增跟进」列会自动追加一条跟进记录。",
+            "where": "项目列表点「导入 Excel」上传修改后的工作簿 → 在预检窗口逐行查看「新增 / 更新 / 无变更」与字段前后差异对比。",
+            "tip": "无变更的行会自动跳过，不会产生冗余操作日志。"
           }
         }
       },
       "docs": {
-        "shortTitle": "5. 知识库与 AI 置顶",
-        "title": "知识库文控与「AI 背景置顶」怎么用",
-        "summary": "正文需要显式点击保存；文控头和 AI 开关决定团队与助手如何读取文档。",
+        "shortTitle": "6. 知识库与 AI 置顶",
+        "title": "知识库文控、回收站与「AI 背景置顶」怎么用",
+        "summary": "正文需要显式点击保存；文控头和 AI 开关决定团队与助手如何读取、审计和导出文档。",
         "cards": {
           "explicitSave": {
             "title": "正文编辑：点「保存」才生效",
@@ -1949,28 +2424,98 @@
             "what": "文档之间互引后能反向追查影响范围；重要任务关闭时也能直接把结论追加进已有专题页，越滚越厚，不必堆一堆零散单页。",
             "where": "正文里贴入本系统文档链接（/docs/编号），目标页底部「反向引用」会自动列出引用页；任务详情点「沉淀到项目文档」→ 切到「追加到已有文档」，搜索选定专题页即可。",
             "tip": "把旧文档改作废前，先看一眼它底部的「反向引用」，顺手把还在引用它的专题页链接更新掉。"
+          },
+          "kbTrashExportTemplates": {
+            "title": "知识库回收站、Markdown/PDF 导出与组织模板复制",
+            "what": "从回收站一键恢复误删页面及子页面树，导出带文控元数据的 Markdown 或打印 PDF，并支持直接基于公共模板库新建文档。",
+            "where": "知识库左侧「回收站」、文档右上角「导出 Markdown / 打印 PDF」、新建弹窗中的组织模板选择器。",
+            "tip": "打印/PDF 模式会自动隐藏侧栏与导航条，保留干净的文控信息与表格排版。"
           }
         }
       },
       "aiAdmin": {
-        "shortTitle": "6. 接入 AI 与管理",
-        "title": "怎么把 AI 助手接进来一起干活",
-        "summary": "三步把外部 AI 工具安全接入当前工作台，日常只需管理钥匙与授权范围。",
+        "shortTitle": "7. 接入 AI 与管理",
+        "title": "怎么把 AI 助手接进来、把好审批关与做系统管理",
+        "summary": "三步安全接入外部 AI 助手；大批量修改先走收件箱审批队列，管理员统一维护账号、专业与群推送。",
         "cards": {
           "connectAgent": {
             "title": "三步连接你的 AI 助手",
             "what": "让你的 AI 助手替你查项目进度、补跟进记录、查知识库或起草周报，且每条操作都会标明「通过 Agent」。",
             "where": "① 在左下角「API 密钥」点击「复制 Agent 连接提示词」（未新建密钥时会自动创建一个标准权限密钥）；② 把提示词粘贴给你的 AI 工具，自动完成 MCP 接入与 engdeck Skill 安装；③ 若只需管理特定项目，在新建密钥时勾选项目白名单即可。",
-            "tip": "只想让 AI 查进度而不改动数据时，先新建「只读」档位密钥再复制提示词；后续需要升级 Skill 时，重新运行 npx -y skills add https://github.com/saladfinger123/EngDeck --skill engdeck 或让 Agent 重新拉取即可。"
+            "tip": "只想让 AI 查进度而不改动数据时，先新建「只读」档位密钥再复制提示词；后续需要升级 Skill 时，让 Agent 重新拉取或参考仓库最新 Skill 即可。"
+          },
+          "aiProposalsInbox": {
+            "title": "AI 提案队列与批次审批（先审后落库）",
+            "what": "让 AI 批量整理邮件或会议纪要时，先提交一批相互关联的变更提案（如新建主单同时挂子任务和跟进）到待审队列，由工程师预览字段差异后再批准落库。",
+            "where": "在「消息 → AI 提案」页签查看待审批批次，支持按批次「全部应用 / 全部拒绝」或逐条审批与撤回。",
+            "tip": "提案批准生效后仍走完整权限与并发校验，并自动写入操作日志和通知。"
+          },
+          "mcpBatchAndContext": {
+            "title": "AI 批量协同、防重写入与上下文预算",
+            "what": "AI 助手可一次批量更新最多 50 条任务或跟进记录、将结项任务沉淀到文档、一次性拉取项目背景/阻塞任务/里程碑/成员与字段定义，并支持幂等键防重复写入与并发冲突检测。",
+            "where": "通过原生 MCP 端点自动向已授权的 AI 助手开放，严格遵循只读 / 标准 / 全量三级密钥权限与项目白名单。",
+            "tip": "AI 拉取项目上下文时支持按模块按需读取和字符上限控制，避免长文档撑爆上下文。"
+          },
+          "mcpToolsetsPromptsResources": {
+            "title": "MCP 工具集按需裁剪、工作流提示词与只读资源",
+            "what": "全量开放 110 个工具，同时支持按场景只加载指定工具分组以节省模型上下文，并内置 5 个工程工作流提示词与 3 类只读资源模板，换用不同客户端也能开箱即用。",
+            "where": "在 /api/mcp?toolsets=core,tasks（或请求头 / engdeck-mcp.mjs --toolsets）中指定所需工具分组。",
+            "tip": "日常只做任务催办和文档查询时仅挂载 core,tasks,follow_ups,docs，可明显降低模型工具调用误差。"
+          },
+          "webhookFormats": {
+            "title": "企业微信 / 飞书 Webhook 原生推送与全事件",
+            "what": "支持通用 JSON、企业微信 Markdown 与飞书交互卡片三种原生推送格式，并覆盖任务跟进、结项、交接、文档变更、AI 提案与每日催办摘要等全量事件。",
+            "where": "左侧「系统管理 → Webhook」→ 新建或编辑推送时选择目标格式并勾选事件（支持直接测试发送与失败重发）。",
+            "tip": "对接企业微信（企微）或飞书群机器人时直接选择对应格式即可，无需额外搭建中转脚本。"
           },
           "adminQuick": {
             "title": "管理员极简速查",
-            "what": "统一维护团队账号、专业部门、项目自定义栏目和每日自动推送。",
+            "what": "统一维护团队账号（含批量导入与一键邀请）、专业与部门树、全局状态/自定义字段以及 Webhook 推送。",
             "where": "左侧「系统管理」分组 → 分别进入「用户管理」「专业与部门」「任务配置」「Webhook」。",
-            "tip": "在「专业与部门」的「工程专业标识」页签可增改停用专业编码，并按需为普通行政部门单独开启知识库空间；工程台账字段可在「任务配置」按项目添加。"
+            "tip": "在「专业与部门」的「工程专业标识」页签可增改停用专业编码，并按需为行政部门单独开启知识库空间。"
           }
         }
       }
+    }
+  },
+  "externalParties": {
+    "title": "外部往来方",
+    "subtitle": "维护业主、专利商、供应商与分包商主数据，支持在任务中快速选用并生成按方分组的催办清单。",
+    "add": "新增往来方",
+    "empty": "暂未配置外部往来方。",
+    "scopeGlobal": "全局共享",
+    "scopeProject": "本项目",
+    "inactive": "已停用",
+    "createTitle": "新建外部往来方",
+    "editTitle": "编辑外部往来方",
+    "formDescription": "设置外部单位简称与联系人信息，用于任务外部等待追踪与催办汇总。",
+    "created": "已创建外部往来方",
+    "updated": "外部往来方已更新",
+    "deleted": "外部往来方已删除",
+    "deleteTitle": "删除“{name}”？",
+    "deleteBody": "已关联任务会保留原有“等待对象”文本，仅解除往来方关联。",
+    "fields": {
+      "name": "名称",
+      "shortCode": "简称编码",
+      "company": "所属公司",
+      "discipline": "主要专业",
+      "contactName": "联系人",
+      "email": "邮箱",
+      "phone": "电话",
+      "notes": "备注",
+      "isGlobal": "全局共享（所有项目可用）",
+      "isGlobalHint": "开启后将在全部项目中可选。",
+      "isActive": "启用状态"
+    },
+    "picker": {
+      "placeholder": "选择外部往来方或输入文本…",
+      "searchPlaceholder": "搜索简称、名称或公司…",
+      "empty": "未找到匹配的外部往来方。",
+      "orgBadge": "全局",
+      "customLabel": "或直接填写自定义等待对象",
+      "customPlaceholder": "例如：某设备厂 — 张工",
+      "applyCustom": "使用文本",
+      "clear": "清除等待对象"
     }
   }
 }

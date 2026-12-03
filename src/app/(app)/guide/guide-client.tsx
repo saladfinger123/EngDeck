@@ -10,6 +10,7 @@ import {
   GitBranch,
   LayoutDashboard,
   ListChecks,
+  MessageSquare,
   Search,
   Shield,
   Sparkles,
@@ -20,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-type CategoryId = "quickStart" | "tasks" | "hierarchy" | "excel" | "docs" | "aiAdmin";
+type CategoryId = "quickStart" | "tasks" | "hierarchy" | "collabReports" | "excel" | "docs" | "aiAdmin";
 type TabId = "all" | CategoryId;
 
 type CardCopy = { title: string; what: string; where: string; tip: string };
@@ -51,17 +52,32 @@ const SECTIONS: GuideSectionSpec[] = [
   {
     id: "quickStart",
     icon: LayoutDashboard,
-    cards: [{ id: "followUpQueue" }, { id: "waitingQueue" }, { id: "reviewAndSearch" }],
+    cards: [
+      { id: "followUpQueue" },
+      { id: "waitingQueue" },
+      { id: "reviewAndSearch" },
+      { id: "savedViewsAndColumns" },
+      { id: "mobileQuickBar" },
+    ],
     links: [
       { href: "/", labelKey: "dashboard" },
       { href: "/tasks?scope=all&followUp=due&sort=followUp", labelKey: "followUpDue" },
       { href: "/tasks?scope=all&waiting=true", labelKey: "waitingExternal" },
+      { href: "/search", labelKey: "globalSearch" },
     ],
   },
   {
     id: "tasks",
     icon: ListChecks,
-    cards: [{ id: "assigneeVsReviewer" }, { id: "descVsFollowUp" }, { id: "waitingAndClosure" }],
+    cards: [
+      { id: "assigneeVsReviewer" },
+      { id: "descVsFollowUp" },
+      { id: "disciplineAndSourceRef" },
+      { id: "markdownAndTables" },
+      { id: "externalPartiesSla" },
+      { id: "waitingAndClosure" },
+      { id: "dependencyRisk" },
+    ],
     links: [
       { href: "/tasks", labelKey: "allTasks" },
       { href: "/tasks?scope=reviewing", labelKey: "reviewingTasks" },
@@ -70,17 +86,45 @@ const SECTIONS: GuideSectionSpec[] = [
   {
     id: "hierarchy",
     icon: GitBranch,
-    cards: [{ id: "splitWbs" }, { id: "fourViews" }, { id: "deleteProtection" }],
+    cards: [
+      { id: "splitWbs" },
+      { id: "fourViews" },
+      { id: "workflowGatesAndTemplates" },
+      { id: "deleteProtection" },
+    ],
     links: [
       { href: "/projects", labelKey: "projects" },
       { href: "/tasks?scope=all&level=top", labelKey: "topTasks" },
     ],
   },
   {
+    id: "collabReports",
+    icon: MessageSquare,
+    cards: [
+      { id: "commentsMentionsReactions" },
+      { id: "handoffsAndWorkLogs" },
+      { id: "workweekAndRollup" },
+      { id: "inboxAndNotificationPrefs" },
+    ],
+    links: [
+      { href: "/inbox", labelKey: "inboxHome" },
+      { href: "/activity", labelKey: "activityFeed" },
+      { href: "/settings", labelKey: "personalSettings" },
+      { href: "/projects", labelKey: "projects" },
+    ],
+  },
+  {
     id: "excel",
     icon: FileSpreadsheet,
-    cards: [{ id: "exportXlsx" }, { id: "importTemplate" }],
-    links: [{ href: "/tasks", labelKey: "openListForExcel" }],
+    cards: [
+      { id: "exportXlsx" },
+      { id: "importTemplate" },
+      { id: "keyUpsertCustomFields" },
+    ],
+    links: [
+      { href: "/tasks", labelKey: "openListForExcel" },
+      { href: "/projects", labelKey: "projects" },
+    ],
   },
   {
     id: "docs",
@@ -93,12 +137,14 @@ const SECTIONS: GuideSectionSpec[] = [
       { id: "aiWritePolicy", agentBadge: true },
       { id: "kbLintAndAiAudit", agentBadge: true },
       { id: "wikiBacklinksDistill" },
+      { id: "kbTrashExportTemplates" },
     ],
     links: [
       { href: "/docs", labelKey: "docsHome" },
       { href: "/docs?view=baselines", labelKey: "baselineDocs" },
       { href: "/docs?view=ai_context", labelKey: "aiPinnedDocs" },
       { href: "/docs?view=drafts", labelKey: "draftDocs" },
+      { href: "/docs?view=trash", labelKey: "trashDocs" },
     ],
   },
   {
@@ -108,9 +154,14 @@ const SECTIONS: GuideSectionSpec[] = [
     adminBadge: true,
     cards: [
       { id: "connectAgent", agentBadge: true },
+      { id: "aiProposalsInbox", agentBadge: true },
+      { id: "mcpBatchAndContext", agentBadge: true },
+      { id: "mcpToolsetsPromptsResources", agentBadge: true },
+      { id: "webhookFormats", adminBadge: true },
       { id: "adminQuick", adminBadge: true },
     ],
     links: [
+      { href: "/inbox?tab=proposals", labelKey: "inboxProposals" },
       { href: "/api-keys", labelKey: "apiKeys" },
       { href: "/admin/users", labelKey: "adminUsers", adminOnly: true },
       { href: "/admin/departments", labelKey: "adminDepartments", adminOnly: true },
@@ -120,7 +171,7 @@ const SECTIONS: GuideSectionSpec[] = [
   },
 ];
 
-const TABS: TabId[] = ["all", "quickStart", "tasks", "hierarchy", "excel", "docs", "aiAdmin"];
+const TABS: TabId[] = ["all", "quickStart", "tasks", "hierarchy", "collabReports", "excel", "docs", "aiAdmin"];
 
 export function GuideClient({ isAdmin }: { isAdmin: boolean }) {
   const t = useTranslations("guide");
