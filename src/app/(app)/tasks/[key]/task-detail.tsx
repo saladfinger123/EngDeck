@@ -464,6 +464,7 @@ export function TaskTimeDetailsClient({
 
 function TaskPlan({ task, editable, onSave }: { task: TaskDTO; editable: boolean; onSave: (field: string, value: string | null) => void }) {
   const t = useTranslations("tasks");
+  const latestSummary = task.latestProgress?.summary ?? null;
   const plan = [
     { key: "nextAction", label: t("fields.nextAction"), value: task.nextAction },
     { key: "waitingOn", label: t("fields.waitingOn"), value: task.waitingOn },
@@ -495,10 +496,27 @@ function TaskPlan({ task, editable, onSave }: { task: TaskDTO; editable: boolean
           </label>
         ))}
       </div>
-      {task.latestProgress && (
+      {(editable || latestSummary) && (
         <div className="mt-3 border-t pt-3">
-          <p className="text-xs font-medium text-muted-foreground">{t("plan.latestProgress")}</p>
-          <p className="mt-1 whitespace-pre-wrap text-sm">{task.latestProgress.summary}</p>
+          <label className="grid gap-1.5 text-xs text-muted-foreground">
+            <span>{t("plan.latestProgress")}</span>
+            {editable ? (
+              <Textarea
+                key={`latestProgressSummary:${latestSummary ?? ""}`}
+                defaultValue={latestSummary ?? ""}
+                maxLength={500}
+                rows={2}
+                placeholder={t("plan.empty")}
+                className="resize-y text-sm text-foreground"
+                onBlur={(e) => {
+                  const next = e.currentTarget.value.trim() || null;
+                  if (next !== latestSummary) onSave("latestProgressSummary", next);
+                }}
+              />
+            ) : (
+              <p className="whitespace-pre-wrap text-sm text-foreground">{latestSummary}</p>
+            )}
+          </label>
         </div>
       )}
     </section>

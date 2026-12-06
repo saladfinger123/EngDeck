@@ -7,6 +7,7 @@ import { db, schema, type Tx } from "@/db";
 import type { FieldChange, ProjectWorkflowRules, SourceRef } from "@/db/schema";
 import { DISCIPLINE_CODE_RE } from "@/lib/doc-engineering";
 import { markdownToHtml, sanitizeLinkHref } from "@/lib/markdown";
+import { buildLatestProgressPatch, normalizeLatestProgressSummary } from "@/lib/task-progress";
 import { isAdmin, type Actor } from "../auth";
 import { ApiError, notFound } from "../errors";
 import { escapeLike, isoDate, logChange, pageParams, type DbOrTx } from "./common";
@@ -707,6 +708,7 @@ const taskFields = {
   waitingOn: z.string().trim().max(200).nullish(),
   externalPartyId: optId,
   completionCriteria: z.string().trim().max(20_000).nullish(),
+  latestProgressSummary: z.string().trim().max(500).nullish(),
   estimateHours: z.number().min(0).max(100_000).nullish(),
 };
 
@@ -864,6 +866,7 @@ export async function createTask(
       .where(eq(schema.externalParties.id, input.externalPartyId));
     if (ep) resolvedWaitingOn = ep.shortCode?.trim() || ep.name;
   }
+  const latestProgressFields = buildLatestProgressPatch(input.latestProgressSummary);
   const fields = { ...input, waitingOn: resolvedWaitingOn };
   delete fields.closure;
   delete fields.descriptionFormat;
@@ -883,6 +886,7 @@ export async function createTask(
         .insert(T)
         .values({
           ...fields,
+          ...latestProgressFields,
           description,
           discipline: input.discipline ?? null,
           sourceRef: input.sourceRef ?? null,
@@ -1021,7 +1025,9 @@ export async function applyTaskUpdateInTx(
           : String(raw)
         : field === "description"
           ? resolvedDescription
-          : raw;
+          : field === "latestProgressSummary"
+            ? normalizeLatestProgressSummary(raw as string | null)
+            : raw;
     const prev = (before as Record<string, unknown>)[field] ?? null;
     const same =
       field === "estimateHours"
@@ -1031,6 +1037,9 @@ export async function applyTaskUpdateInTx(
           : prev === value;
     if (same) continue;
     (patch as Record<string, unknown>)[field] = value;
+    if (field === "latestProgressSummary") {
+      patch.latestProgressAt = value ? new Date() : null;
+    }
     if (REF_FIELDS.has(field)) {
       const labels = await refLabels(field, [prev as number | null, value as number | null]);
       changes.push({

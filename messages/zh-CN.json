@@ -619,6 +619,7 @@
       "nextFollowUpDate": "下次跟进日期",
       "nextAction": "下一步行动",
       "completionCriteria": "完成标准",
+      "latestProgressSummary": "最新进展",
       "docNo": "文号",
       "docType": "文档类别",
       "discipline": "所属专业",

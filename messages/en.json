@@ -619,6 +619,7 @@
       "nextFollowUpDate": "next follow-up date",
       "nextAction": "next action",
       "completionCriteria": "completion criteria",
+      "latestProgressSummary": "latest progress",
       "docNo": "Doc number",
       "docType": "Document type",
       "discipline": "Discipline",
