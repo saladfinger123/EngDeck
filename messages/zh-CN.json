@@ -376,6 +376,7 @@
       "columnWidths": "列宽",
       "columnWidthHint": "拖动表头右边缘调整列宽；也可用左右方向键微调。",
       "resizeColumn": "调整{column}列宽",
+      "maximizeTitleWidth": "最大化标题列宽",
       "resetWidths": "重置列宽",
       "filterColumn": "筛选{column}",
       "clearFilter": "清除",

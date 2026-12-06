@@ -376,6 +376,7 @@
       "columnWidths": "Column widths",
       "columnWidthHint": "Drag a header edge to resize a column. Use Left and Right arrow keys for fine adjustments.",
       "resizeColumn": "Resize {column} column",
+      "maximizeTitleWidth": "Maximize title width",
       "resetWidths": "Reset column widths",
       "filterColumn": "Filter {column}",
       "clearFilter": "Clear",

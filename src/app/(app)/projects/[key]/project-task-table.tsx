@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, MoveHorizontal, Inbox, ListTree, Loader2, Plus, RotateCcw, SearchX, Upload } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Maximize2, MoveHorizontal, Inbox, ListTree, Loader2, Plus, RotateCcw, SearchX, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -26,14 +26,41 @@ import { cn } from "@/lib/utils";
 import { useUrlState } from "../../tasks/use-url-state";
 import { ProjectTaskPreview } from "./project-task-preview";
 import { ProjectTaskHeaderMenu } from "./project-task-header-menu";
+import { SELECT_COL_WIDTH, clampColumnWidth, computeMaximizeTitleWidths, defaultColumnWidth } from "./column-widths";
 import type { HeaderFacets, HeaderFilters } from "./task-header-filters";
 
 const DEFAULT_COLUMNS = ["key", "title", "status", "priority", "assignee", "due", "followUp"];
-const SELECT_COL_WIDTH = 44;
-const minColumnWidth = (id: string) => id === "title" ? 240 : id === "key" ? 90 : 96;
-const maxColumnWidth = (id: string) => id === "title" ? 960 : 560;
-const defaultColumnWidth = (id: string) => id === "title" ? 380 : id === "key" ? 104 : 140;
-const clampColumnWidth = (id: string, value: number) => Math.max(minColumnWidth(id), Math.min(maxColumnWidth(id), Math.round(value)));
+
+function measureCellRequiredWidth(cell: HTMLTableCellElement, isHeader: boolean): number {
+  const style = window.getComputedStyle(cell);
+  const borderX = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
+  const chrome = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + borderX;
+  const range = document.createRange();
+  try {
+    if (isHeader) {
+      const label = cell.querySelector<HTMLElement>(":scope > span");
+      let contentWidth = 0;
+      if (label) {
+        range.selectNodeContents(label);
+        contentWidth = Math.max(range.getBoundingClientRect().width, label.scrollWidth > label.clientWidth ? label.scrollWidth : 0);
+      }
+      return Math.ceil(chrome + contentWidth + 2);
+    }
+    range.selectNodeContents(cell);
+    let contentWidth = range.getBoundingClientRect().width;
+    let maxChildOverflow = 0;
+    for (const el of cell.querySelectorAll<HTMLElement>("*")) {
+      if (el.scrollWidth > el.clientWidth + 1) {
+        maxChildOverflow = Math.max(maxChildOverflow, el.scrollWidth - el.clientWidth);
+      }
+    }
+    contentWidth += maxChildOverflow;
+    const cellScrollRequired = cell.scrollWidth > cell.clientWidth + 1 ? cell.scrollWidth + borderX : 0;
+    return Math.ceil(Math.max(chrome + contentWidth, cellScrollRequired) + 2);
+  } finally {
+    range.detach();
+  }
+}
 
 type Props = {
   tasks: TaskDTO[];
@@ -357,6 +384,36 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
     return Object.fromEntries(visible.map((column, index) => [column.id, Math.round(heads?.[index + 1]?.getBoundingClientRect().width ?? columnWidths[column.id] ?? defaultColumnWidth(column.id))])) as Record<string, number>;
   }
 
+  function maximizeTitleWidth() {
+    const root = tableViewport.current;
+    const container = root?.querySelector<HTMLElement>('[data-slot="table-container"]');
+    if (!root || !container) return;
+    const heads = root.querySelectorAll<HTMLTableCellElement>("thead th");
+    const bodyRows = root.querySelectorAll<HTMLTableRowElement>("tbody tr");
+    const expectedCellCount = visible.length + 1;
+    const measuredWidths: Record<string, number> = {};
+
+    visible.forEach((column, index) => {
+      if (column.id === "title") return;
+      const cellIndex = index + 1;
+      let required = heads[cellIndex] ? measureCellRequiredWidth(heads[cellIndex], true) : defaultColumnWidth(column.id);
+      for (const row of bodyRows) {
+        if (row.cells.length !== expectedCellCount) continue;
+        const cellEl = row.cells[cellIndex];
+        if (cellEl) required = Math.max(required, measureCellRequiredWidth(cellEl, false));
+      }
+      measuredWidths[column.id] = required;
+    });
+
+    const computed = computeMaximizeTitleWidths({
+      visibleIds: visible.map((column) => column.id),
+      containerWidth: container.clientWidth,
+      measuredWidths,
+    });
+    setColumnWidths((prev) => ({ ...prev, ...computed }));
+    container.scrollLeft = 0;
+  }
+
   function startResize(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -532,7 +589,10 @@ export function ProjectTaskTable({ tasks, contextParents = [], canEdit = false, 
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64 p-3">
             <p className="text-sm leading-6 text-muted-foreground">{t("tasks.table.columnWidthHint")}</p>
-            <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setColumnWidths({})}><RotateCcw className="size-4" />{t("tasks.table.resetWidths")}</Button>
+            <div className="mt-3 flex flex-col gap-2">
+              <Button variant="outline" size="sm" className="w-full" disabled={tasks.length === 0 && !hasHeaderFilters} onClick={maximizeTitleWidth}><Maximize2 className="size-4" />{t("tasks.table.maximizeTitleWidth")}</Button>
+              <Button variant="outline" size="sm" className="w-full" onClick={() => setColumnWidths({})}><RotateCcw className="size-4" />{t("tasks.table.resetWidths")}</Button>
+            </div>
           </PopoverContent>
         </Popover>
         <Button variant={hierarchy ? "secondary" : "outline"} size="sm" className="min-h-11 gap-2" aria-pressed={hierarchy} onClick={() => update({ hierarchy: hierarchy ? "0" : null })}><ListTree className="size-4" />{t("tasks.table.hierarchy")}</Button>
