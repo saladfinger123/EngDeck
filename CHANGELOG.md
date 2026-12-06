@@ -4,6 +4,12 @@ All notable changes to **EngDeck** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-06
+
+### Added
+- **Project task table (`src/app/(app)/projects/[key]/column-widths.ts`, `project-task-table.tsx`)**: Added a **Maximize title width** action in the Column Widths popover that measures the unclipped header and cell width of every visible non-title column and assigns all remaining container width to the title column (raising the title column width cap from `960px` to `2400px` for wide monitors).
+- **Inline latest progress editing (`src/app/(app)/tasks/[key]/task-detail.tsx`, `src/server/services/tasks.ts`, `src/server/mcp/tools/tasks.ts`)**: Turned the **Latest progress** block inside the task Execution Plan card into an editable auto-saving textarea (`latestProgressSummary`, max 500 chars), synchronized `latestProgressAt` on set/clear without mutating historical follow-up entries, exposed `latestProgressSummary` on `PATCH /api/v1/tasks/[task]` and MCP `update_task`, and added localized activity-log field labels.
+
 ## [0.5.0] - 2026-12-03
 
 Apply Drizzle migrations `0010` through `0013` before serving this release. `0010` enables the `pg_trgm` extension and must run as a role that can create extensions.
